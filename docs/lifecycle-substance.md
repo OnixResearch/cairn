@@ -1,6 +1,9 @@
 # Lifecycle substance gates
 
-Cairn rejects lifecycle packages that are present but structurally vacuous. The reviewed Nickel `gate_policy.substance` record owns minimum line, requirement, and task counts; placeholder and normative tokens; and dependency-marker semantics. Rust evaluates in-memory snapshots while CLI/MCP shells own filesystem I/O. r[verify cairn.lifecycle_validation.artifact_substance]
+A file's presence does not make a lifecycle package ready.
+`gate_policy.substance` defines minimum line, requirement, and task counts;
+placeholder and normative tokens; and dependency-marker rules. Rust evaluates
+loaded snapshots; CLI/MCP handles file I/O. r[verify cairn.lifecycle_validation.artifact_substance]
 
 Generated templates use `CAIRN_PLACEHOLDER`. Replace every placeholder before expecting a gate to pass. Empty, whitespace-only, or placeholder-only proposals and designs emit `lifecycle_validation.artifact_substance.*` diagnostics.
 

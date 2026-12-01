@@ -22,4 +22,4 @@ Each row names an edge ID, provider repo, consumer repo, artifact family, schema
 
 ## Non-claims
 
-A passing matrix proves declared edge health only. It does not prove provider correctness, does not prove consumer behavioral correctness, does not prove verifier soundness, or does not prove release eligibility by itself.
+A passing matrix proves declared edge health only. It does not establish provider or consumer correctness, verifier soundness, or release eligibility.

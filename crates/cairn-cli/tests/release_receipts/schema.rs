@@ -189,84 +189,80 @@ fn public_receipt_schema_docs_list_stable_fields() -> Result<(), Box<dyn Error>>
     // r[verify cairn.supersede.replay_environment_attestation.docs]
     // r[verify cairn.supersede.replay_receipt_verification.docs]
     // r[verify cairn.supersede.agent_evidence_bundle_verification.docs]
-    let readme = fs::read_to_string(repo_root().join("README.md"))?;
-    assert!(readme.contains("Stable public gate fields"), "{readme}");
+    let docs = fs::read_to_string(repo_root().join("docs/receipt-compatibility.md"))?;
+    assert!(docs.contains("Stable public gate fields"), "{docs}");
     assert!(
-        readme.contains("`change`, `stage`, `verdict`, `valid`"),
-        "{readme}"
+        docs.contains("`change`, `stage`, `verdict`, `valid`"),
+        "{docs}"
     );
     assert!(
-        readme.contains("Stable public lifecycle\nreceipt fields"),
-        "{readme}"
+        docs.contains("Stable public lifecycle\nreceipt fields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("sync receipts also include `delta_specs`"),
-        "{readme}"
+        docs.contains("sync receipts also include `delta_specs`"),
+        "{docs}"
     );
     assert!(
-        readme.contains("Stable public migration receipt\nfields"),
-        "{readme}"
+        docs.contains("Stable public migration receipt\nfields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("`source_hash` and `destination_hash` fields"),
-        "{readme}"
+        docs.contains("`source_hash` and `destination_hash` fields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("Stable public determinism replay fields"),
-        "{readme}"
+        docs.contains("Stable public determinism replay fields"),
+        "{docs}"
     );
     assert!(
-        readme
-            .contains("Mismatch entries expose stable `case`, `comparison`, `field_path`, `class`"),
-        "{readme}"
+        docs.contains("Mismatch entries expose stable `case`, `comparison`, `field_path`, `class`"),
+        "{docs}"
     );
     assert!(
-        readme.contains("Replay groups are policy-owned named suites"),
-        "{readme}"
+        docs.contains("Replay groups are policy-owned named suites"),
+        "{docs}"
     );
     assert!(
-        readme.contains("`available_groups`, `selected_groups`"),
-        "{readme}"
+        docs.contains("`available_groups`, `selected_groups`"),
+        "{docs}"
     );
     assert!(
-        readme.contains("`entropy_inventory`, `entropy_assumptions`, `entropy_policy_hash`"),
-        "{readme}"
+        docs.contains("`entropy_inventory`, `entropy_assumptions`, `entropy_policy_hash`"),
+        "{docs}"
     );
-    assert!(readme.contains("`environment_attestation`"), "{readme}");
-    assert!(readme.contains("`attestation_hash`"), "{readme}");
+    assert!(docs.contains("`environment_attestation`"), "{docs}");
+    assert!(docs.contains("`attestation_hash`"), "{docs}");
     assert!(
-        readme.contains("Stable public replay verification fields"),
-        "{readme}"
-    );
-    assert!(
-        readme.contains("`cairn determinism verify-receipt <receipt.json> --root .`"),
-        "{readme}"
+        docs.contains("Stable public replay verification fields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("raw environment values, usernames"),
-        "{readme}"
+        docs.contains("`cairn determinism verify-receipt <receipt.json> --root .`"),
+        "{docs}"
+    );
+    assert!(docs.contains("raw environment values, usernames"), "{docs}");
+    assert!(
+        docs.contains("Stable public agent evidence bundle verification fields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("Stable public agent evidence bundle verification fields"),
-        "{readme}"
+        docs.contains("`cairn agent-receipt verify-bundle <bundle.json> --root .`"),
+        "{docs}"
+    );
+    assert!(docs.contains("Rejected\nentropy failures disclose source names and handling but never environment values"), "{docs}");
+    assert!(
+        docs.contains("Stable public agent receipt validation fields"),
+        "{docs}"
     );
     assert!(
-        readme.contains("`cairn agent-receipt verify-bundle <bundle.json> --root .`"),
-        "{readme}"
+        docs.contains("`current_replay_policy_hash`, `required_replay_group`, `required_replay_cases`, `replay_evidence`"),
+        "{docs}"
     );
-    assert!(readme.contains("Rejected\nentropy failures disclose source names and handling but never environment values"), "{readme}");
+    assert!(docs.contains("`replay_selected_groups`"), "{docs}");
     assert!(
-        readme.contains("Stable public agent receipt validation fields"),
-        "{readme}"
-    );
-    assert!(
-        readme.contains("`current_replay_policy_hash`, `required_replay_group`, `required_replay_cases`, `replay_evidence`"),
-        "{readme}"
-    );
-    assert!(readme.contains("`replay_selected_groups`"), "{readme}");
-    assert!(
-        readme.contains("`cairn determinism replay --group agent`"),
-        "{readme}"
+        docs.contains("`cairn determinism replay --group agent`"),
+        "{docs}"
     );
     Ok(())
 }

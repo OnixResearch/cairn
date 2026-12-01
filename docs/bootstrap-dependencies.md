@@ -1,9 +1,6 @@
 # Bootstrap dependency admission
 
-Cairn maintainers own this consumer boundary and its conformance tests.
-The current consumer is the disposable Cairn bootstrap fixture.
-The target outcome is bounded, ownership-aware project installation.
-The shell must retain installation policy, locks, transactions, recovery, and receipt meaning.
+Bootstrap reuses the components below for bounded, ownership-aware installation. Cairn retains installation policy, locks, transactions, recovery, and receipts; its disposable consumer fixtures check the integration.
 
 ## Consumed sources
 
@@ -13,26 +10,15 @@ The shell must retain installation policy, locks, transactions, recovery, and re
 | `durable-file-publication` | `https://github.com/OnixResearch/durable-file-publication` | `6d5510ddb33860bf47a49b63085105c7ff88f4d5` | `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, and referenced provenance |
 | `nickel-export-core` | `https://github.com/OnixResearch/nickel-export` | `257fafc1c746f1faf156207043a4c826bfb16d49` | Existing unchanged dependency and notices |
 
-The Radicle RIDs remain the canonical upstream repository identities recorded in each source provenance.
-Both GitHub repositories are historyless source snapshots of the reviewed revisions; private development history is not included.
-The Cargo and Nix pins use those snapshot commits. No ambient sibling path enters the dependency graph.
-Cargo and Nix retain the complete source notices. The packaged CLI also installs the licenses, publication notice, and referenced provenance under `share/licenses/cairn/`.
+Cap Root and Durable File Publication use reviewed public snapshot commits; their provenance retains canonical Radicle identities. Cargo and Nix use these pins without sibling-path dependencies and retain notices. The CLI installs licenses, publication notices, and provenance under `share/licenses/cairn/`.
 
-The owner authorized these exact component dependencies for this change.
-This authorization does not change public licenses or grant rights to unrelated recipients.
-The CLI keeps its existing AGPL-3.0-or-later license. The functional core does not import Cap Root or the publication shell.
+Owner authorization covers these dependencies without changing public licenses or third-party rights. The CLI remains AGPL-3.0-or-later; the functional core does not import Cap Root or the publication shell.
 
 ## Contracts
 
-Cap Root owns lexical relative-path and leaf admission through `RootRelativePath` and `AdmissionMode`.
-It does not open roots, reject actual symlink substitution, or authorize I/O.
-Cairn must supply those operations in its shell.
+Cap Root supplies lexical path/leaf admission through `RootRelativePath` and `AdmissionMode`. Cairn owns root opening, no-follow I/O, and filesystem authority.
 
-Durable File Publication owns one-file mechanics through `publish_one_file`, `PublicationIo`, and `StageNameSource`.
-Its Linux adapter takes an already-opened directory handle.
-Cairn must keep `CommittedDurabilityUnknown` separate from durable completion.
-A failed stage cleanup requires explicit consumer handling.
-The producer does not supply project locks, installation manifests, recovery, or multi-file atomicity.
+Durable File Publication supplies `publish_one_file`, `PublicationIo`, and `StageNameSource` over an open Linux directory handle. Cairn must handle failed cleanup and distinguish `CommittedDurabilityUnknown` from durable completion. The component does not supply project locks, manifests, recovery, or multi-file atomicity.
 
 Nickel Export retains its existing pin and adapter in `crates/cairn-cli/src/nickel_export_boundary.rs`.
 Normal lifecycle commands must consume checked JSON without evaluator fallback.

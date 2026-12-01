@@ -25,6 +25,6 @@ Optional mode skips only wholly absent function-address evidence. Once any Valen
 
 ## Claim boundary
 
-Passing proves typed canonical-receipt linkage and lifecycle-policy conformance only. It does not prove that caller-supplied digest text was measured from bytes, producer authorization, evidence truth, Rust semantic correctness, compiler correctness, whole-program safety, verifier soundness, runtime authority, or release eligibility. Measured-byte and signature authentication belongs to the separate authenticated-input change.
+Passing proves typed canonical-receipt linkage and lifecycle-policy conformance only. It does not prove that caller-supplied digest text was measured from bytes, producer authorization, evidence truth, Rust semantic correctness, compiler correctness, whole-program safety, verifier soundness, runtime authority, or release eligibility. See [authenticated inputs](authenticated-evidence-readiness.md) for byte measurement and signature verification.
 
 <!-- r[verify cairn.stack_provenance_gates.function_address_preserves_readiness.validation] -->

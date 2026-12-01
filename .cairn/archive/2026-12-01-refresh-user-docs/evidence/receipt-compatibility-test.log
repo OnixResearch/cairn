@@ -1,0 +1,8 @@
+   Compiling cairn-cli v0.2.1 (/workspace/scratch/f4534538f38f/cairn-docs-cleanup/crates/cairn-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.62s
+     Running tests/release_receipts.rs (target/debug/build/cairn-cli/53fbcd3944e50e8f/out/release_receipts-53fbcd3944e50e8f)
+
+running 1 test
+test release_receipts::schema::public_receipt_schema_docs_list_stable_fields ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s

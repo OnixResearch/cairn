@@ -1,20 +1,13 @@
 # Preserves receipt workflow
 
-Preserves support in Cairn is an internal deterministic evidence seam. It gives operators a typed/canonical hash lens for receipt-shaped values, but it does **not** replace the public JSON receipt surface.
+Use Preserves to inspect canonical receipt bytes and detect dependency or conversion drift. Stored and public receipts keep their JSON contracts.
 
 ## Boundary
 
-Use JSON `receipt_hash` for compatibility and stored/public receipt validation:
-
-- agent-run receipts still store and validate the JSON `receipt_hash` field;
-- `cairn agent-receipt validate <path>` keeps its existing JSON contract;
-- evidence bundles, manifests, replay receipts, and release evidence continue to bind JSON receipt hashes.
-
-Use Preserves hashes for internal inspection and drift detection:
-
-- Preserves hashes are BLAKE3 hashes of packed canonical Preserves bytes;
-- the current public operator surface is a read-only inspection receipt;
-- checked-in corpus hashes make Preserves/serde canonicalization drift reviewable.
+Use JSON `receipt_hash` for agent receipts, bundles, manifests, replay, and release
+evidence. `agent-receipt validate` keeps that contract. Preserves inspection
+computes BLAKE3 over packed canonical Preserves bytes; checked-in corpus hashes
+make changes reviewable.
 
 ## Inspect an agent receipt Preserves hash
 
@@ -34,11 +27,8 @@ The command is read-only. It emits a deterministic inspection receipt containing
 - `agent_receipt_preserves_hash`
 - the inspection receipt's own JSON `receipt_hash`
 
-Do not copy `agent_receipt_preserves_hash` into stored agent-run receipts unless a future reviewed Cairn change explicitly promotes such a schema. The positive fixture's current internal Preserves hash is:
-
-```text
-c801baf6b809064540ab17bcc9a98c5f830aed8dca88de5f6bef20656b3d1644
-```
+Keep `agent_receipt_preserves_hash` separate from stored agent-run receipt hashes.
+Read the current value from the command; the source test owns its golden value.
 
 ## Check the canonicalization corpus
 
@@ -65,10 +55,10 @@ nix run .#cairn -- preserves-corpus update --path fixtures/preserves-canonicaliz
 Run:
 
 ```sh
-nix run .#cairn -- receipt-preserves-diff --baseline old.json --candidate new.json [--policy FILE]
+nix run .#cairn -- receipt-preserves-diff --baseline old.json --candidate new.json
 ```
 
-Receipt comparison inputs are bounded to 16 MiB and must not be symlinks. The default policy is the checked-in generated policy. The command is read-only: it reports field drift, source IDs from the policy-owned receipt source map, and the policy identity used for the comparison. Any drift exits nonzero without mutating either input.
+Receipt comparison inputs are bounded to 16 MiB and must not be symlinks. Add `--policy FILE` to select an explicit reviewed policy. The command is read-only: it reports field drift, source IDs from the policy-owned receipt source map, and the policy identity used for the comparison. Any drift exits nonzero without mutating either input.
 
 ## CI guard expectations
 

@@ -1,0 +1,1054 @@
+{
+  "change_issues": [
+    "add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers",
+    "add-capability-payload-budget-gate: 4 task(s) missing concurrency markers"
+  ],
+  "changes": 4,
+  "cross_repo_dependencies": [],
+  "cross_repo_evidence_issues": [],
+  "findings": [
+    {
+      "code": "lifecycle_validation.spec_substance.minimum_requirements",
+      "message": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.identity",
+      "message": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "add-capability-payload-budget-gate: 4 task(s) missing concurrency markers"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: missing delta specs"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-capability-payload-budget-gate: 4 task(s) missing concurrency markers"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.identity",
+      "message": "lifecycle_validation.spec_substance.identity: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.minimum_requirements",
+      "message": "lifecycle_validation.spec_substance.minimum_requirements: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:7: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.minimum",
+      "message": "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.minimum",
+      "message": "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+    }
+  ],
+  "issues": [
+    "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1",
+    "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0",
+    "add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers",
+    "add-capability-payload-budget-gate: 4 task(s) missing concurrency markers",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: task missing known requirement reference",
+    "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers",
+    "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: missing delta specs",
+    "cairn.gate.validation: add-capability-payload-budget-gate: 4 task(s) missing concurrency markers",
+    "lifecycle_validation.spec_substance.identity: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0",
+    "lifecycle_validation.spec_substance.minimum_requirements: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:7: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1",
+    "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+  ],
+  "layout": "cairn",
+  "policy": "cairn-default",
+  "policy_selection": {
+    "blake3": "530da10ad3dce1a653de20f38aeee28d90d5d0924b3f5a1586b6e518cf9697c4",
+    "installation_receipt": false,
+    "locator": "cairn-policy/generated/cairn-policy.json",
+    "source": "legacy_default"
+  },
+  "profile_issues": [],
+  "receipt_hash": "d66ff914fd5313201a89c4f412d0d190fc358c9c261fb5554d0f3c01c9f3fe56",
+  "resolution": {
+    "diagnostics": [],
+    "locator_consulted": false,
+    "registry_lookup": "local_locator_only",
+    "selected": {
+      "project_identity": null,
+      "root": ".",
+      "source": "explicit_root",
+      "store_id": null,
+      "store_identity": null
+    },
+    "valid": true
+  },
+  "spec_findings": [
+    {
+      "code": "lifecycle_validation.spec_substance.minimum_requirements",
+      "message": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.identity",
+      "message": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0"
+    }
+  ],
+  "spec_issues": [
+    "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1",
+    "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0"
+  ],
+  "spec_substance": [
+    {
+      "path": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 2,
+      "substantive_requirement_blocks": 0
+    },
+    {
+      "path": "./.cairn/changes/use-canonical-octet-integration/specs/octet-consumer-integration/spec.md",
+      "requirement_blocks": 3,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 3
+    },
+    {
+      "path": "./.cairn/specs/adr-radicle-cob/spec.md",
+      "requirement_blocks": 11,
+      "scenario_blocks": 26,
+      "substantive_requirement_blocks": 11
+    },
+    {
+      "path": "./.cairn/specs/agent-completion/spec.md",
+      "requirement_blocks": 8,
+      "scenario_blocks": 23,
+      "substantive_requirement_blocks": 8
+    },
+    {
+      "path": "./.cairn/specs/agent-efficiency-benchmark/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 10,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/agent-guidance-context/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 25,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/ai-spec-drafts/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 11,
+      "substantive_requirement_blocks": 7
+    },
+    {
+      "path": "./.cairn/specs/artifact-auth-repository/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 20,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/artifact-workflow-contract/spec.md",
+      "requirement_blocks": 9,
+      "scenario_blocks": 17,
+      "substantive_requirement_blocks": 9
+    },
+    {
+      "path": "./.cairn/specs/assurance-targets/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 10,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/ast-grep-lifecycle-gate/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/bounded-tree-adoption/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 14,
+      "substantive_requirement_blocks": 7
+    },
+    {
+      "path": "./.cairn/specs/change-dependency-graph/spec.md",
+      "requirement_blocks": 25,
+      "scenario_blocks": 58,
+      "substantive_requirement_blocks": 25
+    },
+    {
+      "path": "./.cairn/specs/change-verification-guidance/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/check-evidence-producer/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/cli-machine-contract/spec.md",
+      "requirement_blocks": 11,
+      "scenario_blocks": 20,
+      "substantive_requirement_blocks": 11
+    },
+    {
+      "path": "./.cairn/specs/cli-maintainability/spec.md",
+      "requirement_blocks": 56,
+      "scenario_blocks": 112,
+      "substantive_requirement_blocks": 56
+    },
+    {
+      "path": "./.cairn/specs/cob-interoperability-fixtures/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 9,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/collaboration-backend-agnostic/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 10,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/collaboration-conflict-resolution/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 11,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/collaboration-sync/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 1,
+      "substantive_requirement_blocks": 1
+    },
+    {
+      "path": "./.cairn/specs/collaboration-update/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 9,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/concurrent-change-footprints/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 23,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/consumer-bootstrap/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/convergence/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 28,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/cross-repository-adoption/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/determinism/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 48,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/developer-experience/spec.md",
+      "requirement_blocks": 49,
+      "scenario_blocks": 60,
+      "substantive_requirement_blocks": 49
+    },
+    {
+      "path": "./.cairn/specs/developer-loop-profiles/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 15,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/document-collaboration/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 14,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/ears-vocabulary/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/electrical-circuit-primitive-receipts/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 9,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/electrical-circuit-primitives/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 7,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/gate-interchange/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 11,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/generated-agent-workflows/spec.md",
+      "requirement_blocks": 19,
+      "scenario_blocks": 37,
+      "substantive_requirement_blocks": 19
+    },
+    {
+      "path": "./.cairn/specs/global-registry/spec.md",
+      "requirement_blocks": 14,
+      "scenario_blocks": 34,
+      "substantive_requirement_blocks": 14
+    },
+    {
+      "path": "./.cairn/specs/hash-algorithm-policy/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 5,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/implementation-ready/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 4,
+      "substantive_requirement_blocks": 1
+    },
+    {
+      "path": "./.cairn/specs/incremental-agent-observations/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 11,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/ironspec-supersession/spec.md",
+      "requirement_blocks": 128,
+      "scenario_blocks": 294,
+      "substantive_requirement_blocks": 128
+    },
+    {
+      "path": "./.cairn/specs/kani-receipt-gates/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 11,
+      "substantive_requirement_blocks": 7
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-directory/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 13,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-orchestration/spec.md",
+      "requirement_blocks": 12,
+      "scenario_blocks": 29,
+      "substantive_requirement_blocks": 12
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-stores/spec.md",
+      "requirement_blocks": 14,
+      "scenario_blocks": 31,
+      "substantive_requirement_blocks": 14
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-validation/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 16,
+      "substantive_requirement_blocks": 7
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-views/spec.md",
+      "requirement_blocks": 9,
+      "scenario_blocks": 16,
+      "substantive_requirement_blocks": 9
+    },
+    {
+      "path": "./.cairn/specs/lifecycle-workflow-profiles/spec.md",
+      "requirement_blocks": 19,
+      "scenario_blocks": 39,
+      "substantive_requirement_blocks": 19
+    },
+    {
+      "path": "./.cairn/specs/mcp-discovery/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/mcp-drain/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/mcp-response-projection/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 10,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/nickel-export-infrastructure/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/nickel-toolchain/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/nominal-evidence-identities/spec.md",
+      "requirement_blocks": 11,
+      "scenario_blocks": 14,
+      "substantive_requirement_blocks": 11
+    },
+    {
+      "path": "./.cairn/specs/octet-consumer-integration/spec.md",
+      "requirement_blocks": 3,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 3
+    },
+    {
+      "path": "./.cairn/specs/policy-exception-radicle-cob/spec.md",
+      "requirement_blocks": 12,
+      "scenario_blocks": 31,
+      "substantive_requirement_blocks": 12
+    },
+    {
+      "path": "./.cairn/specs/policy-schema-compatibility/spec.md",
+      "requirement_blocks": 3,
+      "scenario_blocks": 5,
+      "substantive_requirement_blocks": 3
+    },
+    {
+      "path": "./.cairn/specs/preserves-evidence-ingest/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 5,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/probe-execution-boundary/spec.md",
+      "requirement_blocks": 12,
+      "scenario_blocks": 28,
+      "substantive_requirement_blocks": 12
+    },
+    {
+      "path": "./.cairn/specs/radicle-change-cob/spec.md",
+      "requirement_blocks": 5,
+      "scenario_blocks": 14,
+      "substantive_requirement_blocks": 5
+    },
+    {
+      "path": "./.cairn/specs/radicle-cob-only/spec.md",
+      "requirement_blocks": 8,
+      "scenario_blocks": 19,
+      "substantive_requirement_blocks": 8
+    },
+    {
+      "path": "./.cairn/specs/radicle-cob-store-extraction/spec.md",
+      "requirement_blocks": 3,
+      "scenario_blocks": 5,
+      "substantive_requirement_blocks": 3
+    },
+    {
+      "path": "./.cairn/specs/radicle-import-cli/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 1,
+      "substantive_requirement_blocks": 1
+    },
+    {
+      "path": "./.cairn/specs/radicle-status-checkout-cli/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 2,
+      "substantive_requirement_blocks": 1
+    },
+    {
+      "path": "./.cairn/specs/radicle-two-peer-convergence/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 1,
+      "substantive_requirement_blocks": 1
+    },
+    {
+      "path": "./.cairn/specs/refinement-typed-dependencies/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 22,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/release-decision-radicle-cob/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 31,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/release-evidence/spec.md",
+      "requirement_blocks": 57,
+      "scenario_blocks": 87,
+      "substantive_requirement_blocks": 57
+    },
+    {
+      "path": "./.cairn/specs/requirement-consistency-analysis/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 15,
+      "substantive_requirement_blocks": 7
+    },
+    {
+      "path": "./.cairn/specs/requirement-id-registry/spec.md",
+      "requirement_blocks": 12,
+      "scenario_blocks": 18,
+      "substantive_requirement_blocks": 12
+    },
+    {
+      "path": "./.cairn/specs/revision-classification/spec.md",
+      "requirement_blocks": 8,
+      "scenario_blocks": 20,
+      "substantive_requirement_blocks": 8
+    },
+    {
+      "path": "./.cairn/specs/rfd-radicle-cob/spec.md",
+      "requirement_blocks": 8,
+      "scenario_blocks": 18,
+      "substantive_requirement_blocks": 8
+    },
+    {
+      "path": "./.cairn/specs/runtime-evidence/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 25,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/scoped-claim-derivations/spec.md",
+      "requirement_blocks": 9,
+      "scenario_blocks": 16,
+      "substantive_requirement_blocks": 9
+    },
+    {
+      "path": "./.cairn/specs/selected-work-snapshot/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 10,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/semantic-review/spec.md",
+      "requirement_blocks": 19,
+      "scenario_blocks": 44,
+      "substantive_requirement_blocks": 19
+    },
+    {
+      "path": "./.cairn/specs/source-review/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 8,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/stack-provenance-gates/spec.md",
+      "requirement_blocks": 42,
+      "scenario_blocks": 62,
+      "substantive_requirement_blocks": 42
+    },
+    {
+      "path": "./.cairn/specs/structured-lifecycle/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 20,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/support-maintenance/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 20,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/sync-archive/spec.md",
+      "requirement_blocks": 23,
+      "scenario_blocks": 53,
+      "substantive_requirement_blocks": 23
+    },
+    {
+      "path": "./.cairn/specs/task-ordering/spec.md",
+      "requirement_blocks": 6,
+      "scenario_blocks": 12,
+      "substantive_requirement_blocks": 6
+    },
+    {
+      "path": "./.cairn/specs/test-harness/spec.md",
+      "requirement_blocks": 13,
+      "scenario_blocks": 29,
+      "substantive_requirement_blocks": 13
+    },
+    {
+      "path": "./.cairn/specs/toolchain-profile-matrix/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 5,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/trace-index/spec.md",
+      "requirement_blocks": 22,
+      "scenario_blocks": 40,
+      "substantive_requirement_blocks": 22
+    },
+    {
+      "path": "./.cairn/specs/typed-requirement-contracts/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 8,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/unified-change-readiness/spec.md",
+      "requirement_blocks": 11,
+      "scenario_blocks": 22,
+      "substantive_requirement_blocks": 11
+    },
+    {
+      "path": "./.cairn/specs/verification-obligation-radicle-cob/spec.md",
+      "requirement_blocks": 10,
+      "scenario_blocks": 23,
+      "substantive_requirement_blocks": 10
+    },
+    {
+      "path": "./.cairn/specs/verification-role/spec.md",
+      "requirement_blocks": 4,
+      "scenario_blocks": 6,
+      "substantive_requirement_blocks": 4
+    },
+    {
+      "path": "./.cairn/specs/workflow-collaboration/spec.md",
+      "requirement_blocks": 8,
+      "scenario_blocks": 19,
+      "substantive_requirement_blocks": 8
+    },
+    {
+      "path": "./.cairn/specs/workflow-obligations/spec.md",
+      "requirement_blocks": 7,
+      "scenario_blocks": 19,
+      "substantive_requirement_blocks": 7
+    }
+  ],
+  "specs_validated": 90,
+  "substance": [
+    {
+      "checkbox_tasks": 0,
+      "kind": "design",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/design.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 4,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "proposal",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/proposal.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 6,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 3,
+      "kind": "tasks",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 3,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 3
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "design",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-capability-payload-budget-gate/design.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 12,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "proposal",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-capability-payload-budget-gate/proposal.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 7,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "delta_spec",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md",
+      "requirement_blocks": 1,
+      "scenario_blocks": 2,
+      "substantive_lines": 7,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 4,
+      "kind": "tasks",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/add-capability-payload-budget-gate/tasks.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 4,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 4
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "delta_spec",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/refresh-user-docs/acceptance.md#profile-adapter",
+      "requirement_blocks": 1,
+      "scenario_blocks": 5,
+      "substantive_lines": 20,
+      "substantive_requirement_blocks": 1,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "design",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/refresh-user-docs/design.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 23,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "proposal",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/refresh-user-docs/proposal.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 14,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 5,
+      "kind": "tasks",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/refresh-user-docs/tasks.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 5,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 5,
+      "task_done": 5,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "design",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/use-canonical-octet-integration/design.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 52,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "proposal",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/use-canonical-octet-integration/proposal.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 16,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 0,
+      "kind": "delta_spec",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/use-canonical-octet-integration/specs/octet-consumer-integration/spec.md",
+      "requirement_blocks": 3,
+      "scenario_blocks": 6,
+      "substantive_lines": 29,
+      "substantive_requirement_blocks": 3,
+      "substantive_tasks": 0,
+      "task_done": 0,
+      "task_in_progress": 0,
+      "task_todo": 0
+    },
+    {
+      "checkbox_tasks": 9,
+      "kind": "tasks",
+      "malformed_dependency_markers": 0,
+      "path": "./.cairn/changes/use-canonical-octet-integration/tasks.md",
+      "requirement_blocks": 0,
+      "scenario_blocks": 0,
+      "substantive_lines": 9,
+      "substantive_requirement_blocks": 0,
+      "substantive_tasks": 9,
+      "task_done": 5,
+      "task_in_progress": 0,
+      "task_todo": 4
+    }
+  ],
+  "substance_findings": [
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: task missing known requirement reference"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: missing delta specs"
+    },
+    {
+      "code": "cairn.gate.validation",
+      "message": "cairn.gate.validation: add-capability-payload-budget-gate: 4 task(s) missing concurrency markers"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.identity",
+      "message": "lifecycle_validation.spec_substance.identity: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0"
+    },
+    {
+      "code": "lifecycle_validation.spec_substance.minimum_requirements",
+      "message": "lifecycle_validation.spec_substance.minimum_requirements: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:7: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.linkage",
+      "message": "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.minimum",
+      "message": "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+    },
+    {
+      "code": "lifecycle_validation.task_substance.minimum",
+      "message": "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+    }
+  ],
+  "substance_issues": [
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: task missing known requirement reference",
+    "cairn.gate.validation: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: task missing known requirement reference",
+    "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: 3 task(s) missing concurrency markers",
+    "cairn.gate.validation: add-archive-source-budget-and-merge-safety-gate: missing delta specs",
+    "cairn.gate.validation: add-capability-payload-budget-gate: 4 task(s) missing concurrency markers",
+    "lifecycle_validation.spec_substance.identity: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md:5: lifecycle_validation.spec_substance.identity: Requirement: Default-off capability-payload budget gate for cross-repo plumbing changes must carry exactly one canonical bare r[...] requirement ID before its first scenario; found 0",
+    "lifecycle_validation.spec_substance.minimum_requirements: ./.cairn/changes/add-capability-payload-budget-gate/specs/capability-payload-budget/spec.md: lifecycle_validation.spec_substance.minimum_requirements: found 0 substantive requirement block(s), expected at least 1",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:7: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:4: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:5: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:8: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.linkage: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md:9: lifecycle_validation.task_substance.linkage: checkbox task requires a known r[...] reference or a valid dependency marker",
+    "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-archive-source-budget-and-merge-safety-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1",
+    "lifecycle_validation.task_substance.minimum: ./.cairn/changes/add-capability-payload-budget-gate/tasks.md: lifecycle_validation.task_substance.minimum: found 0 substantive checkbox task(s), expected at least 1"
+  ],
+  "valid": false,
+  "workflow_profiles": [
+    {
+      "acceptance_ids": [
+        "refresh-user-docs.entry",
+        "refresh-user-docs.guides",
+        "refresh-user-docs.preservation",
+        "refresh-user-docs.reference",
+        "refresh-user-docs.verification"
+      ],
+      "non_claims": [
+        "workflow state proves only the selected policy graph and observed structural artifact facts",
+        "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+        "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+        "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts",
+        "no-spec profile conformance does not prove zero behavior effect or semantic correctness",
+        "change-local a[...] acceptance IDs are not accepted r[...] requirements and sync never promotes them"
+      ],
+      "profile_identity_hash": "4ccb1ded7899bc93f6a0d8c072350e11208575881e91d616226e6f3b464f9acf",
+      "review_receipt_hashes": [
+        "240a45a6a761c214d1e0915df877cafb88be29b83b8588834fa9784ecd7b8b10"
+      ],
+      "spec_effect": "none",
+      "workflow_profile": "no-spec-delta",
+      "workflow_profile_compatibility_fallback": false,
+      "workflow_profile_source": "change_create",
+      "workflow_profile_version": 1
+    },
+    {
+      "acceptance_ids": [],
+      "non_claims": [
+        "workflow state proves only the selected policy graph and observed structural artifact facts",
+        "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+        "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+        "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts"
+      ],
+      "profile_identity_hash": "5b9689af040ece9d07c1549fcf5de1220aa2d8ca36fbb2c82e4e951bf195bb03",
+      "review_receipt_hashes": [],
+      "spec_effect": "delta",
+      "workflow_profile": "spec-driven",
+      "workflow_profile_compatibility_fallback": false,
+      "workflow_profile_source": "change_create",
+      "workflow_profile_version": 1
+    }
+  ]
+}

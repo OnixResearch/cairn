@@ -1,8 +1,8 @@
 # Content-bound trace index
 
-Cairn can export declared requirement links as one deterministic JSON artifact.
-The index composes with the content-bound requirement registry.
-It does not parse requirement meaning a second time.
+Export requirement-to-source marker links as a deterministic JSON index, then
+check whether they still match the repository. The index uses the content-bound
+requirement registry and records declared linkage, not requirement satisfaction.
 
 ## Export an index
 
@@ -13,11 +13,12 @@ cairn requirement-registry export \
   --root . \
   --repository-id onixresearch/cairn \
   --revision-kind git \
-  --revision REVISION \
+  --revision "$(git rev-parse HEAD)" \
   --out target/requirement-registry.json
 ```
 
-Then export the trace index:
+The revision is declared metadata; it does not attest the working tree. Then
+export the trace index:
 
 ```bash
 cairn traceability export \
@@ -30,20 +31,11 @@ The command first verifies the registry against the current accepted specificati
 The command then scans the evidence roots from the selected traceability profile.
 The output path must not exist.
 
-The canonical index contains:
-
-- the complete selected traceability profile and its BLAKE3.
-- the policy and requirement-registry BLAKE3 values.
-- the sorted content-bound requirement rows.
-- each safe source path and exact source-file BLAKE3.
-- each marker role, exact marker BLAKE3, and half-open byte span.
-- display line bounds for operator navigation.
-- each domain-separated link BLAKE3.
-- the canonical index BLAKE3 and explicit non-claims.
-
-Line numbers do not define a link identity.
-The link identity includes the source path, source-file BLAKE3, and byte span.
-Thus, a moved or copied marker changes the current link set.
+The index binds the selected profile, policy, registry, sorted requirements,
+source paths and file hashes, marker roles and hashes, half-open byte spans,
+domain-separated links, and non-claims. Line numbers are display hints. Link
+identity uses source path, file BLAKE3, and byte span, so moved or copied markers
+change the link set.
 
 ## Verify current content
 
@@ -81,12 +73,9 @@ Run `traceability verify` when current-root freshness is required.
 
 ## Assurance and anchors
 
-Nickel owns the selected assurance level and anchor kind.
-This version supports `assurance_level = "declared"` and `anchor_kind = "exact_marker_bytes"`.
-
-The declared assurance level records marker linkage only.
-It does not provide an AST-resolved symbol, executed test result, or proof result.
-A future adapter can add structural or executed evidence through a new versioned contract.
+Nickel selects `assurance_level = "declared"` and
+`anchor_kind = "exact_marker_bytes"`. This records marker linkage, not AST-resolved
+symbols, executed tests, or proof results.
 
 ## Use the normal evidence bundle
 
@@ -132,26 +121,18 @@ The stale receipt is retained as expected negative evidence.
 
 ## Claim boundary
 
-A valid index proves canonical identity, current-input freshness, and declared marker linkage for the supplied inputs.
-It does not prove:
-
-- requirement satisfaction.
-- implementation correctness.
-- test adequacy.
-- proof soundness.
-- release eligibility.
-- lifecycle readiness.
-- behavioral correctness.
+A verified current index establishes canonical identity, freshness, and declared
+marker linkage. It does not establish requirement satisfaction, implementation or
+behavioral correctness, test adequacy, proof soundness, lifecycle readiness, or
+release eligibility.
 
 ## Design references
 
-Ambient separates stable identities from exact source occurrences.
-See `../ambient/crates/ambient-analysis/src/occurrences.rs` and `../ambient/crates/ambient-engine/src/module_interface/ast_hash.rs`.
-Ambient also provides canonical snapshot and deterministic diff precedents in `disk_store/snapshot.rs` and `disk_store/diff.rs`.
+The current implementation is in
+[content_bound_trace_index.rs](../crates/cairn-core/src/verified/content_bound_trace_index.rs),
+with registry admission in
+[content_bound_requirement_registry.rs](../crates/cairn-core/src/verified/content_bound_requirement_registry.rs).
+Cairn-owned content identities use BLAKE3; source occurrences bind exact bytes
+and positions.
 
-Unison separates mutable names from immutable definition hashes.
-Its recursive components use a component hash and a canonical member position.
-See `unison-core/src/Unison/Reference.hs` and `unison-hashing-v2/src/Unison/Hashing/V2/Term.hs`.
-
-Cairn keeps BLAKE3 because this is a stack-owned content identity.
-It does not copy Unison's SHA3-512 hash choice or codebase-manager model.
+<!-- r[impl cairn.trace_index.docs] -->

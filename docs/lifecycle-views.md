@@ -1,12 +1,8 @@
 # Cairn lifecycle views
 
-Cairn projects one lifecycle snapshot into three read-only views:
-
-- **kanban** classifies active changes from metadata, required artifacts, task states, and dependency readiness;
-- **mindmap** renders the unambiguous containment hierarchy from repository to changes/specs, requirements, scenarios, and tasks;
-- **graph** adds typed dependency, blocking, task-coverage, implementation, verification, dependency-marker, and related-marker links.
-
-The views do not add a second source of truth. Edit normal Cairn lifecycle artifacts and rerun the view command.
+Inspect the same lifecycle snapshot as a **kanban** board, **mindmap** of
+containment, or **graph** of typed links. Edit the underlying lifecycle files
+and rerun the view; all three are read-only.
 
 ## Static commands
 
@@ -27,9 +23,10 @@ cairn view graph --root . --format mermaid
 cairn view graph --root . --format dot
 ```
 
-Unsupported combinations fail explicitly. For example, kanban does not silently reinterpret `--format dot`.
+Unsupported format/view pairs fail; kanban does not support DOT.
 
-Every static output is derived from the same semantic model. JSON receipts include `input_hash` and `receipt_hash`; Markdown, Mermaid, and DOT exports include those hashes in comments. Nodes, edges, issues, columns, cards, and reasons are sorted before receipt materialization.
+JSON includes `input_hash` and `receipt_hash`; text exports include them in
+comments. Output collections are sorted before hashing.
 
 ## Kanban classification
 
@@ -61,9 +58,10 @@ Controls:
 - `0`: reset zoom;
 - `Tab`: select the next graph node.
 
-The mindmap and graph canvases use the pinned Subwayrat `rat-nodegraph` component. The board uses Ratatui layout primitives because Subwayrat does not currently provide a kanban widget. The dependency is pinned through public HTTPS so standalone Cairn builds do not require `../rats/` or SSH credentials.
-
-The terminal shell intentionally ignores widget actions that could move semantic nodes, create edges, or delete edges. It never writes lifecycle files. Selection, viewport, pan, zoom, color, wrapping, and auto-layout coordinates are display-only and excluded from Cairn hash material.
+Mindmap and graph use the pinned Subwayrat `rat-nodegraph` component; the board
+uses Ratatui. Widget editing actions are ignored. Selection, pan, zoom, layout,
+and other display state are excluded from receipt hashes and never change
+lifecycle files.
 
 ## Semantic and privacy boundaries
 
@@ -72,3 +70,13 @@ Compatibility Markdown tasks receive snapshot-scoped deterministic ordinal IDs. 
 Source artifact nodes contain bounded repository-relative paths and source line numbers, not source contents. Cross-repository graph nodes require explicit future receipt inputs; views do not inspect sibling repositories or fetch network state.
 
 A passing view receipt proves only that Cairn deterministically projected the presented lifecycle facts and declared links. It is not proof of requirement satisfaction, implementation correctness, verification soundness, lifecycle readiness, or release eligibility.
+
+<!--
+r[impl cairn.lifecycle_views.docs]
+r[verify cairn.lifecycle_views.docs.boundary]
+r[impl cairn.developer_experience.onboarding_templates.quickstart]
+r[impl cairn.developer_experience.onboarding_template_catalog_expansion.docs]
+r[impl cairn.developer_experience.prompt_to_change_scaffold.docs]
+r[impl cairn.developer_experience.reverse_spec_discovery.docs]
+r[impl cairn.developer_experience.reverse_spec_directory_inventory.docs]
+-->

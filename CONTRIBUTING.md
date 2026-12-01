@@ -4,7 +4,7 @@ Cairn is a deterministic lifecycle engine with a Nickel-authored policy layer.
 Changes must preserve the pure-core/imperative-shell boundary and the evidence
 non-claims documented in `docs/`.
 
-Read `AGENTS.md` before changing product behavior. It defines the lifecycle,
+Read [AGENTS.md](AGENTS.md) before changing the repository. It defines the lifecycle,
 worktree, validation, and repository-local rules that apply to this checkout.
 
 ## Prerequisites
@@ -65,16 +65,18 @@ repository gate with a hand-written approximation.
   parser, policy check, or receipt verifier.
 - Test behavior, boundaries, invariants, transitions, precedence, and errors.
   Do not test source text, wiring, or tautologies.
-- Record the exact commands and results in the change package or pull request.
+- Record the exact commands and results in the change package or commit.
 - A simulated or partial run must be labeled as such.
 
-## Pull requests
+## Integrate a change
 
-- Keep each pull request focused and repository-local.
-- Include the change package, verification commands, and known non-claims.
-- Do not force-push a branch under review.
-- Do not include unrelated formatting, generated churn, or vendor updates.
-- Report integration blockers rather than silently weakening a gate.
+Complete and commit the work in its dedicated worktree. Push the verified
+branch, fetch `origin` again, then fast-forward `main` to that branch and push
+`main`. Verify that `origin/main` contains the completion commit before removing
+the worktree. Do not open a pull request or force-push.
+
+Keep the change focused. Preserve unrelated work and report integration
+blockers rather than weakening a gate.
 
 ## Licensing
 
@@ -88,3 +90,5 @@ Contributions are accepted under the license of the surface they touch:
 
 See `docs/licensing.md` and `license-policy.tsv`. Do not relicense third-party
 material or change a declared grant without an explicit reviewed decision.
+
+<!-- r[verify cairn.octet_integration.guidance] r[verify cairn.octet_integration.evidence] -->

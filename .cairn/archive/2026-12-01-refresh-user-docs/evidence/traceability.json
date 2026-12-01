@@ -1,0 +1,65 @@
+{
+  "command": "traceability coverage",
+  "dangling": [],
+  "input_hash": "d894bd94bd581e0eb6ec29cee6126b00c8b3224269ab596bba050b40881f63f3",
+  "missing": [],
+  "policy": "cairn-default",
+  "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
+  "profile": {
+    "anchor_kind": "exact_marker_bytes",
+    "assurance_level": "declared",
+    "evidence_sources": [
+      {
+        "extensions": [
+          "rs"
+        ],
+        "root": "crates",
+        "source_kind": "rust_source"
+      },
+      {
+        "extensions": [
+          "ncl"
+        ],
+        "root": "crates",
+        "source_kind": "nickel_source"
+      },
+      {
+        "extensions": [
+          "rs",
+          "ncl"
+        ],
+        "root": "tools",
+        "source_kind": "tool_source"
+      }
+    ],
+    "id": "cairn-default",
+    "marker_verbs": [
+      "impl",
+      "verify",
+      "depends",
+      "related"
+    ],
+    "requirement_sources": [
+      {
+        "extensions": [
+          "md"
+        ],
+        "root": ".cairn/specs",
+        "source_kind": "accepted_specs"
+      }
+    ]
+  },
+  "profile_id": "cairn-default",
+  "receipt_hash": "da4960de87ed5b714036f3bd8ba953ebf2a8c8ff4a54eace58c75cbdb91934a2",
+  "referenced": 2507,
+  "requirements": 2507,
+  "root": ".",
+  "source_summary": {
+    "evidence_files": 671,
+    "evidence_manifest_hash": "bd1ee56195cfeb66ef4e7069ee7a96dd02178bfbfbc6417a9de5285f9aff5f27",
+    "requirement_files": 88,
+    "requirement_manifest_hash": "43c53151ac80cfd9e92ffd1f0f4041077d41fdf181d5e7b678180f6f8da3f7c1"
+  },
+  "valid": true,
+  "verdict": "pass"
+}

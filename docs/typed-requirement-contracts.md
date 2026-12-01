@@ -1,9 +1,8 @@
 # Typed requirement contracts
 
-Cairn already validates requirement identity, strength, statement form and exact
-source occurrence. An optional finite semantics profile adds reviewable meaning
-to a selected requirement without replacing the registry or the Markdown
-specification.
+Inspect a requirement’s optional finite semantics profile, evaluate a supplied
+example, or check a correspondence review. The Markdown requirement and its
+registry row remain authoritative.
 
 ```sh
 cairn requirement-contract inspect --root . \
@@ -16,7 +15,7 @@ cairn requirement-contract inspect --root . \
   --review fixtures/requirement-contracts/review.json
 ```
 
-`--registry` is produced by `cairn traceability export` and supplies the exact
+`--registry` is produced by `cairn requirement-registry export` and supplies the exact
 native requirement row: specification path, specification BLAKE3, byte/line span,
 requirement-body BLAKE3 and row identity. `--inventory` overrides the bundled
 policy projection; `--policy` selects the lifecycle policy used for the root.

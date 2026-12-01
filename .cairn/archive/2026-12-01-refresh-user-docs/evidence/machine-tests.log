@@ -1,0 +1,23 @@
+   Compiling cairn-cli v0.2.1 (/workspace/scratch/f4534538f38f/cairn-docs-cleanup/crates/cairn-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.66s
+     Running tests/machine_cli.rs (target/debug/build/cairn-cli/3c1d14c09d7aab31/out/machine_cli-3c1d14c09d7aab31)
+
+running 16 tests
+test machine_contract_docs_define_agent_and_host_handling ... ok
+test mcp_is_rejected_as_incompatible_not_unknown ... ok
+test incompatible_presentation_fails_without_mixed_output ... ok
+test invalid_machine_policy_emits_no_envelope ... ok
+test missing_command_is_a_controlled_parser_failure ... ok
+test default_cli_and_mcp_do_not_gain_machine_framing ... ok
+test missing_lookup_uses_not_found_without_raw_identity ... ok
+test unknown_command_uses_stable_private_failure ... ok
+test machine_success_wraps_the_unchanged_result ... ok
+test raw_source_review_output_is_rejected_before_execution ... ok
+test machine_mode_wraps_workflow_status ... ok
+test machine_output_is_byte_repeatable ... ok
+test oversized_command_output_becomes_a_bounded_failure ... ok
+test nested_failure_preserves_its_nonzero_status ... ok
+test blocked_receipt_remains_a_transport_success ... ok
+test documented_json_commands_are_admitted ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s

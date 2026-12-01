@@ -13,7 +13,7 @@ cairn requirement-registry export \
   --root . \
   --repository-id OnixResearch/example \
   --revision-kind git \
-  --revision 0123456789abcdef0123456789abcdef01234567 \
+  --revision "$(git rev-parse HEAD)" \
   --out target/requirement-registry.json
 ```
 
@@ -53,7 +53,8 @@ Revision kinds are `git`, `jujutsu`, and `opaque`. Git revisions must use a comp
 
 Jujutsu revisions use a bounded lowercase hexadecimal commit identity. Opaque revisions are bounded reviewed labels.
 
-A revision is caller-supplied metadata. Cairn does not inspect VCS state or prove revision authenticity.
+The command above supplies the current Git commit. This remains caller-declared
+metadata: Cairn does not attest revision authenticity or uncommitted changes.
 
 ## Evidence manifests
 

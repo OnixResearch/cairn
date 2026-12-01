@@ -4,22 +4,22 @@ Cairn represents a release decision with the `xyz.onixresearch.release-decision`
 
 ## Commands
 
-```bash
-release-decision create     --store DIR --decision-id ID --base-revision git_oid:OID \
+```text
+cairn release-decision create     --store DIR --decision-id ID --base-revision git_oid:OID \
                             --source-revision S --artifact-manifest M --artifact-identity A \
                             --target-label T --release-label R \
                             --proposers P --reviewers Q --approvers A --withdrawers W --invalidators I [--workspace ID] [--policy FILE] [--execute]
-release-decision status     --store DIR --decision-id ID
-release-decision evidence   --store DIR --decision-id ID --actor ACTOR --evidence-id E --schema S \
+cairn release-decision status     --store DIR --decision-id ID
+cairn release-decision evidence   --store DIR --decision-id ID --actor ACTOR --evidence-id E --schema S \
                             --verification-role R --verdict V --external-identity X [--policy FILE] [--execute]
-release-decision finding    --store DIR --decision-id ID --actor ACTOR --finding-id F [--blocker-class B] [--execute]
-release-decision vote       --store DIR --decision-id ID --actor ACTOR --kind approve|reject [--execute]
-release-decision withdraw|invalidate|supersede --store DIR --decision-id ID --actor ACTOR [--reason R] [--execute]
-release-decision conflict   --store DIR --decision-id ID
-release-decision export     --store DIR --decision-id ID
+cairn release-decision finding    --store DIR --decision-id ID --actor ACTOR --finding-id F [--blocker-class B] [--execute]
+cairn release-decision vote       --store DIR --decision-id ID --actor ACTOR --kind approve|reject [--execute]
+cairn release-decision withdraw|invalidate|supersede --store DIR --decision-id ID --actor ACTOR [--reason R] [--execute]
+cairn release-decision conflict   --store DIR --decision-id ID
+cairn release-decision export     --store DIR --decision-id ID
 ```
 
-Every mutation is preview-first. Preview writes nothing. Evidence, finding, vote, and lifecycle commands accept an optional `--operation-id ID` to name the recorded operation. Create defaults `--workspace` to the base-revision string.
+Commands with `--execute` preview the operation when that flag is absent. Evidence, finding, vote, and lifecycle commands accept an optional `--operation-id ID` to name the recorded operation. Create defaults `--workspace` to the base-revision string.
 
 ## Candidate binding
 
@@ -37,9 +37,10 @@ Evidence links preserve verification role and claim scope; recorded-only evidenc
 
 Approval requires sufficient current approve votes with no reject vote or unresolved blocker; reject requires the reverse; both present is an explicit decision conflict. Withdrawal, invalidation (preserving the prior approval and review basis), and supersession (reported per-object, not atomic) follow policy rules.
 
-## Direct COB backend
+## Storage
 
-The `xyz.onixresearch.release-decision` profile is stored through `radicle-cob` in the shared direct adapter. Existing `cairn-change`, `rfd`, `adr`, and `verification-obligation` COB bytes stay unchanged.
+These CLI commands read and write `<ID>.portable.json` under `--store`.
+The shared core also supports the profile through the [Radicle COB adapter](radicle-cob-git-store-adoption.md); the commands above do not perform remote synchronization.
 
 ## Claim boundary
 

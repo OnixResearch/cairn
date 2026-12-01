@@ -21,8 +21,8 @@ JSON lifecycle bundle inputs are bounded to 16 MiB and must not be symlinks.
 
 ```console
 nix run path:$PWD#cairn --option secret-key-files '' --option builders '' -- policy export --check
-nix develop --option secret-key-files '' --option builders '' -c \
-  cairn lifecycle check --source fixtures/structured-lifecycle/positive-bundle.ncl
+nix run path:$PWD#cairn --option secret-key-files '' --option builders '' -- \
+  lifecycle check --source fixtures/structured-lifecycle/positive-bundle.ncl
 nix build path:$PWD#checks.x86_64-linux.nickel-cohort-exact \
   path:$PWD#checks.x86_64-linux.nickel-toolchain-fixtures \
   path:$PWD#checks.x86_64-linux.runtime-generated-policy-only \

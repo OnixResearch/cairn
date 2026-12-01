@@ -2,7 +2,7 @@
 
 Use this runbook when changing the `preserves` crate, Preserves transitive dependencies, or Cairn serde/receipt material that can affect canonical Preserves bytes.
 
-Preserves remains an internal deterministic evidence seam. A dependency bump must not change public/stored JSON receipt schemas or the compatibility meaning of JSON `receipt_hash`.
+A dependency bump must not change public/stored JSON receipt schemas or the meaning of JSON `receipt_hash`.
 
 ## Preconditions
 
@@ -16,7 +16,7 @@ Preserves remains an internal deterministic evidence seam. A dependency bump mus
 Run the corpus update rail without `--execute`:
 
 ```sh
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo run -p cairn-cli --bin cairn -- \
   preserves-corpus update --path fixtures/preserves-canonicalization/corpus.json
 ```
@@ -46,18 +46,8 @@ CI must never run `--execute` automatically.
 
 ## 3. No-drift path
 
-If the dry-run and both Nix guards pass without corpus changes:
-
-```sh
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
-  nix develop -c cargo test -p cairn-core preserves -- --nocapture
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
-  nix develop -c cargo test -p cairn-cli --test preserves_corpus -- --nocapture
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
-  nix develop -c cargo test --workspace
-```
-
-Then land the dependency bump without changing corpus `expected_hash` fields.
+If dry-run and both guards pass, leave `expected_hash` values unchanged and run
+the focused and workspace tests listed below.
 
 ## 4. Intentional-drift path
 
@@ -66,7 +56,7 @@ Use this path only after reviewing why Preserves canonical bytes changed and con
 Refresh the corpus through the explicit mutation rail:
 
 ```sh
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo run -p cairn-cli --bin cairn -- \
   preserves-corpus update --path fixtures/preserves-canonicalization/corpus.json --execute
 ```
@@ -79,16 +69,16 @@ git diff -- fixtures/preserves-canonicalization/corpus.json
 
 Acceptable corpus diffs should rewrite only stale `expected_hash` strings. Case ids, descriptions, values, ordering, and formatting should remain stable unless the same reviewed change explicitly modifies fixture coverage.
 
-After refreshing, rerun:
+For either path, run:
 
 ```sh
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo test -p cairn-core preserves -- --nocapture
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo test -p cairn-cli --test preserves_corpus -- --nocapture
 nix build path:$PWD#checks.x86_64-linux.preserves-corpus-fresh --no-link -L
 nix build path:$PWD#checks.x86_64-linux.preserves-corpus-stale-detects-drift --no-link -L
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo test --workspace
 ```
 
@@ -97,9 +87,9 @@ RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
 Before committing a dependency bump, run the Cairn rails for the active change:
 
 ```sh
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo run -p cairn-cli --bin cairn -- validate --root .
-RUSTC_WRAPPER= CARGO_TARGET_DIR=/home/brittonr/.cargo-target/cairn-preserves \
+env RUSTC_WRAPPER= CARGO_TARGET_DIR=target \
   nix develop -c cargo run -p cairn-cli --bin cairn -- traceability coverage --root .
 git diff --check
 ```
@@ -108,12 +98,12 @@ For changes with a Cairn package, also run proposal/design/tasks gates before ar
 
 ## Non-claims
 
-- This runbook does not authorize changing public/stored JSON receipt schemas.
-- This runbook does not promote Preserves hashes into stored agent-run receipt fields.
-- This runbook does not permit automatic corpus mutation in CI.
-- This runbook does not replace operator guidance in `docs/preserves-receipts.md`; it narrows the dependency-bump path.
+Keep Preserves hashes separate from public receipt identities. See
+[operator guidance](preserves-receipts.md) for the supported inspection boundary.
 
+<!--
 r[impl cairn.determinism.preserves_dependency_bump_runbook.workflow]
 r[impl cairn.determinism.preserves_dependency_bump_runbook.intentional_drift]
 r[impl cairn.determinism.preserves_dependency_bump_runbook.discoverability]
 r[impl cairn.determinism.preserves_dependency_bump_runbook.validation]
+-->

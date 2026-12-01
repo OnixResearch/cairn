@@ -1,0 +1,113 @@
+{
+  "source_revision": "c081e185d828ee047b48d1630d6775a0938dc7ce",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cli_build": {
+    "command": "cargo build --locked -p cairn-cli --bin cairn --features redb-registry",
+    "exit_code": 0
+  },
+  "tests": [
+    {
+      "target": "public_release_surface",
+      "passed": 4
+    },
+    {
+      "target": "preserves_workflow_docs",
+      "passed": 2
+    },
+    {
+      "target": "generated_agent_workflows",
+      "passed": 18
+    },
+    {
+      "target": "release_receipts",
+      "filter": "public_receipt_schema_docs_list_stable_fields",
+      "passed": 1
+    },
+    {
+      "target": "machine_cli",
+      "passed": 16
+    },
+    {
+      "target": "agent_guidance",
+      "passed": 8
+    },
+    {
+      "target": "lifecycle",
+      "filter": "workflow_profiles",
+      "passed": 5
+    }
+  ],
+  "test_command_prefix": "cargo test --locked -p cairn-cli --features redb-registry --test",
+  "test_total": 54,
+  "format": {
+    "command": "cargo fmt --all -- --check",
+    "exit_code": 0
+  },
+  "policy_freshness": {
+    "command": "target/debug/cairn policy export --check",
+    "exit_code": 0,
+    "nickel_revision": "1320a983e6c3d1e2fb53dd2464b084b4903b1426",
+    "nickel_export_revision": "257fafc1c746f1faf156207043a4c826bfb16d49"
+  },
+  "demo": {
+    "commands": [
+      "init",
+      "scaffold change (preview)",
+      "scaffold change --execute",
+      "gate proposal",
+      "readiness --format summary",
+      "workflow status",
+      "gate tasks",
+      "validate"
+    ],
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "planning_gates": "PASS",
+    "completion": "unavailable",
+    "sync": "blocked",
+    "archive": "blocked"
+  },
+  "preservation": {
+    "explicit_documentation_trace_markers_before": 364,
+    "explicit_documentation_trace_markers_after": 364,
+    "removed_public_receipt_assertions": 0,
+    "public_receipt_assertion_count": 23,
+    "protected_artifact_changes": []
+  },
+  "limitations": [
+    "Full nix flake check was not run: Nix is absent and its installer cannot create /nix without root access; sudo is unavailable.",
+    "The first broad agent_guidance run lacked nickel/nickel-export. All eight tests passed after installing the exact source-pinned tools."
+  ],
+  "repository_validation": {
+    "command": "target/debug/cairn validate --root .",
+    "valid": false,
+    "issues": 22,
+    "baseline_revision": "c081e185d828ee047b48d1630d6775a0938dc7ce",
+    "baseline_valid": false,
+    "baseline_issues": 22,
+    "diagnostics_identical": true,
+    "affected_existing_changes": [
+      "add-archive-source-budget-and-merge-safety-gate",
+      "add-capability-payload-budget-gate"
+    ]
+  },
+  "change_gates": {
+    "proposal": "PASS",
+    "design": "PASS",
+    "tasks": "PASS"
+  },
+  "sync": {
+    "spec_effect": "none",
+    "blocked": false,
+    "mutated": false,
+    "actions": []
+  }
+}

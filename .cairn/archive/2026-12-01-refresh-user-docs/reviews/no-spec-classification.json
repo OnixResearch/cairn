@@ -1,0 +1,28 @@
+{
+  "schema_version": "cairn.semantic-review.review-receipt.v1",
+  "review_kind": "plan",
+  "decision": "approved",
+  "reviewed_inputs": [
+    {
+      "path": "proposal.md",
+      "hash": "fe06e27e700520453ab9c96c6adc478f596ced96014329e445cb1e685215276b"
+    },
+    {
+      "path": "design.md",
+      "hash": "4336420006a7f72d6172916f62f67b38b913235ae969b4a89d3f5f1a00360e21"
+    },
+    {
+      "path": "acceptance.md",
+      "hash": "a37f294cb3a747fe8dbfb898c279e31e27a47f8c8b0797e5b7f8bd36eb14c0ab"
+    },
+    {
+      "path": "tasks.md",
+      "hash": "e35d13d51acba37be2f20a6445a9569624969a42cd6ec0fdd48329b0fee0ee19"
+    }
+  ],
+  "reviewer": {
+    "source": "agentic",
+    "id": "cairn_evidence_docs"
+  },
+  "findings": []
+}

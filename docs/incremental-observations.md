@@ -9,9 +9,9 @@ views:
 - `context` — exact targeted-context selections for one admitted lifecycle
   artifact.
 
-Every request is a complete view, one page, an unchanged comparison, or an
-exact difference against an explicitly supplied prior observation. Cairn does
-not retain hidden session state, and ordinary reads do not write snapshots.
+Requests return a complete view, one page, an unchanged comparison, or a
+difference from an explicit prior observation. Cairn retains no session state;
+reads write nothing unless `--output` is supplied.
 
 ## Grammar
 
@@ -42,16 +42,13 @@ absolute paths, `..` components, and symbolic-link destinations or sources.
 
 ## Identity
 
-A snapshot binds a cohort: admitted root, optional store, source manifest,
-lifecycle policy hash, producer policy hash, evidence hash, producer contract,
-view, selectors, and ordering version. The continuation identity includes all
-of those fields and is carried by page cursors and unchanged comparisons.
+A snapshot binds the admitted root, optional store, source manifest, lifecycle
+and producer policy hashes, evidence hash, producer contract, view, selectors,
+and ordering version. Cursors and unchanged comparisons bind this whole cohort.
 
-Difference admission binds the contract identity instead: root, store, policy
-hashes, producer contract, view, selectors, and ordering. Source and evidence
-drift is exactly what a difference reports. A different root, policy, view, or
-selector set is a mixed cohort and requires a complete refresh, never a claimed
-difference or `unchanged`.
+Differences bind the same contract except source and evidence, whose drift is
+the subject of comparison. A different root, policy, view, selector set, or
+ordering requires a complete refresh.
 
 The new BLAKE3 domains are:
 
@@ -72,30 +69,24 @@ Entries are whole values ordered lexicographically by stable identity under
 `lexicographic-identity-byte-order.v1`. Pages never split an entry. The page
 byte budget covers the serialized `entries` array, including its brackets.
 
-Each page reports total, included, omitted, remaining, and an explicit
-`complete` or `partial` state. A cursor carries the complete cohort and snapshot
-identity, the last stable identity, the page contract, and the page limits.
-Replaying the same cursor against an unchanged cohort returns the same page and
-the same page hash; continuing state does not exist outside the cursor. Applying
-the same page twice is a consumer error detected through `page_hash`.
+Pages report total, included, omitted, remaining, and `complete` or `partial`.
+A cursor binds the cohort, snapshot, last stable identity, page contract, and
+limits. Replaying it against unchanged inputs yields the same page and hash.
+Consumers detect duplicate page application through `page_hash`.
 
 A changed source, policy, evidence, view, selector, or ordering identity makes
 the cursor stale. Cairn never mixes entries from two source states.
 
 ## Baselines and differences
 
-A saved complete snapshot is a baseline. Partial, truncated, malformed, or
-hash-mismatched prior observations are explicit errors, never an empty
-baseline. A snapshot must satisfy its recorded counts, ordering, entry hashes,
-cohort identity, contract identity, and receipt hash before use.
+A baseline must be a complete snapshot with valid counts, ordering, entry
+hashes, cohort and contract identities, and receipt hash. Partial, malformed,
+truncated, or mismatched observations are errors, not empty baselines.
 
-Differences return added and changed current entries plus removed prior
-identities. `unchanged` is true only when the entries and the complete cohort
-identity agree; source or evidence drift is visible through differing snapshot
-hashes even when no entry changed. Stable identities survive content edits; a
-changed identity is a removal plus an addition. Omitting pages, treating
-unavailable state as unchanged, or forging counts is rejected by the same
-schema admission.
+Differences return added/changed current entries and removed prior identities.
+Stable identities survive content edits; an identity change is removal plus
+addition. `unchanged` requires matching entries and the complete cohort: source
+or evidence drift changes snapshot hashes even when entries are equal.
 
 ## Authority and limits
 

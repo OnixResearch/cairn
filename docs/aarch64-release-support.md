@@ -1,8 +1,8 @@
 # aarch64 release support boundary
 
-The v0.2.0 release gate that was run for Cairn passed on the current x86_64 Linux
-system. A package build and lifecycle smoke also passed on a native
-`aarch64-linux` GitHub runner.
+Cairn v0.2.1 has recorded package builds and lifecycle smoke tests on
+`x86_64-linux` and native `aarch64-linux`. These results cover the tagged
+package, not every check on current `main`.
 
 ## Current claim
 

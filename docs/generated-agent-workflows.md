@@ -1,152 +1,58 @@
 # Generated agent workflows
 
+Generate project-local agent instructions from checked policy. The workflow catalog contains `explore`, `propose`, `apply`, `verify`, `drain`, and `archive`, plus a compact entry guide; `explore` and `verify` remain read-only.
+
 <!-- r[impl cairn.generated_agent_workflows.docs] -->
 <!-- r[impl cairn.generated_agent_workflows.docs.install] -->
 
-Cairn can generate project-local workflow guidance from its checked policy projection.
-
-The initial catalog contains these workflows:
-
-- `explore`
-- `propose`
-- `apply`
-- `verify`
-- `drain`
-- `archive`
-
-The `explore` workflow is read-only. Its policy descriptor forbids lifecycle writes and mutation-plan execution.
-
-## Inspect the catalog
-
-List all workflow descriptors and adapters:
+## Inspect and install
 
 ```bash
 cairn agent workflow list --policy cairn-policy/generated/cairn-policy.json
-```
-
-Inspect one descriptor:
-
-```bash
 cairn agent workflow show explore --policy cairn-policy/generated/cairn-policy.json
+cairn agent workflow show entry --adapter agent-skills
+cairn agent workflow install --root . --adapter agent-skills --destination .agents/skills
 ```
 
-These commands read the checked JSON policy. They do not evaluate Nickel at runtime.
+Review the preview's paths, freshness, blockers, identities, and `plan_hash`. Then execute that unchanged plan:
 
-## Readiness-driven guidance
-
-The `apply`, `verify`, `drain`, and `archive` descriptors route diagnosis through the current readiness report:
-
-```bash
-cairn readiness CHANGE
-cairn drain-plan --view readiness
+```text
+cairn agent workflow install --root . --adapter agent-skills \
+  --destination .agents/skills --execute --plan-hash PLAN_HASH
 ```
 
-Each descriptor directs the agent to the readiness route first, then to an exact artifact instruction route for authoring:
-
-```bash
-cairn workflow instructions ARTIFACT --change CHANGE
-```
-
-The descriptors retain their required tests, completion inputs, review evidence, and mutation preflight. The `verify` and `explore` workflows remain read-only. Rendered guidance contains no `--execute` argument.
-
-Readiness guidance is advisory. It does not run actions, satisfy gates, or make an unavailable observation authoritative. The compact-entry-guide change owns how much of this text a host loads.
-
-## Shipped commands stay inside the allowed classes
-
-Each descriptor lists its allowed command classes, and the policy's command catalog assigns every Cairn command invocation to one class. The shipped catalog places `cairn readiness <change> --root PATH` and `cairn drain-plan --view readiness --root PATH` in the `readiness` class.
-
-Workflow descriptors that instruct Cairn commands declare those catalog IDs structurally in `immediate_action_commands` (for example `["readiness", "workflow-instructions"]`), and the renderer generates the instructed command text from the referenced catalog entries (substituting `{command:<id>}` placeholders or listing unplaced command invocations). Policy admission checks in linear time that every referenced ID exists in `command_catalog` and that its `command_class` is in the workflow's `command_classes`; a consumer policy whose workflow references an unknown ID or a command outside its classes is refused at load with the field path and ID named.
-
-Policy loading does not scan free prose for commands. Prose that merely mentions Cairn commands is never refused, and legacy prose-only consumer policies without `immediate_action_commands` continue to load unchanged. Cairn's test suite also scans the shipped default policy's rendered descriptor text as Markdown to verify that no unreferenced command slips past the catalog.
-
-Admission and lookup diagnostics copy at most 64 bytes of a catalog ID, command class, workflow, adapter or profile name; a longer value ends in `...(truncated, N bytes)`.
-
-## Select an adapter
-
-Cairn supports these versioned adapters:
-
-| Adapter | Example destination | Generated path form |
+| Adapter | Example destination | Generated path |
 |---|---|---|
 | `agent-skills` | `.agents/skills` | `cairn-<workflow>/SKILL.md` |
 | `claude` | `.claude/commands` | `cairn-<workflow>.md` |
 | `codex` | `.codex/prompts` | `cairn-<workflow>.md` |
 
-An adapter changes only the representation. It cannot add commands, authority, lifecycle semantics, or runtime hooks.
+Supply an explicit root and safe project-relative destination. Cairn rejects absolute, traversal, glob, and home-directory paths; it does not detect installed hosts or write user-global configuration. Adapters change presentation only.
 
-You must supply an explicit project root and a safe project-relative destination. Cairn rejects absolute paths, traversal, glob paths, and home-directory paths.
+Installation takes a project-local lock, rechecks policy and destination observations, writes files through capability-relative paths with atomic replacement, and publishes the manifest last. A changed plan is rejected.
 
-Cairn does not detect installed agent tools. It does not write user-home configuration.
-
-## Preview and install
-
-Preview an Agent Skills installation:
+## Freshness and ownership
 
 ```bash
-cairn agent workflow install \
-  --root . \
-  --adapter agent-skills \
-  --destination .agents/skills
+cairn agent workflow check --root . --adapter agent-skills --destination .agents/skills
 ```
 
-The preview reports exact paths, BLAKE3 identities, freshness states, blockers, a manifest identity, and a content-bound `plan_hash`.
+States are `current`, `missing`, `stale-source`, `modified`, `unmanaged-conflict`, `unsupported-version`, and `symlink-conflict`. A stale generated file can be replaced only when its bytes match the prior manifest. Modified, unmanaged, symlinked, and unexpectedly missing managed files block an update.
 
-Execute only the unchanged plan:
+Cairn does not delete obsolete generated files. It lists manifest-owned `removal_candidates` for separate review. The adapter manifest retains generator versions, policy/catalog identities, relative paths, generated and prior hashes, and these removal candidates.
+
+## How instructions select commands
+
+`apply`, `verify`, `drain`, and `archive` start diagnosis with readiness, then route authoring to the exact artifact instructions:
 
 ```bash
-cairn agent workflow install \
-  --root . \
-  --adapter agent-skills \
-  --destination .agents/skills \
-  --execute \
-  --plan-hash <PLAN_HASH>
+cairn readiness CHANGE
+cairn drain-plan --view readiness
+cairn workflow instructions ARTIFACT --change CHANGE
 ```
 
-Cairn takes a project-local lock and observes the policy and destination again. A changed policy, manifest, destination, or file invalidates the plan.
+Rendered guidance has no `--execute` argument. It retains required tests, completion inputs, review evidence, and mutation preflight.
 
-Cairn writes prepared files through capability-relative paths. It uses atomic file replacement and writes the manifest after workflow files.
+Descriptors reference command catalog IDs through `immediate_action_commands`. Policy admission requires each ID to exist and its command class to be allowed by that workflow. The renderer expands the references into command text. Admission does not scan free prose; legacy prose-only policies still load. Shipped-policy tests separately check rendered command references. Diagnostic identifiers are capped at 64 bytes, with a truncation suffix.
 
-## Check freshness
-
-Run a read-only freshness check:
-
-```bash
-cairn agent workflow check \
-  --root . \
-  --adapter agent-skills \
-  --destination .agents/skills
-```
-
-The receipt uses these freshness states:
-
-- `current`
-- `missing`
-- `stale-source`
-- `modified`
-- `unmanaged-conflict`
-- `unsupported-version`
-- `symlink-conflict`
-
-Cairn can replace a stale generated file only when its bytes match the prior manifest identity. Cairn blocks modified or unmanaged files.
-
-Cairn also blocks a missing managed file during update. This rule prevents an update from hiding an unexpected deletion.
-
-## Obsolete generated files
-
-The first implementation slice does not delete generated files.
-
-Plan and check receipts report obsolete manifest-owned paths as `removal_candidates`. Review and remove these paths outside Cairn when your project policy permits deletion.
-
-## Manifest and privacy boundary
-
-Each destination has one adapter-specific JSON manifest. The manifest records:
-
-- generator and adapter versions
-- policy and catalog identities
-- exact project-relative file paths
-- generated and expected-prior BLAKE3 identities
-- removal candidates
-- explicit non-claims
-
-Receipts omit host-specific root paths, environment values, prompts, model output, credentials, and user-global configuration.
-
-Generated text is deterministic guidance. It does not prove agent compliance, gate success, implementation correctness, or release eligibility.
+Commands consume checked JSON without runtime Nickel evaluation. Receipts omit host root paths, environment values, prompts, model output, credentials, and user-global configuration. Generated instructions guide an agent; they do not prove compliance, gate success, correctness, or release eligibility.

@@ -1,19 +1,15 @@
-# Reasoning-Kernel Laws and Correspondence Qualification
+# Reasoning-kernel laws and conformance
 
-This specification defines the abstract semantics, algebraic laws, and
-Abadi-Lamport-style abstraction mapping for Cairn's finite reasoning kernel
-([issue #13](https://github.com/OnixResearch/cairn/issues/13), under roadmap
-[issue #4](https://github.com/OnixResearch/cairn/issues/4)).
+Cairn compares an independent finite reference model with its Rust evaluators
+through `cairn_core::verified::reasoning_kernel_laws`. The abstraction mapping
+follows Abadi and Lamport; implementation work is tracked in
+[issue #13](https://github.com/OnixResearch/cairn/issues/13) under
+[issue #4](https://github.com/OnixResearch/cairn/issues/4).
 
-The specification is defined **independently of Rust execution** and qualified
-against Cairn's Rust evaluators through a bounded conformance harness
-(`cairn_core::verified::reasoning_kernel_laws`). Existing state-machine receipts
-(`state_machine_receipt`) and Kani receipts (`kani_receipt`) keep their exact
-schemas and meanings unchanged.
+This qualification leaves `state_machine_receipt` and `kani_receipt` schemas
+and meanings unchanged.
 
-## 1. Qualification Classes and Claim Boundary
-
-Every qualification artifact distinguishes four distinct classes:
+## Qualification boundary
 
 | Class | Meaning | Claimed by this qualification? |
 | --- | --- | --- |
@@ -22,16 +18,11 @@ Every qualification artifact distinguishes four distinct classes:
 | `bounded_conformance` | Executed agreement between the independent reference evaluator and the Rust evaluators over a declared bounded corpus, plus deliberate law-violation detection | **Yes** |
 | `mechanized_implementation_refinement` | Mechanized proof that the compiled Rust implementation refines the abstract specification under named assumptions | No |
 
-Agreement with a hand-written reference model is **bounded conformance only**,
-not an unqualified implementation proof. Cryptographic assumptions, parser
-correctness, external verifier soundness, natural-language correspondence,
-broader concurrency, and unbounded liveness remain separately tracked
-obligations.
+The claimed result is bounded conformance. Cryptography, parsers, external
+verifiers, natural-language correspondence, broader concurrency, and unbounded
+liveness require separate evidence.
 
-## 2. Abstract State, Inputs, Rules, Events, and Outcomes
-
-For the covered finite claim, support-maintenance, refinement, and
-workflow-obligation fragment:
+## Abstract model
 
 - **Abstract claim state** `S(c) ∈ { Unresolved, Supported, Refuted, Disputed }`:
   - `Unresolved`: no active positive support branch and no active refutation/counterevidence.
@@ -50,9 +41,7 @@ workflow-obligation fragment:
 - **Unsupported cases**:
   - Unknown schemas, uncatalogued rules, cyclic premise graphs, cross-revision support transfer without an explicit admitted relation, and unreviewed correspondence remain explicitly rejected or unresolved, never promoted to `Supported`.
 
-## 3. Reasoning-Kernel Laws
-
-All nine laws are specified over the abstract model independently of Rust:
+## Laws
 
 1. **Conditional soundness** (`conditional_soundness`):
    If an admitted rule is applicable and every required premise is `Supported` with no active counterevidence, the conclusion is `Supported` and retains the exact union of rule and premise assumptions.
@@ -73,10 +62,10 @@ All nine laws are specified over the abstract model independently of Rust:
 9. **Narrow positive monotonicity** (`narrow_positive_monotonicity`):
    In the fixed positive fragment (fixed policy, fixed requirement/context revisions, no counterevidence, no withdrawals), adding an applicable positive evidence/support branch can only move a claim from `Unresolved` to `Supported` (never reducing support). Conversely, adding counterevidence, changing policy, revising a requirement, or withdrawing applicability may reduce acceptance (`Supported → Disputed | Refuted | Unresolved`).
 
-## 4. Abstraction Mapping to Rust Entry Points
+## Mapping to Rust
 
-Following Abadi & Lamport, the mapping names the concrete Rust entry points,
-observed fields, rejected inputs, and stuttering (internal-only) steps:
+The mapping binds abstract operations to Rust inputs, outputs, rejections, and
+internal steps that leave the abstract state unchanged:
 
 | Abstract Operation | Rust Entry Point | Concrete Input / Output Fields | Rejected Inputs | Stuttering Steps |
 | --- | --- | --- | --- | --- |
@@ -85,7 +74,7 @@ observed fields, rejected inputs, and stuttering (internal-only) steps:
 | Refinement & assume-guarantee discharge | `cairn_core::verified::refinement_typed_dependencies::evaluate_refinement` | `RefinementRequest.{decompositions, dependencies, integration_evidence}` → `RefinementReport.{decompositions[].{state, obligations}, dependencies[].{state}, residual_assumptions, report_blake3}` | `Err(RefinementError::*)` → `AbstractOutcome::Rejected` / `BoundsExhausted` | Stable sorting of obligation explanations and residual assumptions |
 | Workflow obligation compilation & rendering | `cairn_core::verified::workflow_obligations::{admit_workflow_obligation_policy, obligation_predicate, evaluate_workflow_obligations, render_with_workflow_obligations}` | `(WorkflowObligationPolicy, AdmittedGeneratedWorkflowCatalog, ObligationRequest)` → `(ObligationPredicate, WorkflowObligationReport, Vec<RenderedGeneratedWorkflowFile>)` | `Err(WorkflowObligationIssue)` → `AbstractOutcome::Rejected` | Adapter layout formatting (front matter, headings, list syntax) |
 
-## 5. Retained Identities and Divergence Traces
+## Identities and divergence traces
 
 `qualify_correspondence` computes and retains deterministic BLAKE3 identities
 for the reference model (`model_identity`), law/rule set (`rule_identity`),

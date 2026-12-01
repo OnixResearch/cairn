@@ -26,9 +26,30 @@ cairn agent-receipt complete \
   --subject-hash cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 ```
 
-The command never launches, retries, or escalates a check. A passing response has `classification: "authoritative"`, exact required and passed sets, no non-passing rows, `valid: true`, `verdict: "PASS"`, and a `completion_receipt_hash`. Wrappers may cite that hash and final subject without embedding raw logs.
+The command reads artifacts up to 64 KiB each and never launches a check. It can
+exit zero with a failing result, so inspect `valid` and `verdict`. A passing response has `classification: "authoritative"`, exact required and passed sets, no non-passing rows, `valid: true`, `verdict: "PASS"`, and a `completion_receipt_hash`. Wrappers may cite that hash and final subject without embedding raw logs.
 
 The MCP tool `cairn_agent_completion_validate` accepts the same contract, results, and subject values inline under the same bounded input limit. CLI and MCP call the same pure finalizer and agree on sets, diagnostics, identities, validity, verdict, and completion receipt hash.
+
+## Before and after: deciding whether work is complete
+
+| Before | After |
+|---|---|
+| Accept an agent's “done” message or checked task box. | Require saved results for the repository's exact check set. |
+| Treat process exit zero as completion. | Require `classification: "authoritative"`, `valid: true`, and `verdict: "PASS"`. |
+| Reuse a passing receipt after another edit. | Recompute the final-subject identity and refresh stale results. |
+
+A wrapper can save the result and make the decision explicit:
+
+```sh
+cairn agent-receipt complete --contract contract.json --results results.json \
+  --subject-hash "$SUBJECT_HASH" > completion.json
+jq -e '.classification == "authoritative" and .valid == true and .verdict == "PASS"' completion.json
+```
+
+Use the current `subject_hash` from
+[check-evidence source](check-evidence-producer.md#plan-and-execute-a-local-check)
+for `SUBJECT_HASH`, with the reviewed file projection.
 
 ## Legacy compatibility
 

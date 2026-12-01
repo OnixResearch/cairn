@@ -1,27 +1,24 @@
 # Make a Cairn example
 
-Run this from a Cairn source checkout to create a disposable native lifecycle repository.
+From a Cairn source checkout with Nix, create a disposable lifecycle and inspect a scaffolded change:
 
 ```bash
-export CAIRN_SOURCE=$(pwd)
+export CAIRN_SOURCE=$PWD
 export REPO=$(mktemp -d)
 
 nix run path:$CAIRN_SOURCE#cairn -- init --root "$REPO"
 nix run path:$CAIRN_SOURCE#cairn -- template apply generic-cli --root "$REPO" --execute
 nix run path:$CAIRN_SOURCE#cairn -- scaffold change add-friendly-start \
-  --root "$REPO" \
-  --request "$(cat examples/make-a-cairn/request.md)" \
-  --execute
+  --root "$REPO" --request-file examples/make-a-cairn/request.md --execute
 
 nix run path:$CAIRN_SOURCE#cairn -- validate --root "$REPO"
 nix run path:$CAIRN_SOURCE#cairn -- gate proposal add-friendly-start --root "$REPO"
 nix run path:$CAIRN_SOURCE#cairn -- gate design add-friendly-start --root "$REPO"
 nix run path:$CAIRN_SOURCE#cairn -- gate tasks add-friendly-start --root "$REPO"
-
-(cd "$REPO" && find . -type f | sort | sed 's#^./##')
+nix run path:$CAIRN_SOURCE#cairn -- readiness add-friendly-start --root "$REPO" --format summary
 ```
 
-Expected files:
+The request becomes four draft artifacts plus the template's quickstart:
 
 ```text
 .cairn/changes/add-friendly-start/design.md
@@ -31,10 +28,6 @@ Expected files:
 docs/cairn-quickstart.md
 ```
 
-Use `docs-lifecycle` instead of `generic-cli` for a docs-only repository, or `rust-nix` for a Rust/Nix project.
+Scaffolding uses fixed text and matching requirement references. A passing planning gate does not establish implementation or completion. Edit the draft and run real project checks before completing it; see [the tutorial](../../docs/tutorials/make-a-cairn.md).
 
-Remove the disposable repository when done:
-
-```bash
-rm -rf "$REPO"
-```
+`init` creates empty lifecycle directories, without `.gitkeep` files. Use `docs-lifecycle` or `rust-nix` instead of `generic-cli` for those onboarding guides.

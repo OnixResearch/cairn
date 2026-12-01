@@ -30,6 +30,8 @@ Compatibility projections remain subordinate to the canonical envelope identity.
 
 A passing result proves typed identity linkage and lifecycle-policy conformance for the declared profile only. It does not prove evidence truth, Rust semantic correctness, compiler correctness, whole-program safety, verifier soundness, runtime authority, or release eligibility.
 
-Filesystem measurement, canonical receipt recomputation, and signature verification are separate shell-owned responsibilities introduced by later authenticated-input work. This core does not turn caller-supplied digest text into measured-byte authority by itself.
+The [authenticated-input shell](authenticated-evidence-readiness.md) measures files,
+recomputes receipts, and verifies signatures. This core alone cannot establish
+that supplied digests were measured from artifact bytes.
 
 <!-- r[verify cairn.stack_provenance_gates.evidence_chain_readiness.validation] -->

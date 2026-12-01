@@ -36,19 +36,8 @@ The MCP equivalent is `cairn_adoption_report` with `root` and `snapshot`.
 | Cairn registry | Cairn registry maintainers | Stable node and edge identity lookup | Evidence satisfaction, catalog authority, or mutation authority |
 | Valence admission | Valence | Evidence identity, roles, spans, and non-claims | Behavioral correctness, catalog truth, or release authority |
 
-## Supported versions
-
-- `cairn.adoption.snapshot.v1`
-- `cairn.adoption.report.v1`
-- `cairn.cross-repo-receipt-summary.v1`
-- `cairn.global-registry-snapshot.v1`
-- `valence.evidence-admission.v1`
-- `onixresearch.stack-dependency-catalog.v2`
-- `onixresearch.stack-dependency-receipt.v1`
-- `onixresearch.stack-dependency-reconciliation.v2`
-- `onixresearch.stack-health-receipt.v1`
-
-The workspace dependency tool source revision for the first cohort is `22515fb7bc01d378312053d389d4bbdd55637a50`.
+The output schema is `cairn.adoption.report.v1`. The first workspace dependency
+cohort used source revision `22515fb7bc01d378312053d389d4bbdd55637a50`.
 
 ## Diagnostic actions
 

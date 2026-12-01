@@ -1,6 +1,6 @@
 # Implementation-ready projection
 
-`cairn implementation-ready` reports which active changes or task units are eligible for implementation work. It composes the existing drain plan, workflow profiles, gates, task ordering, dependency evidence, and cross-repository evidence. It is read-only: it does not execute checks, mutate lifecycle files, or authorize archive.
+`cairn implementation-ready` lists eligible changes or tasks using workflow gates, task ordering, and dependency evidence. It is read-only and does not run checks or authorize archive.
 
 ```bash
 nix run path:$PWD#cairn -- implementation-ready --root .
@@ -10,7 +10,7 @@ cairn mcp --call cairn_implementation_ready '{"root":".","limit":20}'
 
 The CLI and MCP tool return the same `cairn.implementation-ready.v1` receipt. The machine envelope uses `cairn --machine implementation-ready ...`.
 
-`--policy PATH` selects the policy projection. Repeat `--cross-repo-evidence FILE|DIR` to supply explicit downstream evidence; these are declared inputs, not inferred facts.
+`--policy PATH` selects policy. Repeat `--cross-repo-evidence FILE|DIR` to supply explicit dependency evidence.
 
 ## Selection units
 
@@ -22,8 +22,6 @@ The CLI and MCP tool return the same `cairn.implementation-ready.v1` receipt. Th
 Each selected unit carries the requirement references found in its task range and the change-level `snapshot_digest`. The digest changes when the projected change facts change.
 
 ## Outcomes and bounds
-
-`outcome` is one of:
 
 | Outcome | Meaning |
 |---|---|
@@ -37,13 +35,8 @@ Each selected unit carries the requirement references found in its task range an
 
 ## Claim boundary
 
-The projection reports selected structural work only. It does not prove artifact truth, task completion, implementation correctness, archive readiness, or release eligibility. Blockers are advisory observations, not approval or mutation authority.
+Eligibility reflects structural observations. It does not establish completion, correctness, archive readiness, or release eligibility; blockers and selections grant no mutation authority.
 
 ## Selected-work snapshots
 
-`selected-work` is the versioned producer/consumer contract for one explicit
-change and optional authored task ID, optionally with typed workflow
-obligations. It does not replace implementation-ready enumeration or change its
-default receipts. See [selected-work snapshots](selected-work.md) for the
-`cairn.selected-work.v1` wire record, cohort identities, obligation facts,
-refusals and consumer non-claims.
+Use [selected-work snapshots](selected-work.md) for one explicit change or authored task, including cohort identities and optional workflow obligations. That contract leaves implementation-ready enumeration and receipts unchanged.

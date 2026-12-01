@@ -1,0 +1,14 @@
+
+running 5 tests
+test workflow_profiles::workflow_profile_guide_names_authority_and_non_claims ... ok
+test workflow_profiles::mcp_create_and_workflow_status_match_the_cli_profile ... ok
+test workflow_profiles::profile_scaffolds_are_exact_and_unknown_profiles_do_not_mutate ... ok
+test workflow_profiles::no_spec_profile_syncs_as_no_op_and_rechecks_before_archive ... ok
+test workflow_profiles::assurance_profile_requires_current_reviewed_obligations ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 1.88s
+
+    Blocking waiting for file lock on package cache
+   Compiling cairn-cli v0.2.1 (/workspace/scratch/f4534538f38f/cairn-docs-cleanup/crates/cairn-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.63s
+     Running tests/lifecycle.rs (target/debug/build/cairn-cli/ea174138b5a3b4ea/out/lifecycle-ea174138b5a3b4ea)

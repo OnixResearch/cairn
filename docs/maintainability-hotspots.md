@@ -1,6 +1,6 @@
-# Maintainability hotspot inventory
+# Historical maintainability hotspot inventory
 
-This advisory inventory was generated after the v0.1.0 tag to guide future Cairn packages. It does not move modules, change public behavior, or claim refactor completion.
+This inventory was sampled after v0.1.0. Paths and line counts describe that snapshot; resample the current tree before choosing a refactor.
 
 ## Largest Rust files sampled
 

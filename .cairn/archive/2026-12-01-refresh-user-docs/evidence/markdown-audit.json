@@ -1,0 +1,16 @@
+{
+  "changed_markdown": 71,
+  "tracked_markdown": 1631,
+  "local_links_checked": 202,
+  "unchanged_inbound_readme_links_checked": 0,
+  "new_link_errors": [],
+  "all_changed_surface_link_errors": [],
+  "fenced_examples_checked": {
+    "bash": 82,
+    "sh": 31,
+    "jsonl": 1,
+    "json": 10
+  },
+  "fence_errors": [],
+  "syntax_errors": []
+}

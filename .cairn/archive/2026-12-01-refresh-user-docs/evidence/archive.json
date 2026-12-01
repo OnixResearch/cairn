@@ -1,0 +1,357 @@
+{
+  "acceptance_ids": [
+    "refresh-user-docs.entry",
+    "refresh-user-docs.guides",
+    "refresh-user-docs.preservation",
+    "refresh-user-docs.reference",
+    "refresh-user-docs.verification"
+  ],
+  "actions": [
+    {
+      "description": "move active change to archive: refresh-user-docs",
+      "kind": "archive_change",
+      "path": "./.cairn/archive/2026-12-01-refresh-user-docs"
+    }
+  ],
+  "blocked": false,
+  "change": "refresh-user-docs",
+  "cross_repo_dependencies": {
+    "blocked_count": 0,
+    "dependency_count": 0,
+    "input_hash": "db82b795dedd551ea6940156973c45de9409640caf54917ab9438752d513ba9d",
+    "non_claims": [
+      "dependency satisfaction proves presented receipt linkage only",
+      "dependency satisfaction does not prove upstream correctness or remote trust",
+      "dependency satisfaction does not prove downstream integration correctness or release eligibility"
+    ],
+    "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
+    "receipt_hash": "bf5c28daa0f894d18592d813a967feafcec8ec8c425767fa18d41c08ebdbf6c3",
+    "rows": [],
+    "satisfied_count": 0,
+    "schema": "cairn.cross-repo-dependency-receipt.v1",
+    "valid": true,
+    "verdict": "PASS"
+  },
+  "cross_repo_evidence_issues": [],
+  "dry_run": false,
+  "input_hash": "7d68fa97c2fb2dcb363fd51441598aade0708d06d20157cb7d00568493c89ccc",
+  "layout": "cairn",
+  "mutated": true,
+  "mutation_manifest": {
+    "after": {
+      "entries": [
+        {
+          "content_hash": "a37f294cb3a747fe8dbfb898c279e31e27a47f8c8b0797e5b7f8bd36eb14c0ab",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/acceptance.md"
+        },
+        {
+          "content_hash": "4336420006a7f72d6172916f62f67b38b913235ae969b4a89d3f5f1a00360e21",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/design.md"
+        },
+        {
+          "content_hash": "c7626d0301473573331f3c7a69a1f0dfad2ad0981abf1188bc0eac226f435e35",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/archive-preview.json"
+        },
+        {
+          "content_hash": "892dd36cb8b976dc81bc2e7059f12897b828948db690847d31920fe0b02baa25",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/baseline-validation.json"
+        },
+        {
+          "content_hash": "de0df7740595cdca24f20dcd9d3b5b7f16dc92db4195c4a6110e271cf39a9039",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/checks.json"
+        },
+        {
+          "content_hash": "5ee6a5ffdbeb228931ee352623b230f7fe644ff74e50af0eecb2e87a40d5ff7c",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/design.json"
+        },
+        {
+          "content_hash": "a7ba7708c53afe198fa59aa0855388091c1d716cc48735bc77c049abc1da41e3",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/final-markdown-audit.json"
+        },
+        {
+          "content_hash": "544184d2dc302e10995bc45f86fd198d427bc3e574b78893c3686cf4ea0f148a",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/final-traceability.json"
+        },
+        {
+          "content_hash": "fcdf54345075e0907fdb079f80fa5c6475d016887dbf0c081774c2dc79ba0d00",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/guidance-tests.log"
+        },
+        {
+          "content_hash": "6913ceb889c1dfc13446358987aebed87a0ead99cb74a9d689c2a05496ee2062",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/machine-tests.log"
+        },
+        {
+          "content_hash": "a7ba7708c53afe198fa59aa0855388091c1d716cc48735bc77c049abc1da41e3",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/markdown-audit.json"
+        },
+        {
+          "content_hash": "626bb5e31eed06caa9eff49fd1d1a339f21e19bb3347e93255daa23e716b1f47",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/policy-freshness.txt"
+        },
+        {
+          "content_hash": "892dd36cb8b976dc81bc2e7059f12897b828948db690847d31920fe0b02baa25",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/post-archive-validation.json"
+        },
+        {
+          "content_hash": "bc7d99f8761877006c0671afbc436102242157afa41f27a2d428379d5f7aa5e0",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/profile-tests.log"
+        },
+        {
+          "content_hash": "4bac0502cc98b08be2824ee9fbe77b492dfd6f5963727a6254400164b82d9188",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/proposal.json"
+        },
+        {
+          "content_hash": "4463b0f8e3e292e850fd9a2dd4cf5c8e1e184888f4288a5503e9bd6484f48be4",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/public-and-workflow-tests.log"
+        },
+        {
+          "content_hash": "57822ce79ee6fae7febdfafea1e3029f4548eae91a8c7748292cde8043857b39",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/receipt-compatibility-test.log"
+        },
+        {
+          "content_hash": "70bc416e6f64ddf2723befb57ba4750fb089fc223ded3df79e79a861fea9d04c",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/sync-preview.json"
+        },
+        {
+          "content_hash": "6c8e3eb01580063befc24d5fcafff0dbc4cf9362a8e5f9bfe71533cb94166078",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/sync.json"
+        },
+        {
+          "content_hash": "dea0d70f3165d69d5cc283fd8878800d47433bb96aef9f8f5fc54b402bcdf6f2",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/tasks.json"
+        },
+        {
+          "content_hash": "544184d2dc302e10995bc45f86fd198d427bc3e574b78893c3686cf4ea0f148a",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/traceability.json"
+        },
+        {
+          "content_hash": "0406ac5417135651618c5919155026d8ff591d2cdab26e7aeb37c9e26b4cb8be",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/validation.json"
+        },
+        {
+          "content_hash": "4e691c41214e72243e040b05dafae23299cfaf3a2c48ce05685e9aaab09fe9b5",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/evidence/verification.md"
+        },
+        {
+          "content_hash": "26aca2ddaee21fb8ee80a4e17d5a6e956d18c2b82e5af54673cb569c14ee82e2",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/metadata.json"
+        },
+        {
+          "content_hash": "fe06e27e700520453ab9c96c6adc478f596ced96014329e445cb1e685215276b",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/proposal.md"
+        },
+        {
+          "content_hash": "6f3566e8609c11cfe1f669a4753698e999b9f0c7cc399de43bd7e736cc126507",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/reviews/no-spec-classification.json"
+        },
+        {
+          "content_hash": "e35d13d51acba37be2f20a6445a9569624969a42cd6ec0fdd48329b0fee0ee19",
+          "exists": true,
+          "path": "./.cairn/archive/2026-12-01-refresh-user-docs/tasks.md"
+        },
+        {
+          "content_hash": null,
+          "exists": false,
+          "path": "./.cairn/changes/refresh-user-docs"
+        }
+      ],
+      "manifest_hash": "b02ab6440ae9fc97cb2543e49eddff522a463ed48cb19ba806e50cc6eff5d5fc"
+    },
+    "before": {
+      "entries": [
+        {
+          "content_hash": "a37f294cb3a747fe8dbfb898c279e31e27a47f8c8b0797e5b7f8bd36eb14c0ab",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/acceptance.md"
+        },
+        {
+          "content_hash": "4336420006a7f72d6172916f62f67b38b913235ae969b4a89d3f5f1a00360e21",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/design.md"
+        },
+        {
+          "content_hash": "c7626d0301473573331f3c7a69a1f0dfad2ad0981abf1188bc0eac226f435e35",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/archive-preview.json"
+        },
+        {
+          "content_hash": "892dd36cb8b976dc81bc2e7059f12897b828948db690847d31920fe0b02baa25",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/baseline-validation.json"
+        },
+        {
+          "content_hash": "de0df7740595cdca24f20dcd9d3b5b7f16dc92db4195c4a6110e271cf39a9039",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/checks.json"
+        },
+        {
+          "content_hash": "5ee6a5ffdbeb228931ee352623b230f7fe644ff74e50af0eecb2e87a40d5ff7c",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/design.json"
+        },
+        {
+          "content_hash": "a7ba7708c53afe198fa59aa0855388091c1d716cc48735bc77c049abc1da41e3",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/final-markdown-audit.json"
+        },
+        {
+          "content_hash": "544184d2dc302e10995bc45f86fd198d427bc3e574b78893c3686cf4ea0f148a",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/final-traceability.json"
+        },
+        {
+          "content_hash": "fcdf54345075e0907fdb079f80fa5c6475d016887dbf0c081774c2dc79ba0d00",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/guidance-tests.log"
+        },
+        {
+          "content_hash": "6913ceb889c1dfc13446358987aebed87a0ead99cb74a9d689c2a05496ee2062",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/machine-tests.log"
+        },
+        {
+          "content_hash": "a7ba7708c53afe198fa59aa0855388091c1d716cc48735bc77c049abc1da41e3",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/markdown-audit.json"
+        },
+        {
+          "content_hash": "626bb5e31eed06caa9eff49fd1d1a339f21e19bb3347e93255daa23e716b1f47",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/policy-freshness.txt"
+        },
+        {
+          "content_hash": "892dd36cb8b976dc81bc2e7059f12897b828948db690847d31920fe0b02baa25",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/post-archive-validation.json"
+        },
+        {
+          "content_hash": "bc7d99f8761877006c0671afbc436102242157afa41f27a2d428379d5f7aa5e0",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/profile-tests.log"
+        },
+        {
+          "content_hash": "4bac0502cc98b08be2824ee9fbe77b492dfd6f5963727a6254400164b82d9188",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/proposal.json"
+        },
+        {
+          "content_hash": "4463b0f8e3e292e850fd9a2dd4cf5c8e1e184888f4288a5503e9bd6484f48be4",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/public-and-workflow-tests.log"
+        },
+        {
+          "content_hash": "57822ce79ee6fae7febdfafea1e3029f4548eae91a8c7748292cde8043857b39",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/receipt-compatibility-test.log"
+        },
+        {
+          "content_hash": "70bc416e6f64ddf2723befb57ba4750fb089fc223ded3df79e79a861fea9d04c",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/sync-preview.json"
+        },
+        {
+          "content_hash": "6c8e3eb01580063befc24d5fcafff0dbc4cf9362a8e5f9bfe71533cb94166078",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/sync.json"
+        },
+        {
+          "content_hash": "dea0d70f3165d69d5cc283fd8878800d47433bb96aef9f8f5fc54b402bcdf6f2",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/tasks.json"
+        },
+        {
+          "content_hash": "544184d2dc302e10995bc45f86fd198d427bc3e574b78893c3686cf4ea0f148a",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/traceability.json"
+        },
+        {
+          "content_hash": "0406ac5417135651618c5919155026d8ff591d2cdab26e7aeb37c9e26b4cb8be",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/validation.json"
+        },
+        {
+          "content_hash": "4e691c41214e72243e040b05dafae23299cfaf3a2c48ce05685e9aaab09fe9b5",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/evidence/verification.md"
+        },
+        {
+          "content_hash": "26aca2ddaee21fb8ee80a4e17d5a6e956d18c2b82e5af54673cb569c14ee82e2",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/metadata.json"
+        },
+        {
+          "content_hash": "fe06e27e700520453ab9c96c6adc478f596ced96014329e445cb1e685215276b",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/proposal.md"
+        },
+        {
+          "content_hash": "6f3566e8609c11cfe1f669a4753698e999b9f0c7cc399de43bd7e736cc126507",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/reviews/no-spec-classification.json"
+        },
+        {
+          "content_hash": "e35d13d51acba37be2f20a6445a9569624969a42cd6ec0fdd48329b0fee0ee19",
+          "exists": true,
+          "path": "./.cairn/changes/refresh-user-docs/tasks.md"
+        }
+      ],
+      "manifest_hash": "595ae17fe538d671ed91917ee729b9392247126496531a125b2d2fce76595273"
+    },
+    "kind": "archive",
+    "manifest_hash": "f8ba56352b2ef6d0da566b7fd76d90c77e1e64689460582e61e36a585ed42be8"
+  },
+  "non_claims": [
+    "workflow state proves only the selected policy graph and observed structural artifact facts",
+    "workflow instructions do not prove artifact truth, review quality, or implementation correctness",
+    "workflow state does not satisfy proposal, design, tasks, sync, archive, evidence, or release gates",
+    "workflow commands are read-only and do not create, edit, delete, or approve lifecycle artifacts",
+    "no-spec profile conformance does not prove zero behavior effect or semantic correctness",
+    "change-local a[...] acceptance IDs are not accepted r[...] requirements and sync never promotes them"
+  ],
+  "plan_hash": "40753513c75125e22690618922cda919aebc3afffc4809a51c491fd4fd6d716b",
+  "policy": "cairn-default",
+  "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
+  "policy_selection": {
+    "blake3": "530da10ad3dce1a653de20f38aeee28d90d5d0924b3f5a1586b6e518cf9697c4",
+    "installation_receipt": false,
+    "locator": "cairn-policy/generated/cairn-policy.json",
+    "source": "legacy_default"
+  },
+  "profile_identity_hash": "4ccb1ded7899bc93f6a0d8c072350e11208575881e91d616226e6f3b464f9acf",
+  "reasons": [],
+  "receipt_hash": "ee395b170a45cf87c6c5dd413bdac8da5bba6fa6701b574071e7b38bd341fca7",
+  "review_receipt_hashes": [
+    "240a45a6a761c214d1e0915df877cafb88be29b83b8588834fa9784ecd7b8b10"
+  ],
+  "spec_effect": "none",
+  "workflow_profile": "no-spec-delta",
+  "workflow_profile_compatibility_fallback": false,
+  "workflow_profile_source": "change_create",
+  "workflow_profile_version": 1
+}

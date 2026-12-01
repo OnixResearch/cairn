@@ -1,0 +1,9 @@
+{
+  "spec_effect": "none",
+  "spec_effect_rationale": "Documentation-only reorganization and correction, plus a test input-path update that retains every public receipt assertion. No accepted requirement or runtime behavior changes.",
+  "workflow_profile": {
+    "id": "no-spec-delta",
+    "source": "change_create",
+    "version": 1
+  }
+}

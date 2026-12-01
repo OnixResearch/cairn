@@ -6,7 +6,7 @@ Cairn's canonical SSH remote is:
 git@github.com:OnixResearch/cairn.git
 ```
 
-Use this URL for both fetch and push to avoid GitHub relocation warnings from older lowercase remote configuration:
+For SSH access, use this spelling for fetch and push:
 
 ```bash
 git remote set-url origin git@github.com:OnixResearch/cairn.git
@@ -14,7 +14,7 @@ git remote set-url --push origin git@github.com:OnixResearch/cairn.git
 git remote -v
 ```
 
-This note does not validate credentials, expose SSH agent sockets, or require any force-push/rewrite operation.
+For HTTPS access, use `https://github.com/OnixResearch/cairn.git` instead.
 
 r[verify developer_experience.git_remote_relocation_cleanup.configure]
 r[verify developer_experience.git_remote_relocation_cleanup.verify]

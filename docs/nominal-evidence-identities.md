@@ -2,11 +2,8 @@
 
 Cairn uses private Rust types for selected lifecycle and evidence identities. These types prevent accidental role substitution inside the pure core.
 
-Stable JSON remains the wire format. Cairn uses this boundary flow:
-
-```text
-wire DTO -> checked adapter -> typed core -> wire projection
-```
+JSON DTOs pass through checked adapters before entering the typed core. Output
+adapters preserve the public string fields and receipt hash material.
 
 ## Ownership
 
@@ -41,9 +38,8 @@ The private fields prevent unchecked construction. The types do not implement `D
 
 ## Compatibility
 
-Public DTO fields remain strings. Typed values exist only after admission, so valid JSON and receipt hash material remain unchanged.
-
-Compatibility adapters can accept an existing uppercase digest where the old boundary permits it. The typed core always stores lowercase hexadecimal text.
+Compatibility adapters accept uppercase digests only where the existing contract
+allows them. The core stores lowercase hexadecimal text.
 
 ## Octet enforcement
 
@@ -53,9 +49,9 @@ A passing Octet check proves configured source-shape conformance only. It does n
 
 ## Claim boundary
 
-Nominal identities prove configured local syntax and role separation only. They do not prove evidence truth, authority, policy correctness, or verifier soundness.
-
-They do not prove mutation safety outside checked plans or release eligibility.
+Nominal identities enforce local syntax and role separation. They do not establish
+evidence truth, authority, policy correctness, verifier soundness, mutation safety
+outside checked plans, or release eligibility.
 
 <!--
 r[impl cairn.nominal_evidence_identities.inventory]

@@ -1,0 +1,42 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running tests/generated_agent_workflows.rs (target/debug/build/cairn-cli/76ee7c650c68710f/out/generated_agent_workflows-76ee7c650c68710f)
+
+running 18 tests
+test consumer_policy_with_disallowed_structural_command_reference_is_refused ... ok
+test maintained_guidance_examples_match_current_command_contracts ... ok
+test maintained_hermes_source_remains_byte_compatible ... ok
+test consumer_policies_load_without_a_workflow_text_scan ... ok
+test invalid_entry_budget_and_legacy_layout_fail_cli_admission ... ok
+test machine_mode_preserves_catalog_receipt_identity ... ok
+test plan_receipts_are_checkout_independent_and_do_not_expose_roots ... ok
+test installs_and_checks_manifest_owned_files ... ok
+test entry_guide_show_renders_routes_for_every_adapter_and_refuses_unknown_selections ... ok
+test lists_descriptors_and_plans_each_adapter_without_writes ... ok
+test symlink_destination_is_blocked_without_outside_writes ... ok
+test rejects_unsafe_destination_unknown_adapter_and_ambient_home_path ... ok
+test command_catalog_drift_updates_only_the_stale_entry_guide ... ok
+test readiness_guidance_routes_match_the_current_cli_and_mcp_schemas ... ok
+test inspect_copy_reports_identity_bound_state_without_writing ... ok
+test managed_policy_update_replaces_only_stale_generated_files ... ok
+test modified_entry_guide_blocks_and_preserves_bytes ... ok
+test stale_plan_and_modified_managed_file_fail_without_replacement ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests/preserves_workflow_docs.rs (target/debug/build/cairn-cli/ca42c526171a46e0/out/preserves_workflow_docs-ca42c526171a46e0)
+
+running 2 tests
+test preserves_dependency_bump_runbook_covers_review_paths ... ok
+test preserves_operator_docs_cover_receipt_workflow ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/public_release_surface.rs (target/debug/build/cairn-cli/641a0dbffa88d23d/out/public_release_surface-641a0dbffa88d23d)
+
+running 4 tests
+test install_docs_state_the_policy_override ... ok
+test version_flag_reports_the_package_version ... ok
+test explicit_policy_overrides_an_unavailable_environment_default ... ok
+test packaged_policy_default_works_outside_a_source_checkout ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s

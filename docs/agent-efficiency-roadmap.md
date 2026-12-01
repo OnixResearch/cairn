@@ -1,78 +1,34 @@
-# Agent efficiency changes
+# Agent efficiency work
 
-## Goal and status
+The original plan started at `cb0be66e0e992c0f4070956bb9d451d8a8fe7573` to reduce repeated reads, duplicate MCP output, and diagnosis overhead without weakening gates. Its [planning receipts](agent-efficiency-planning-evidence.md) establish planning conformance only.
 
-Reduce tokens per correctly completed Cairn change without weaker gates, hidden blockers, or new mutation authority.
-These packages contain plans only. Their implementation tasks remain open.
+Current source exposes the features below. Availability does not establish a measured end-to-end token reduction; consult each guide for supported inputs and limits.
 
-The baseline source revision is `cb0be66e0e992c0f4070956bb9d451d8a8fe7573`.
-The initial source audit found duplicate MCP receipt serialization, a separate drain model, and stale installed guidance.
-Cairn already provides readiness, machine JSON, scoped guidance, task identities, and generated workflow installation.
-This work extends those components instead of introducing another lifecycle engine.
+| Change package | Operator surface | Original prerequisite |
+|---|---|---|
+| `measure-agent-lifecycle-token-cost` | [Saved-run accounting and correctness oracles](agent-benchmark.md) | None |
+| `reduce-duplicate-mcp-receipts` | [MCP `structured-summary` responses](cairn-mcp.md#response-profiles) | Measurement |
+| `add-compact-agent-readiness` | [Agent readiness view and exact details](change-readiness.md#compact-agent-view-and-exact-details) | Measurement |
+| `adopt-readiness-in-agent-workflows` | [Readiness-backed drain](change-readiness.md#readiness-backed-drain-view) and [workflow guidance](generated-agent-workflows.md) | Compact readiness |
+| `add-targeted-lifecycle-context-reads` | [Targeted context reads](agent-guidance-context.md) | Measurement |
+| `add-incremental-agent-observations` | [Pages, unchanged responses, and differences](incremental-observations.md) | Targeted reads and compact readiness |
+| `keep-agent-guidance-current` | [Project-local guidance and freshness checks](generated-agent-workflows.md) | Readiness adoption |
+| `add-task-scoped-mcp-discovery` | [Task-specific catalogs and descriptor lookup](cairn-mcp.md#choose-a-tool-profile) | Measurement |
 
-## Packages and order
+Native change metadata owns dependencies and completion state. This table is an index, not another task system.
 
-| Change | Owned outcome | Required predecessor |
-| --- | --- | --- |
-| `measure-agent-lifecycle-token-cost` | Reproducible accounting and correctness oracles for agent runs | None |
-| `reduce-duplicate-mcp-receipts` | One complete payload per selected MCP representation | Measurement |
-| `add-compact-agent-readiness` | A bounded machine projection with exact actions and detail retrieval | Measurement |
-| `adopt-readiness-in-agent-workflows` | Drain and workflow consumers use shared readiness decisions | Compact readiness |
-| `add-targeted-lifecycle-context-reads` | Exact requirement, task, and section retrieval | Measurement |
-| `add-incremental-agent-observations` | Source-bound pages, unchanged responses, and observation differences | Targeted reads and compact readiness |
-| `keep-agent-guidance-current` | Small project-local entry guidance with freshness checks | Readiness adoption |
-| `add-task-scoped-mcp-discovery` | Strict task-specific catalogs and selective schema lookup | Measurement |
+## Compatibility rules
 
-The native `metadata.json` dependency graph owns execution order. The labels in this table are explanatory.
-The first implementation wave establishes measurement, then removes duplicate payloads and adds compact readiness.
-The remaining changes can proceed after their declared predecessors complete.
+Keep default full receipts, hashes, and text-only compatibility unless a consumer explicitly selects another representation. Report omitted counts and continuation state; retain complete diagnostics through identity-bound retrieval. Missing evidence, stale inputs, unsafe paths, invalid requests, and denied mutations must remain visible.
 
-## Shared acceptance rules
+Transport success, summaries, cached observations, checked tasks, and agent statements do not establish completion. Pure decisions belong in the core; file access, output, and process effects belong in the shell. Host execution, credentials, quotas, and transcript capture remain external.
 
-- Retain baseline receipts before core changes and current-source receipts after them.
-- Keep existing full command receipts, hashes, and text-only compatibility paths unless an explicit new representation is selected.
-- Keep transport success separate from lifecycle state, report validity, and mutation authority.
-- Preserve negative outcomes for missing evidence, stale sources, unsafe paths, invalid inputs, and denied mutation.
-- Keep complete diagnostics available through identity-bound retrieval. Report omitted counts and continuation state explicitly.
-- Do not treat cached observations, task checkboxes, summaries, or model statements as completion authority.
-- Keep pure decisions and identity calculations in the core. Keep file access, output, cache storage, and process effects in the shell.
-- Reuse Cairn parsers, readiness, command schemas, generated policy, and BLAKE3 contracts. Review published components before adding another dependency.
-- Run the existing strict repository checks. A pre-existing failure is a blocker or an explicit scoped limitation, not permission to weaken a gate.
+## Measure useful outcomes
 
-## Measurement contract
+Pair runs with the same model, tokenizer/usage source, agent configuration, catalog, source, policy, fixture, and completion criteria. Repository-owned oracles distinguish successful, correctly blocked, falsely completed, failed, and incomplete runs.
 
-The benchmark change owns the common scenario manifest, accounting schema, paired-run admission, and deterministic summaries.
-Each consumer change adds its own positive and negative fixtures and records a paired comparison through that contract.
+Account for uncached input, cached input, output, available reasoning tokens, tool calls, repeated reads, retries, and elapsed time. Missing provider/tokenizer data makes token results unavailable; bytes remain bytes.
 
-The fixture set covers successful authoring, invalid artifacts, missing execution evidence, stale receipts, interrupted work, and denied mutation.
-Repository-owned fixture oracles decide correct completion or correct blocked behavior. Cairn structural gates alone do not decide implementation correctness.
-Reports keep successful, correctly blocked, falsely completed, failed, and incomplete runs separate.
+Representation replays measure representation cost. Live host comparisons require their own authorization and budget. A smaller response alone does not establish faster or more successful work.
 
-Token accounting distinguishes uncached input, cached input, output, and provider-reported reasoning tokens when available.
-It also records tool calls, repeated reads, retries, and elapsed-time observations.
-Byte counts remain byte counts. Missing tokenizer or provider usage data produces an unavailable token result.
-
-A comparison binds model, tokenizer or usage source, agent configuration, tool catalog, source, policy, fixture, and completion criteria.
-Controlled deterministic replays measure representation cost. They do not establish end-to-end agent success.
-Live agent comparisons require explicit host authorization and a declared run budget outside Cairn's pure benchmark core.
-No package may claim a general token reduction from one fixture or a smaller response alone.
-
-## Planning and completion evidence
-
-Planning evidence belongs in each package's `evidence/planning/` directory.
-The [planning evidence index](agent-efficiency-planning-evidence.md) records shared validation, exact commands, and scope limits.
-Proposal, design, and tasks receipts establish planning conformance only.
-Implementation evidence must come from fresh runs on the implemented source.
-
-After implementation, retain focused tests, policy freshness, formatting, workspace tests, Clippy, lifecycle validation, traceability, and Nix checks.
-Review semantic deltas before sync and archive. Neither action is part of this planning request.
-
-## Owners and exclusions
-
-Cairn lifecycle-core maintainers own lifecycle decisions and deterministic projections.
-CLI/MCP maintainers own transport compatibility, bounded observation, and generated guidance adapters.
-Cairn verification maintainers own scenario oracles and benchmark accounting.
-Agent hosts retain model execution, credentials, provider quotas, and transcript capture.
-
-This work does not add a scheduler, autonomous execution, a model provider, a new serialization language, or user-global installation.
-It does not authorize automatic sync, archive, publication, or deletion.
+Fresh implementation evidence belongs with the change: focused tests, policy freshness, formatting, workspace tests, Clippy, lifecycle validation, traceability, and Nix checks. Planning receipts cannot substitute for it.

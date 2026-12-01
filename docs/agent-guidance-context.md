@@ -1,28 +1,18 @@
 # Agent guidance context
 
-Cairn can load declared project facts and advisory guidance for local agent work.
+Load declared project facts and advisory text for local agent work. Cairn reads checked project configuration, rather than scanning for prompt files.
 
-Cairn does not scan the repository for prompt files. It reads only entries in the checked project configuration.
-
-## Authority classes
-
-Each result entry has one authority class.
-
-| Class | Source | Meaning |
+| Class | Source | Authority |
 |---|---|---|
-| `policy_constraint` | Generated policy | A command-enforced artifact constraint. |
-| `project_fact` | A declared local file | Project information for authoring. |
-| `advisory_guidance` | Declared inline text | Advice that Cairn does not enforce. |
+| `policy_constraint` | Generated policy | Command-enforced artifact constraint |
+| `project_fact` | Declared local file | Information for authoring |
+| `advisory_guidance` | Declared inline text | Unenforced advice |
 
-The output order is always policy constraints, project facts, and advisory guidance.
+Results use that order. Project configuration cannot create policy constraints or alter authorization, gates, profiles, evidence, or release decisions. Validation, gate, sync, archive, evidence, and release commands ignore advisory prose when deciding authority.
 
-Project configuration cannot create `policy_constraint` entries. It cannot change command authorization, paths, gates, profiles, mutations, evidence, or release decisions.
+## Declare project context
 
-Validation, gate, sync, archive, evidence, and release commands ignore advisory prose when they make authority decisions.
-
-## Project declaration
-
-Add the fields to `.cairn/project.ncl`.
+Add these fields to `.cairn/project.ncl`:
 
 ```nickel
 {
@@ -76,123 +66,52 @@ Add the fields to `.cairn/project.ncl`.
 }
 ```
 
-Run the checked export after each source change.
+Export after source edits:
 
 ```console
 cairn config export --kind project --root . --execute
 cairn config export --kind project --root . --check
 ```
 
-Normal context and workflow commands read `.cairn/project.json`. They do not evaluate Nickel.
+Normal commands read `.cairn/project.json` without evaluating Nickel and reject a stale source/projection pair.
 
-Cairn rejects a stale source and projection pair.
-
-## Context references
-
-A context reference selects one UTF-8 text file.
-
-`source_root` accepts these values:
-
-- `project`: Resolve the path under the observed project root.
-- `lifecycle`: Resolve the path under the selected lifecycle root.
-
-The path must be a safe relative path. Cairn rejects these values:
-
-- absolute paths
-- parent traversal
-- symlinks
-- globs
-- URLs
-- environment expansion
-- command syntax
-- invalid UTF-8
-- text larger than the policy bound
-
-Cairn uses a capability root for each file read. It does not use an ambient fallback.
-
-A missing required file makes the selected result invalid. A missing optional file remains visible and does not invalidate the result.
-
-## Selectors
-
-Entries can select a workflow profile, artifact, or operation.
-
-An empty selector list matches all admitted requests for that selector class.
-
-The generated policy defines all known selector values. Cairn rejects unknown declaration and request values before it reads context files.
-
-Cairn removes repeated selectors. It then uses stable ordering by authority, priority, source root, path, and ID.
-
-## CLI use
-
-Inspect context for one authoring request.
+## Select and inspect
 
 ```console
 cairn context --root . --profile assurance --artifact tasks
-```
-
-Select an explicit policy-known operation when necessary.
-
-```console
 cairn context --root . --operation context
-```
-
-Get artifact instructions with selected context.
-
-```console
 cairn workflow instructions tasks --change my-change --root .
 ```
 
-A guidance result includes these values:
+Context references select one UTF-8 file beneath `source_root = project` or `lifecycle`. Safe relative paths are required; absolute paths, traversal, symlinks, globs, URLs, environment expansion, command syntax, invalid encoding, and oversized text are rejected. Reads use directory capabilities, without an ambient fallback.
 
-- the admitted request and policy bounds
-- local entries with text and relative paths
-- portable entries without raw text
-- source byte lengths and BLAKE3 identities
-- authority classes and source status
-- stable diagnostics
-- a full local result hash
-- a checkout-independent portable identity
-- policy and project identities
-- bounded non-claims
+A missing required file invalidates the selection. A missing optional file stays visible without invalidating it. Empty profile/artifact/operation selector lists match every admitted request in that class. Unknown selectors fail before reading files; repeated selectors are deduplicated. Ordering uses authority, priority, source root, path, and ID.
 
-These commands are read-only. They do not edit files, run declared commands, contact a network, or satisfy a gate.
+The read-only result includes selected entries, source status, byte lengths and BLAKE3 hashes, diagnostics, policy/project identities, and local and portable result identities. It does not run declared commands or satisfy a gate.
 
-## MCP use
+## MCP and portable output
 
-Use `cairn_context` for the same context selection through MCP.
+`cairn_context` accepts `root`, `policy`, `profile`, `artifact`, and `operation`; `cairn_workflow_instructions` adds artifact instructions. Unknown fields and wrong types fail. Both use the CLI's selection core, so entries and guidance identities agree across transports.
 
-The tool accepts `root`, `policy`, `profile`, `artifact`, and `operation`. It rejects unknown fields and wrong types.
+The local result can contain declared raw text, bound by `local_result_hash`. `portable_evidence` omits raw text and absolute paths, retaining relative paths, source identities, selectors, authority classes, policy, and project identity. Equivalent inputs produce the same portable identity across safe checkout paths. Admission rejects added `text` or `absolute_path` fields.
 
-Use `cairn_workflow_instructions` for artifact instructions. Both tools use the same pure selection and result core as the CLI.
+Declare only text agents may read. Path, encoding, size, and portable-omission checks do not prove that text is secret-free or safe to disclose. Cairn does not read undeclared files or expand a file into a directory search.
 
-MCP framing differs from CLI framing. Selected entries, diagnostics, authority classes, and guidance identities remain equivalent.
+All three guidance collections are optional. Old project projections load with empty declarations, and empty guidance adds no object to existing context/workflow receipts. Valid output establishes selected bytes and deterministic labels, not their truth, agent compliance, implementation correctness, or release eligibility.
 
-## Local and portable evidence
+## Read one lifecycle section
 
-The local result can contain raw declared text. Its `local_result_hash` binds that text and the observed source facts.
+For exact source retrieval rather than project guidance:
 
-The `portable_evidence` value omits raw text and absolute paths. It keeps relative paths, source BLAKE3 identities, selectors, authority classes, policy, and project identity.
+```text
+cairn context read --root . --scope accepted --artifact specs \
+  --spec SPEC_ID --requirement-id REQUIREMENT_ID
+cairn context read --root . --scope active --change CHANGE \
+  --artifact tasks --task-id TASK_ID
+cairn context read --root . --scope active --change CHANGE \
+  --artifact design --heading Context
+```
 
-Equivalent checked inputs produce the same portable identity under different safe checkout paths.
+Supply exactly one requirement ID, authored task ID, or heading path (repeat `--heading` for nested headings). Scope is `accepted`, `active`, or `archived`; change scopes require `--change`. `--expected-source-blake3 HASH` rejects stale bytes before disclosure. The equivalent MCP tool is `cairn_context_read`.
 
-Portable admission rejects a value that adds `text` or `absolute_path` fields.
-
-## Privacy duties
-
-Declare only text that local agents may read.
-
-Cairn checks paths, encoding, size, selection, and portable omission. These checks do not prove that text is secret-free or safe to disclose.
-
-Cairn does not read undeclared files. It does not expand a declared file into a directory search.
-
-## Compatibility
-
-Projects can omit all three guidance collections. Existing project projections without these fields remain readable as empty guidance declarations.
-
-When guidance is empty, Cairn does not add a guidance object to existing context or workflow receipts.
-
-## Claim boundary
-
-A valid result proves bounded declaration admission, selected observed bytes, authority labels, identities, and deterministic ordering.
-
-It does not prove truth, secrecy, semantic consistency, agent compliance, policy satisfaction, implementation correctness, or release eligibility.
+These results contain selected lifecycle text, source/selection hashes, constraints, and declared links. Project facts and advisory text remain separate through the returned guidance route. For pages and comparisons, use [incremental observations](incremental-observations.md).

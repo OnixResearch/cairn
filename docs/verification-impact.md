@@ -63,9 +63,8 @@ The complete required set remains separate from the focused selection.
 Changed whole-subject identity makes prior completion evidence stale, including source changes without marker links.
 A current applicability result does not establish receipt authenticity, successful execution, or release eligibility.
 
-The integration suite rebuilds indexes from fresh, complete Cairn source bytes in a declared one-file projection.
-Its comparison appends a comment in memory. It does not modify the repository source.
-This bounded replay does not establish coverage of the complete repository or measure a speed improvement.
+The integration fixture covers a declared one-file source projection. It does not
+establish full-repository coverage or a measured speed improvement.
 
 <!-- r[verify cairn.verification_impact.interfaces] -->
 <!-- r[verify cairn.verification_impact.conformance] -->

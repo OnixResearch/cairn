@@ -1,11 +1,6 @@
 # Selected-work snapshots
 
-`cairn selected-work` returns one versioned, typed observation of one explicit
-change (and optionally one authored task) for external coordinators such as
-Kiln and Lattice. It composes existing native owners: readiness owns stage
-decisions, scoped guidance owns declared context, and workflow obligations own
-obligation meaning, guidance, the completion predicate and its evaluation.
-The snapshot adds identities and transport. It decides nothing new.
+`cairn selected-work` returns an explicit change or authored task as a typed snapshot for coordinators such as Kiln and Lattice. It combines native readiness decisions, declared context, and optional workflow obligations without redefining their meaning.
 
 Schema: `cairn.selected-work.v1`. Rust DTO and admission:
 `cairn_core::verified::selected_work` (`SelectedWorkSnapshot`,
@@ -15,7 +10,7 @@ exported to `cairn-policy/generated/selected-work.json`.
 
 ## Invocation
 
-```sh
+```text
 cairn selected-work CHANGE (--root PATH | --lifecycle-store ID) [--task ID] \
   [--policy PATH] [--contract FILE --results FILE --subject-hash HASH] \
   [--cross-repo-evidence FILE]... \
@@ -47,8 +42,7 @@ MCP arguments use the same names in snake case (`lifecycle_store`,
 boolean). CLI and MCP return the same JSON; MCP wraps it in
 `structuredContent`. `--machine` wraps it in `cairn.cli-machine.v1`.
 
-The plain CLI exits `0` with the snapshot on stdout. Any refusal exits `1`
-with `error: ...` on stderr and nothing on stdout. Admission refusals name a
+The plain CLI writes a snapshot to stdout and exits `0`, or refuses with exit `1`, `error: ...` on stderr, and empty stdout. Admission refusals name a
 `SelectedWorkError` variant: `InvalidPolicy`, `UnsupportedSchema`,
 `InvalidIdentity`, `InvalidSelection`, `Duplicate`, `InvalidSource`,
 `Incomplete`, `BudgetExceeded`, `CrossedSubject`, `StaleCohort`,
@@ -58,7 +52,7 @@ not message text.
 
 ## Wire record
 
-Every struct denies unknown fields. All digests are lowercase 64-hex BLAKE3.
+Unknown fields are rejected. Digests are lowercase 64-hex BLAKE3.
 
 | field | meaning |
 | --- | --- |
@@ -80,7 +74,7 @@ Every struct denies unknown fields. All digests are lowercase 64-hex BLAKE3.
 
 ### Cohort identities
 
-Each value is the canonical-JSON BLAKE3 of a domain-tagged array:
+Identities hash domain-tagged canonical-JSON arrays with BLAKE3:
 
 | cohort field | changes when |
 | --- | --- |
@@ -203,11 +197,4 @@ revision stays out of scope and does not satisfy anything.
 
 ## Non-claims
 
-The snapshot reports selected native observations and Cairn's obligation
-evaluation over supplied evidence. It does not prove artifact truth, code
-correctness, completion, archive readiness or release eligibility. Advisory
-actions, guidance prose and successful transport grant no execution, approval,
-sync, archive or release authority. Kiln owns work, admission and attempt
-identities; Lattice executes admitted work. Dependency meanings (#7) are
-`unsupported`. No live Kiln campaign or Lattice execution qualified this
-contract; its conformance rests on the core, consumer and CLI/MCP fixtures.
+The snapshot reports supplied observations and obligation evaluation, not artifact truth, correctness, completion, archive readiness, or release eligibility. Guidance, actions, and successful transport grant no execution or approval authority. Kiln owns work, admission, and attempt identities; Lattice executes admitted work. Dependency meanings are `unsupported`. Core, consumer, and CLI/MCP fixtures qualify the contract; no live Kiln campaign or Lattice execution is claimed.

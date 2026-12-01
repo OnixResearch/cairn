@@ -4,19 +4,19 @@ Cairn represents a policy exception with the `xyz.onixresearch.policy-exception`
 
 ## Commands
 
-```bash
-policy-exception request       --store DIR --exception-id ID --base-revision git_oid:OID \
+```text
+cairn policy-exception request       --store DIR --exception-id ID --base-revision git_oid:OID \
                                --rules r1 --targets t1 --rationale X --controls c \
                                --requesters R --reviewers Q --approvers A --revokers W --observers O [--workspace ID] [--policy FILE] [--execute]
-policy-exception status        --store DIR --exception-id ID
-policy-exception approve|reject|revoke|expire|close --store DIR --exception-id ID --actor ACTOR [--reason R] [--execute]
-policy-exception supersede     --store DIR --exception-id ID --actor ACTOR --successor ID [--execute]
-policy-exception observe-validity --store DIR --exception-id ID --actor ACTOR --observed-epoch N --finite-valid-until N [--execute]
-policy-exception conflict      --store DIR --exception-id ID
-policy-exception export        --store DIR --exception-id ID
+cairn policy-exception status        --store DIR --exception-id ID
+cairn policy-exception approve|reject|revoke|expire|close --store DIR --exception-id ID --actor ACTOR [--reason R] [--execute]
+cairn policy-exception supersede     --store DIR --exception-id ID --actor ACTOR --successor ID [--execute]
+cairn policy-exception observe-validity --store DIR --exception-id ID --actor ACTOR --observed-epoch N --finite-valid-until N [--execute]
+cairn policy-exception conflict      --store DIR --exception-id ID
+cairn policy-exception export        --store DIR --exception-id ID
 ```
 
-Every mutation is preview-first. Preview writes nothing. Decision and validity-observation commands accept an optional `--operation-id ID` to name the recorded operation. Request defaults `--workspace` to the base-revision string.
+Commands with `--execute` preview the operation when that flag is absent. Decision and validity-observation commands accept an optional `--operation-id ID` to name the recorded operation. Request defaults `--workspace` to the base-revision string.
 
 ## Scope and request binding
 
@@ -30,9 +30,10 @@ Requester, reviewer, approver, revoker, and validity-observer role sets are immu
 
 Validity is admitted as explicit finite-bound observations from authorized observers, with no ambient clock access. An expired or revoked exception is inapplicable; a stale older observation cannot reverse an earlier expiration.
 
-## Direct COB backend
+## Storage
 
-The `xyz.onixresearch.policy-exception` profile is stored through `radicle-cob` in the shared direct adapter. Existing `cairn-change`, `rfd`, `adr`, `verification-obligation`, and `release-decision` COB bytes stay unchanged.
+These CLI commands read and write `<ID>.portable.json` under `--store`.
+The shared core also supports the profile through the [Radicle COB adapter](radicle-cob-git-store-adoption.md); the commands above do not perform remote synchronization.
 
 ## Claim boundary
 

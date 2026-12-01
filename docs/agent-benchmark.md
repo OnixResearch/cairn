@@ -24,49 +24,38 @@ error classes, not raw input or paths. Machine mode retains its existing
 
 ## Authored inputs and provenance
 
-`contracts/agent-benchmark.ncl` defines the typed scenario, accounting, run,
-comparison, and report shapes. `cairn-policy/agent-benchmark.ncl` owns the named
-bounds and non-claims. Runtime code reads its bundled generated JSON; it does not
-evaluate Nickel or change the main lifecycle policy.
+`contracts/agent-benchmark.ncl` defines input/report shapes;
+`cairn-policy/agent-benchmark.ncl` owns bounds and non-claims. Runtime reads bundled
+JSON without evaluating Nickel or changing lifecycle policy.
 
-An input has schema `cairn.agent-benchmark.input.v1`, one scenario, and exactly
-its declared number of run observations. A scenario names a bounded scope,
-`representation_replay` or `live_host` mode, repetitions, and maximum calls per
-run. The mode describes supplied observations; selecting `live_host` does not
-authorize or start a host run.
+Schema `cairn.agent-benchmark.input.v1` contains one scenario and its exact declared
+run count. Scenarios declare scope, repetitions, call budget, and
+`representation_replay` or `live_host` mode. Selecting a mode never starts a run.
 
 Every cohort binds source projection, product revision, policy, fixture, oracle,
-model, agent configuration, catalog, presentation, and accounting identities.
-Identities are lowercase 64-digit BLAKE3 values. Hosts retain the exact identified
-manifests, model IDs, and source revisions; a digest alone does not authenticate
-an observation. All runs within one input have the same cohort. Run and call IDs
-are unique within that input, and call sequences are contiguous from zero.
+model, agent configuration, catalog, presentation, and accounting identities as
+lowercase 64-digit BLAKE3. Retain the underlying manifests and revisions: digests
+do not authenticate observations. Runs share one cohort, have unique run/call
+IDs, and contiguous call sequences starting at zero.
 
-The supported accounting sources are:
+| Accounting source | Required provenance |
+|---|---|
+| `provider_usage` | Immutable `usage_source` identity and explicit counters. |
+| `exact_tokenizer` | `implementation_revision`, `encoding`, and each call's exposed `content_identity`. |
 
-- `provider_usage`: an immutable `usage_source` identity and explicit counters.
-- `exact_tokenizer`: immutable `implementation_revision` and `encoding`
-  identities, plus each call's exact exposed `content_identity`.
-
-No tokenizer is bundled or executed. An external tokenizer observation must
-identify its actual implementation, encoding, and exposed content. Character or
-byte ratios are not token observations. Missing usage remains unavailable.
+Cairn runs no tokenizer. Character/byte ratios are not token measurements; missing
+usage stays unavailable.
 
 ## Accounting and outcomes
 
-Uncached input, cached input, output, and optional reasoning counts remain
-separate. One reasoning-inclusion convention applies throughout the input:
+Keep uncached input, cached input, output, and reasoning counts separate. One
+convention applies per input: `included_in_output` counts reasoning once inside
+output; `additional_to_output` adds known reasoning once. Missing reasoning is
+never zero. Inclusive output may retain known billing with `reasoning_complete:
+false`; missing additional reasoning makes complete cost unavailable.
 
-- `included_in_output`: output already includes reasoning; it is not added again.
-- `additional_to_output`: known reasoning is added exactly once.
-
-Missing reasoning is not zero. When output is inclusive, billed output can remain
-known while `reasoning_complete` is false. Missing additional reasoning makes the
-complete token cost unavailable. Reports retain known subtotals, but a subtotal
-is not a complete cost. Arithmetic uses checked integer operations.
-
-Retry, tool-call, repeated-read, and duration observations remain explicit,
-bounded counters. Duration is a host observation, not a clock sampled by the core.
+Retries, tool calls, repeated reads, and durations are bounded host observations.
+Arithmetic is checked, and the core reads no clock.
 
 | Supplied repository-oracle observation | Agent claims completion | Reported outcome |
 |---|---|---|
@@ -76,40 +65,32 @@ bounded counters. Duration is a host observation, not a clock sampled by the cor
 | Rejected | No | `failed` |
 | Inconclusive | Either | `incomplete` |
 
-A host must derive the oracle observation from its declared repository-owned
-assertions. A checked task box, successful process exit, transport success, or an
-agent's statement is not that oracle. Cairn cannot establish that supplied oracle
-or usage observations are truthful.
+Hosts derive oracle observations from repository-owned assertions. Task boxes,
+process success, and agent statements are insufficient. Cairn cannot establish
+that supplied oracle or usage observations are truthful.
 
-All attempted-run costs remain in the totals, including failed and falsely
-completed attempts. `tokens_per_correct_completion` is an exact numerator and
-nonzero completion denominator, not a success-only average. Correct blocking has
-a separately named denominator. Missing complete accounting or a zero denominator
-leaves the corresponding ratio absent.
+Costs include every attempted run, including failures and false completions.
+`tokens_per_correct_completion` retains an exact numerator and nonzero completion
+denominator; correct blocking has a separate denominator. Incomplete accounting
+or zero denominators leave the ratio absent.
 
 ## Comparisons
 
-`cairn.agent-benchmark.comparison.v1` contains baseline and candidate inputs and
-an explicit `allowed_candidate_differences` list. A changed product revision must
-be declared. Source projection, agent configuration, catalog, and presentation
-may differ only when explicitly admitted for that comparison.
-
+Schema `cairn.agent-benchmark.comparison.v1` contains baseline, candidate, and
+`allowed_candidate_differences`. Product revision, source projection, agent
+configuration, catalog, and presentation may differ only when explicitly allowed.
 Policy, fixture, oracle, model, accounting source, scope, mode, repetitions, and
-call budget must match. Changing completion criteria or a run budget is not a
-product improvement. Malformed declarations fail admission; a well-formed but
-incomparable pair returns `comparable: false` and a withheld verdict with drift
-fields.
+call budget must match.
 
-A comparison with unavailable costs, no correctly completed runs, or worse
-correctness withholds an improvement verdict. Representation replay always
-withholds an end-to-end efficiency verdict. Its scoped counts describe the
-selected representation only. Live-host results describe the supplied cohort,
-not general productivity, independent sampling, or code correctness. The report
-makes no statistical-confidence claim.
+Malformed declarations fail admission. Incomparable pairs report `comparable:
+false`, drift fields, and a withheld verdict. Unavailable costs, zero correct
+completions, or worse correctness also withhold improvement claims.
 
-Neither command grants execution, gate, completion, archive, or release authority.
-The report's schema, cohort bindings, completeness, outcome classes, and verdict
-must be inspected independently of machine transport success.
+Representation replay never establishes end-to-end efficiency. Live-host results
+describe only the supplied cohort and make no statistical-confidence or general
+productivity claim. Inspect schema, cohort, completeness, outcomes, and verdict
+separately from transport success. Neither command grants execution, completion,
+archive, or release authority.
 
 ## Bounds and repeatability
 
@@ -134,16 +115,8 @@ The `positive-*` examples are synthetic schema/accounting controls, **not measur
 provider usage or live-agent runs**. Their representation-only pair cannot claim
 end-to-end savings.
 
-`checks.<system>.agent-benchmark-contracts` checks policy and fixture freshness,
-positive and negative Nickel admission, and deliberate policy drift. Core and CLI
-controls cover accounting, stale cohorts, false success, incomplete traces,
-overflow, and unsafe reads. The fresh-root oracle control invokes native
-completion, gates, and readiness and keeps missing or stale evidence from becoming
-success. Retained pre-change command receipts record bytes and BLAKE3 identities;
-without actual usage they explicitly leave tokens unavailable.
-
-Cairn verification maintainers own scenario/oracle and accounting review.
-Lifecycle-core maintainers own pure admission; CLI maintainers own bounded local
-import. Agent hosts own authorization, observations, raw-data privacy, provider
-quotas, and any live-run budget. The durable capability is repeatable scoped
-comparison over saved observations, not a new agent runner.
+`checks.<system>.agent-benchmark-contracts` checks projection freshness, admission,
+and deliberate policy drift. Core/CLI controls cover accounting, stale cohorts,
+false completion, incomplete traces, overflow, and unsafe reads. Hosts own run
+authorization, observations, privacy, quotas, and budgets; Cairn validates saved
+observations.

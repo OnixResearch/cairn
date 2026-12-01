@@ -1,28 +1,20 @@
 # Agent efficiency planning evidence
 
-## Scope
+Historical planning record for branch `plan/cairn-agent-efficiency-20260906`, based on `cb0be66e0e992c0f4070956bb9d451d8a8fe7573`. These receipts validate authored plans, not current product behavior. See the [work index](agent-efficiency-roadmap.md) for current feature guides.
 
-These receipts validate authored plans, not implemented product behavior.
-The worktree starts from `origin/main` at `cb0be66e0e992c0f4070956bb9d451d8a8fe7573`.
-The branch is `plan/cairn-agent-efficiency-20260906`.
+Each package retained proposal, design, and tasks receipts in `evidence/planning/`; shared receipts are in `evidence/agent-efficiency-planning/`.
 
-The [roadmap](agent-efficiency-roadmap.md) lists the packages and their owners.
-Each package retains proposal, design, and tasks receipts under `evidence/planning/`.
-Shared receipts are in `evidence/agent-efficiency-planning/`.
+## Recorded commands
 
-## Commands and results
-
-Cairn was built from the base checkout before the change skeletons were created:
+The base CLI was built before creating change skeletons:
 
 ```text
 nix build path:$PWD#cairn --no-link --print-out-paths
 ```
 
-The resulting CLI package is `/nix/store/3283rffavlm6in8s6l031rzpid52s95w-cairn-0.1.0`.
-The build emitted an unknown `wasm-builtin` feature warning and completed successfully through the configured builder.
-No flake inputs, lockfiles, product source, or policy changed.
+The configured builder produced `/nix/store/3283rffavlm6in8s6l031rzpid52s95w-cairn-0.1.0`, with an unknown `wasm-builtin` warning. No flake inputs, lockfiles, product code, or policy changed.
 
-With that package's `bin/cairn` as `CAIRN`, these commands ran from the worktree:
+With that package's executable as `CAIRN`, the worktree ran:
 
 ```text
 "$CAIRN" validate --root .
@@ -35,30 +27,14 @@ With that package's `bin/cairn` as `CAIRN`, these commands ran from the worktree
 git diff --check
 ```
 
-`CHANGE` selected each package in the roadmap. Gate commands did not run implementation checks.
+`CHANGE` selected each indexed package. These gates did not execute implementation checks.
 
-Observed planning results:
+## Observations and limits
 
-- The baseline repository validation passed before package creation.
-- Final strict validation passed with eight active packages.
-- The native dependency graph was valid.
-- All proposal, design, and tasks receipts reported `valid: true`, `verdict: PASS`, and empty issues.
-- The task receipts retained 88 open implementation tasks and no completed tasks.
-- Generated policy remained fresh.
-- The whitespace check passed.
+Baseline validation passed. Final strict validation and dependency graph checks passed with eight active packages. All planning gates reported `valid: true`, `verdict: PASS`, and no issues. Task receipts retained 88 open tasks and none completed; policy freshness and whitespace checks passed.
 
-A cached receipt checker admitted the top-level verdicts, exact change and stage identities, and open-task state.
-Its controls reject a false top-level result even when a nested result is true.
-The checker did not infer gate success from command exit status or receipt presence.
-A separate cached prose check found no sentences above its descriptive word limit in the new proposals, designs, specifications, and roadmap.
+A cached checker validated top-level verdicts, exact identities, and open-task state, including controls against misleading nested success. A separate cached prose check found no sentences above its configured descriptive limit.
 
-## Source and audit limits
+The initial MCP duplication probe used an older binary; current source confirmed the mechanism, but the probe was not a current-head benchmark. Two independent agent reviews hit provider quotas, leaving local source review and deterministic checks without independent semantic approval.
 
-The initial MCP duplication probe used an older installed binary. Current source confirmed the same duplicated serialization path.
-That probe supports the proposed mechanism, not a current-head token benchmark or improvement claim.
-Two attempted independent agent reviews hit provider quotas during the initial audit.
-The authored plans therefore received local source review and deterministic planning checks, not an independent semantic approval.
-
-No implementation tests, full workspace test suite, Clippy run, or full Nix check are claimed for this planning-only commit.
-Those checks remain explicit open tasks for the relevant implementations.
-No package was synchronized, archived, pushed, or marked complete.
+The planning commit claimed no implementation tests, workspace suite, Clippy, or full Nix check. It did not sync, archive, push, or complete packages. Later implementation requires separate evidence.

@@ -24,39 +24,21 @@ The Rust source is in `crates/cairn-gate-contract`. The reviewable shape contrac
 
 ## Request binding
 
-A request identity uses tagged, length-prefixed BLAKE3 framing. It binds:
-
-- the candidate identity;
-- the candidate-root identity;
-- the pipeline-revision identity;
-- the policy identity;
-- the sorted unique evidence identities;
-- the provider-profile identity;
-- the effect identity;
-- the idempotency key;
-- the change and gate stage;
-- the Cairn source revision;
-- the executable BLAKE3 identity;
-- the machine, diagnostic, policy, and native-receipt schemas.
-
-Changing any field requires a new request identity.
+A request uses tagged, length-prefixed BLAKE3 framing over candidate/root,
+pipeline revision, policy, sorted unique evidence, provider profile, effect,
+idempotency key, change/stage, Cairn revision, executable identity, and
+machine/diagnostic/policy/native-receipt schemas. Changing any field changes the
+request identity.
 
 ## Result binding
 
-A result repeats the applicability facts and tool cohort. It also binds:
+A result binds the request, applicability facts, tool cohort, native change/stage,
+verdict/validity, gate-input/policy/receipt identities, bounded findings, and
+required non-claims. Admission recomputes both identities and rejects drift in
+applicability, target, policy, cohort, or schema.
 
-- the exact request identity;
-- the native change and stage;
-- the native verdict and validity;
-- the native gate-input identity;
-- the native policy identity;
-- the native receipt identity;
-- each bounded finding;
-- the required non-claims.
-
-Admission recomputes request and result identities. It rejects applicability, target, policy, tool-cohort, schema, or identity drift.
-
-A pass requires `valid=true` and no findings. A block requires `valid=false` and at least one finding.
+A pass requires `valid=true` and no findings. A block requires `valid=false` and
+at least one finding.
 
 ## Shell workflow
 
@@ -83,18 +65,10 @@ The consumer keeps the outcome as timeout, cancellation, provider failure, or un
 
 ## Authority boundary
 
-Cairn owns native lifecycle gate meaning. The contract owns only external request and result binding.
-
-The consumer owns:
-
-- the truth of candidate and evidence facts;
-- repository and policy path authority;
-- executable verification;
-- process limits and supervision;
-- persistence and idempotency;
-- retry and reconciliation policy;
-- gate composition;
-- merge, publication, and release authority.
+Cairn owns native gate meaning; the contract binds external requests and results.
+Consumers own candidate/evidence truth, repository and policy paths, executable
+verification, supervision, persistence, idempotency, retries, reconciliation,
+gate composition, and merge/publication/release decisions.
 
 ## Non-claims
 

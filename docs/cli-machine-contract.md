@@ -1,8 +1,6 @@
 # CLI machine contract
 
-Cairn provides an explicit JSON transport for direct CLI agents.
-
-Use this form:
+Use machine mode when an agent or script needs a stable transport envelope:
 
 ```text
 cairn --machine <command> [args]
@@ -42,22 +40,21 @@ Use `code` and `exit_class` for decisions. Do not parse `message` text.
 
 ## Results and process status
 
-A result can contain `valid: false`, `blocked: true`, or another failing lifecycle verdict.
+`ok` reports transport completion. A result with `valid: false`, `blocked: true`,
+or another failing verdict can still have `ok: true`. Inspect the nested result
+and the process status; JSON output does not convert a nonzero status to success.
 
-In that case, the envelope can have `ok: true`. The nested verdict stays authoritative.
+For example, an abridged result can be:
 
-Cairn also preserves the command process status. JSON output does not convert a nonzero status to success.
+```json
+{"ok": true, "result": {"valid": false, "verdict": "FAIL"}}
+```
 
-The generated Nickel policy owns these transport exit classes:
+A wrapper that previously treated `ok` as “work complete” must also inspect the
+command's nested verdict. See [completion handling](authoritative-agent-completion.md).
 
-- `success`
-- `invalid_arguments`
-- `not_found`
-- `policy_error`
-- `blocked`
-- `internal_error`
-
-The checked policy projection owns the numeric status for each class.
+The generated policy owns the numeric statuses for `success`,
+`invalid_arguments`, `not_found`, `policy_error`, `blocked`, and `internal_error`.
 
 ## Argument admission
 
@@ -65,24 +62,13 @@ Cairn admits only each command's documented options and positional grammar. Unkn
 
 ## Controlled failures
 
-Machine mode covers these controlled stages:
+Controlled failures during argument admission, dispatch, policy/root/path
+selection, planning, output capture, or serialization return `ok: false`,
+`result: null`, sorted diagnostics, and a nonzero status. Stderr stays empty;
+child stderr is not copied into the envelope.
 
-- top-level argument admission
-- command dispatch
-- checked policy loading
-- root selection
-- file and path admission
-- command planning
-- bounded output capture
-- serialization preparation
-
-A controlled failure has `ok: false`, a `null` result, sorted diagnostics, and a nonzero status.
-
-Controlled machine outcomes keep stderr empty. Cairn does not copy child stderr into the envelope.
-
-An invalid machine policy is different. Cairn cannot use a contract that failed admission.
-
-For that case, Cairn emits no envelope. It writes only `error: cairn.cli.policy_error` to stderr.
+An invalid machine policy cannot define its own failure envelope. It produces
+no JSON and writes only `error: cairn.cli.policy_error` to stderr.
 
 ## Compatibility
 
@@ -112,13 +98,10 @@ The default forms keep their existing stdout, stderr, fields, and framing.
 
 ## Privacy
 
-Machine diagnostics use fixed policy messages and bounded targets.
-
-They do not copy raw errors, environment values, usernames, credentials, file contents, backtraces, or process output.
-
-The `unknown` command label replaces an unrecognized command value. This rule prevents an unknown argument from becoming diagnostic data.
-
-Nested receipts keep their existing privacy and redaction rules. The envelope does not expand omitted values.
+Diagnostics use fixed policy messages and bounded targets. They omit raw errors,
+environment values, usernames, credentials, file contents, backtraces, and process
+output. Unrecognized commands use the label `unknown`. Nested receipts retain
+their existing privacy rules.
 
 ## Agent handling
 
@@ -136,15 +119,15 @@ Do not infer success from JSON presence alone. Do not infer lifecycle validity f
 
 ## Claim boundary
 
-A valid envelope proves only that Cairn reached the controlled output boundary and serialized one typed outcome.
-
-It does not prove nested evidence truth, command correctness, mutation safety, process reliability, or host integrity.
+An envelope records one typed outcome at Cairn's controlled output boundary. It
+does not establish nested evidence truth, command correctness, mutation safety,
+process reliability, or host integrity.
 
 It does not prove lifecycle readiness or release eligibility.
 
-No envelope is guaranteed after host termination, process kill, memory exhaustion, a pre-boundary panic, broken stdout, or failure before Cairn starts.
-
-External supervisors remain responsible for timeouts, signals, and missing output.
+No envelope is guaranteed after host termination, process kill, memory exhaustion,
+a pre-boundary panic, broken stdout, or failure before Cairn starts. External
+supervisors own timeouts, signals, and missing-output handling.
 
 <!--
 r[verify cairn.cli_machine_contract.docs.complete]

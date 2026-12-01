@@ -1,37 +1,41 @@
 # RFD document collaboration
 
-Cairn can represent an RFD as a transport-neutral collaborative document with an `xyz.onixresearch.rfd` profile.
+Use `cairn rfd` to track a Request for Discussion with the `xyz.onixresearch.rfd` document profile.
 
 The pure document-collaboration core keeps a stable document ID (separate from any provider object ID), exact artifacts, typed links, bounded discussion, lifecycle, evidence, revision DAGs, explicit conflicts, and immutable author/participant/reviewer/publisher role sets.
 
 ## Preview-first commands
 
-```bash
-rfd import   --store DIR --document-id ID --base-revision git_oid:OID \
+```text
+cairn rfd import   --store DIR --document-id ID --base-revision git_oid:OID \
              --authors A --participants P --reviewers R --publishers Q \
              --spec spec.md [--workspace ID] [--actor ID] [--policy FILE] [--execute]
-rfd status   --store DIR --document-id ID
-rfd update   --store DIR --document-id ID --actor ACTOR --kind discussion|artifact --text T [--execute]
-rfd conflict --store DIR --document-id ID
-rfd resolve  --store DIR --document-id ID --actor ACTOR --text T [--execute]
-rfd number   --store DIR --document-id ID --number N --registry SNAPSHOT_ID --publisher ACTOR
-rfd checkout --store DIR --document-id ID --out DIR [--execute]
-rfd publish  --store DIR --document-id ID --out DIR
+cairn rfd status   --store DIR --document-id ID
+cairn rfd update   --store DIR --document-id ID --actor ACTOR --kind discussion|artifact --text T [--execute]
+cairn rfd conflict --store DIR --document-id ID
+cairn rfd resolve  --store DIR --document-id ID --actor ACTOR --text T [--execute]
+cairn rfd number   --store DIR --document-id ID --number N --registry SNAPSHOT_ID --publisher ACTOR
+cairn rfd checkout --store DIR --document-id ID --out DIR [--execute]
+cairn rfd publish  --store DIR --document-id ID --out DIR
 ```
 
-Every mutation is preview-first. Preview writes nothing. Execution rechecks state and roles before mutation. Mutation commands accept an optional `--operation-id ID` to name the recorded operation. Import defaults `--workspace` to `workspace:rfd`. The specification file is bounded to 4 MiB and must not be a symlink.
+Commands with `--execute` preview the operation when that flag is absent. Execution checks state and roles before writing. Mutation commands accept an optional `--operation-id ID` to name the recorded operation. Import defaults `--workspace` to `workspace:rfd`. The specification file is bounded to 4 MiB and must not be a symlink.
 
 ## Role authority
 
-Roles come only from immutable root role sets. An author can edit artifacts. A participant can add discussion. A reviewer performs lifecycle transitions. A publisher assigns a number and publishes. Ambient keys never grant a role.
+Roles come only from immutable root role sets. An author can edit artifacts. A participant can add discussion. A reviewer performs lifecycle transitions. A publisher may plan numbering and publication. Ambient keys never grant a role.
 
 ## Identity and numbering
 
-The RFD document ID is independent of the provider object ID. A publication number is a set-once publisher action bound to an explicit local registry snapshot, the current content root, the policy identity, and the publisher actor. Local number validation does not claim global uniqueness.
+The RFD document ID is independent of the provider object ID. `number` returns a set-once numbering plan bound to an explicit local registry snapshot, current content root, policy, and publisher. It does not reserve or write a number. `publish` returns a materialization plan without writing files or contacting a publisher. Use `checkout --execute` to write the planned local document files. Neither planning command accepts `--execute`; local number validation does not establish global uniqueness.
 
 ## Conflicts
 
 Concurrent artifact edits preserve all current heads as an explicit conflict. A resolution must name every current head. A conflicted RFD cannot publish.
+
+## Storage
+
+The CLI reads and writes `<ID>.portable.json` under `--store`. Its revision DAG and role checks come from the shared document core.
 
 ## Claim boundary
 

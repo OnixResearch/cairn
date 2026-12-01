@@ -1,6 +1,8 @@
 # Cross-repository change dependencies
 
-Cross-repository dependencies are explicit receipt links. They are separate from local `depends_on` edges: local edges order active changes in one repository, while cross-repository rows require operator-supplied upstream evidence and never create implicit remote graph nodes.
+Use `depends_on` to order changes within one repository. Use
+`cross_repo_dependencies` to require saved upstream receipts from another.
+Cairn reads supplied evidence; it does not discover remote graph nodes.
 
 ## Metadata
 

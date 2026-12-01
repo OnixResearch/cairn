@@ -1,0 +1,14 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running tests/agent_guidance.rs (target/debug/build/cairn-cli/5feda8074bb2bca7/out/agent_guidance-5feda8074bb2bca7)
+
+running 8 tests
+test guidance_guide_keeps_authority_and_privacy_claims_bounded ... ok
+test empty_guidance_keeps_existing_context_and_workflow_receipts ... ok
+test project_export_rejects_ambient_and_escaping_context_paths ... ok
+test source_shell_rejects_symlinks_invalid_utf8_and_oversize_text ... ok
+test context_and_mcp_select_bounded_guidance_with_private_portable_evidence ... ok
+test workflow_instructions_include_policy_constraints_and_selected_guidance ... ok
+test context_rejects_stale_project_unknown_selectors_and_missing_required_sources ... ok
+test portable_identity_is_checkout_independent ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s
