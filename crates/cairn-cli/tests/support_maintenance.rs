@@ -6,12 +6,12 @@ use std::{
     time::SystemTime,
 };
 
-use cairn_core::{
-    claim_identity, BranchPolarity, Change, ChangeEvent, ClaimContext, ContentBoundRequirementRow,
-    ContentBoundSourceSpan, EvidencePolarity, EvidenceRecord, LifecycleObligation, Proposition,
-    ScopedClaim, SupportBranch, SupportCase, CLAIM_SCHEMA_V1, SUPPORT_BOUNDARY,
-    SUPPORT_CASE_SCHEMA_V1,
+use cairn_advisory::{
+    claim_identity, BranchPolarity, Change, ChangeEvent, ClaimContext, EvidencePolarity,
+    EvidenceRecord, LifecycleObligation, Proposition, ScopedClaim, SupportBranch, SupportCase,
+    CLAIM_SCHEMA_V1, SUPPORT_BOUNDARY, SUPPORT_CASE_SCHEMA_V1,
 };
+use cairn_core::{ContentBoundRequirementRow, ContentBoundSourceSpan};
 use serde_json::Value;
 
 const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
