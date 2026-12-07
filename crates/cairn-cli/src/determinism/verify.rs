@@ -63,22 +63,14 @@ pub(crate) fn determinism_verify_replay_receipt(root: &Path, path: &Path) -> Val
     let policy = match load_policy_file(default_policy_path().into()) {
         Ok(policy) => policy,
         Err(error) => {
-            return replay_verification_receipt(
+            return failed_replay_verification_receipt(
                 root,
                 path,
-                vec![replay_verification_issue(
-                    "policy.load_failed",
-                    "policy",
-                    "generated policy loads",
-                    &error.to_string(),
-                )],
                 String::new(),
-                String::new(),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
+                "policy.load_failed",
+                "policy",
+                "generated policy loads",
+                &error.to_string(),
             )
         }
     };
@@ -97,44 +89,28 @@ pub(crate) fn determinism_verify_replay_receipt(root: &Path, path: &Path) -> Val
     ) {
         Ok(text) => text,
         Err(error) => {
-            return replay_verification_receipt(
+            return failed_replay_verification_receipt(
                 root,
                 path,
-                vec![replay_verification_issue(
-                    "receipt.read_failed",
-                    "path",
-                    "readable replay receipt",
-                    &error.to_string(),
-                )],
                 current_policy_hash,
-                String::new(),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
+                "receipt.read_failed",
+                "path",
+                "readable replay receipt",
+                &error.to_string(),
             )
         }
     };
     let receipt: Value = match serde_json::from_str(&text) {
         Ok(value) => value,
         Err(error) => {
-            return replay_verification_receipt(
+            return failed_replay_verification_receipt(
                 root,
                 path,
-                vec![replay_verification_issue(
-                    "receipt.malformed_json",
-                    "json",
-                    "valid JSON replay receipt",
-                    &error.to_string(),
-                )],
                 current_policy_hash,
-                String::new(),
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
-                Value::Null,
+                "receipt.malformed_json",
+                "json",
+                "valid JSON replay receipt",
+                &error.to_string(),
             )
         }
     };
@@ -304,18 +280,18 @@ pub(crate) fn determinism_verify_replay_receipt(root: &Path, path: &Path) -> Val
     }
     issues.sort_by_key(canonical_json_hash);
 
-    replay_verification_receipt(
+    replay_verification_receipt(ReplayVerificationReceiptInput {
         root,
         path,
         issues,
-        current_policy_hash,
+        current_replay_policy_hash: current_policy_hash,
         replay_receipt_hash,
-        Value::String(stated_receipt_hash),
-        Value::String(replay_policy_hash),
+        stated_replay_receipt_hash: Value::String(stated_receipt_hash),
+        replay_policy_hash: Value::String(replay_policy_hash),
         selected_cases,
         selected_groups,
-        Value::String(environment_attestation_hash),
-    )
+        environment_attestation_hash: Value::String(environment_attestation_hash),
+    })
 }
 
 fn verify_replay_string_members(
@@ -364,10 +340,9 @@ fn replay_verification_issue(code: &str, field_path: &str, expected: &str, actua
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn replay_verification_receipt(
-    root: &Path,
-    path: &Path,
+struct ReplayVerificationReceiptInput<'a> {
+    root: &'a Path,
+    path: &'a Path,
     issues: Vec<Value>,
     current_replay_policy_hash: String,
     replay_receipt_hash: String,
@@ -376,7 +351,46 @@ fn replay_verification_receipt(
     selected_cases: Value,
     selected_groups: Value,
     environment_attestation_hash: Value,
+}
+
+fn failed_replay_verification_receipt(
+    root: &Path,
+    path: &Path,
+    current_replay_policy_hash: String,
+    code: &str,
+    field_path: &str,
+    expected: &str,
+    actual: &str,
 ) -> Value {
+    replay_verification_receipt(ReplayVerificationReceiptInput {
+        root,
+        path,
+        issues: vec![replay_verification_issue(
+            code, field_path, expected, actual,
+        )],
+        current_replay_policy_hash,
+        replay_receipt_hash: String::new(),
+        stated_replay_receipt_hash: Value::Null,
+        replay_policy_hash: Value::Null,
+        selected_cases: Value::Null,
+        selected_groups: Value::Null,
+        environment_attestation_hash: Value::Null,
+    })
+}
+
+fn replay_verification_receipt(input: ReplayVerificationReceiptInput<'_>) -> Value {
+    let ReplayVerificationReceiptInput {
+        root,
+        path,
+        issues,
+        current_replay_policy_hash,
+        replay_receipt_hash,
+        stated_replay_receipt_hash,
+        replay_policy_hash,
+        selected_cases,
+        selected_groups,
+        environment_attestation_hash,
+    } = input;
     let valid = issues.is_empty();
     with_portable_content_hash_receipt(
         root,

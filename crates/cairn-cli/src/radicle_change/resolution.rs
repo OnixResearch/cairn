@@ -161,16 +161,16 @@ pub(super) fn run_resolve(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     blockers.sort();
     blockers.dedup();
-    let receipt = resolution_receipt(
-        &options,
-        &policy.name,
-        &observed_policy_hash,
-        &inspection,
-        &conflicts,
-        &preview,
-        &blockers,
-        outcome.as_ref(),
-    )?;
+    let receipt = resolution_receipt(CobResolutionReceiptInput {
+        options: &options,
+        policy_name: &policy.name,
+        observed_policy_hash: &observed_policy_hash,
+        inspection: &inspection,
+        conflicts: &conflicts,
+        plan: &preview,
+        blockers: &blockers,
+        outcome: outcome.as_ref(),
+    })?;
     print_json(with_portable_receipt_hash(&options.root, receipt))
 }
 
@@ -262,17 +262,28 @@ fn conflict_receipt(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn resolution_receipt(
-    options: &CobResolutionOptions,
-    policy_name: &str,
-    observed_policy_hash: &str,
-    inspection: &CobChangeInspection,
-    conflicts: &ChangeCollaborationConflictInspection,
-    plan: &ChangeCobResolutionPlan,
-    blockers: &[String],
-    outcome: Option<&CobMutationOutcome>,
-) -> Result<Value, Box<dyn Error>> {
+struct CobResolutionReceiptInput<'a> {
+    options: &'a CobResolutionOptions,
+    policy_name: &'a str,
+    observed_policy_hash: &'a str,
+    inspection: &'a CobChangeInspection,
+    conflicts: &'a ChangeCollaborationConflictInspection,
+    plan: &'a ChangeCobResolutionPlan,
+    blockers: &'a [String],
+    outcome: Option<&'a CobMutationOutcome>,
+}
+
+fn resolution_receipt(receipt: CobResolutionReceiptInput<'_>) -> Result<Value, Box<dyn Error>> {
+    let CobResolutionReceiptInput {
+        options,
+        policy_name,
+        observed_policy_hash,
+        inspection,
+        conflicts,
+        plan,
+        blockers,
+        outcome,
+    } = receipt;
     let blocked = !blockers.is_empty();
     let (is_creator, is_delegate) = embedded_authority(&inspection.state, &plan.actor);
     Ok(json!({

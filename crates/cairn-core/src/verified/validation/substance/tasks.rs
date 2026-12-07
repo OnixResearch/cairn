@@ -12,6 +12,13 @@ enum TaskState {
     Todo,
 }
 
+struct TaskObservationContext<'a> {
+    path: &'a str,
+    known_references: &'a std::collections::BTreeSet<String>,
+    dependency_marker: Option<&'a crate::verified::policy::TaskMarker>,
+    policy: &'a crate::verified::policy::Policy,
+}
+
 pub(super) fn task_inventory(
     snapshot: &super::super::gates::GateSnapshot,
     tasks: &super::super::gates::GateArtifact,
@@ -33,28 +40,22 @@ pub(super) fn task_inventory(
             tasks.path, policy.artifact_substance_policy.dependency_marker_id
         ));
     }
-    observe_task_lines(
-        &tasks.path,
-        &tasks.markdown,
-        &known_references,
+    let context = TaskObservationContext {
+        path: &tasks.path,
+        known_references: &known_references,
         dependency_marker,
         policy,
-        &mut inventory,
-        &mut issues,
-    );
+    };
+    observe_task_lines(&context, &tasks.markdown, &mut inventory, &mut issues);
     add_minimum_issue(&tasks.path, policy, &inventory, &mut issues);
     issues.sort();
     issues.dedup();
     (inventory, issues)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn observe_task_lines(
-    path: &str,
+    context: &TaskObservationContext<'_>,
     markdown: &str,
-    known_references: &std::collections::BTreeSet<String>,
-    dependency_marker: Option<&crate::verified::policy::TaskMarker>,
-    policy: &crate::verified::policy::Policy,
     inventory: &mut super::ArtifactSubstanceInventory,
     issues: &mut Vec<String>,
 ) {
@@ -69,27 +70,14 @@ fn observe_task_lines(
         if is_fenced {
             continue;
         }
-        observe_task_line(
-            path,
-            line_index,
-            visible.trim_start(),
-            known_references,
-            dependency_marker,
-            policy,
-            inventory,
-            issues,
-        );
+        observe_task_line(context, line_index, visible.trim_start(), inventory, issues);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn observe_task_line(
-    path: &str,
+    context: &TaskObservationContext<'_>,
     line_index: usize,
     line: &str,
-    known_references: &std::collections::BTreeSet<String>,
-    dependency_marker: Option<&crate::verified::policy::TaskMarker>,
-    policy: &crate::verified::policy::Policy,
     inventory: &mut super::ArtifactSubstanceInventory,
     issues: &mut Vec<String>,
 ) {
@@ -97,32 +85,39 @@ fn observe_task_line(
         return;
     };
     observe_task_state(state, inventory);
-    let dependency = dependency_marker.map_or_else(
+    let dependency = context.dependency_marker.map_or_else(
         || super::dependency::MarkerObservation {
             is_present: false,
             is_valid: false,
             diagnostics: Vec::new(),
         },
-        |marker| super::dependency::observe_marker(line, marker, policy),
+        |marker| super::dependency::observe_marker(line, marker, context.policy),
     );
     inventory.malformed_dependency_markers += dependency.diagnostics.len();
     issues.extend(dependency.diagnostics.into_iter().map(|diagnostic| {
         format!(
-            "{path}:{}: lifecycle_validation.dependency_marker_shape.invalid: {diagnostic}",
+            "{}:{}: lifecycle_validation.dependency_marker_shape.invalid: {diagnostic}",
+            context.path,
             line_index + 1
         )
     }));
     let has_known_reference = requirement_markers(line)
         .iter()
-        .any(|reference| known_references.contains(reference));
-    let semantic_label = task_semantic_label(label, policy);
+        .any(|reference| context.known_references.contains(reference));
+    let semantic_label = task_semantic_label(label, context.policy);
     let has_substantive_label = !semantic_label.is_empty()
         && !super::placeholder_line(
             &semantic_label,
-            &policy.artifact_substance_policy.placeholder_tokens,
+            &context.policy.artifact_substance_policy.placeholder_tokens,
         );
     let is_linked = has_known_reference || (dependency.is_present && dependency.is_valid);
-    add_task_row_issues(path, line_index, has_substantive_label, is_linked, issues);
+    add_task_row_issues(
+        context.path,
+        line_index,
+        has_substantive_label,
+        is_linked,
+        issues,
+    );
     if has_substantive_label && is_linked {
         inventory.substantive_tasks += 1;
     }

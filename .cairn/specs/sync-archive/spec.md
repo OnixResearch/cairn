@@ -93,7 +93,7 @@ r[sync_archive.execute.boundary] The system MUST keep execution effects in the C
 #### Scenario: Core remains pure after execution support
 r[sync_archive.execute.boundary.pure_core]
 - GIVEN sync/archive execution support is implemented
-- WHEN Slotcar verifies the pure core boundary
+- WHEN Octet verifies the pure core boundary
 - THEN no filesystem, environment, process, stdout/stderr, or JSON presentation effects are present under `crates/cairn-core/src/verified/`
 
 ### Requirement: Lifecycle mutation manifests
@@ -247,7 +247,7 @@ r[cairn.sync_archive.compaction.boundary] Cairn MUST keep compaction planning, m
 #### Scenario: Core compaction logic has no shell effects
 r[cairn.sync_archive.compaction.boundary.pure_core]
 - GIVEN compaction support is implemented
-- WHEN Slotcar verifies the pure core boundary
+- WHEN Octet verifies the pure core boundary
 - THEN planning, root calculation, chain validation, and diagnostic construction MUST NOT read files, inspect environment variables, spawn processes, print output, or write JSON.
 
 #### Scenario: CLI owns mutation and presentation
