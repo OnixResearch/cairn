@@ -25,6 +25,7 @@ mod function_address;
 mod generated_agent_workflow_shell;
 mod global_registry;
 mod hash_algorithm_policy;
+mod hybrid_authoring;
 mod lifecycle;
 mod lifecycle_data;
 mod lifecycle_store;

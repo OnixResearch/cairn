@@ -162,8 +162,10 @@ fn read_change_source(
     Ok(ChangeSource {
         name,
         path: path_string(capability.display_path(&path)?),
-        has_proposal: path_exists(capability, &path.join("proposal.md"))?,
-        has_design: path_exists(capability, &path.join("design.md"))?,
+        has_proposal: path_exists(capability, &path.join("proposal.md"))?
+            || path_exists(capability, &path.join("proposal.adoc"))?,
+        has_design: path_exists(capability, &path.join("design.md"))?
+            || path_exists(capability, &path.join("design.adoc"))?,
         has_tasks: tasks_markdown.is_some(),
         delta_specs,
         tasks_markdown,
@@ -435,9 +437,15 @@ pub(crate) fn read_gate_stage_snapshot_with_budget(
     let mut reader = SourceReader::open_with_budget(root, budget)?;
     let relative = PathBuf::from(changes_dir(layout)).join(change);
     CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, &root.join(&relative))?;
-    let proposal = read_gate_artifact(&mut reader, &relative.join("proposal.md"))?;
+    let proposal = match read_gate_artifact(&mut reader, &relative.join("proposal.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut reader, &relative.join("proposal.adoc"))?,
+    };
     let design = if stage != GateStage::Proposal {
-        read_gate_artifact(&mut reader, &relative.join("design.md"))?
+        match read_gate_artifact(&mut reader, &relative.join("design.md"))? {
+            Some(artifact) => Some(artifact),
+            None => read_gate_artifact(&mut reader, &relative.join("design.adoc"))?,
+        }
     } else {
         None
     };
@@ -496,8 +504,14 @@ pub(crate) fn read_gate_snapshot_with_budget(
     let mut capability = SourceReader::open_with_budget(root, budget)?;
     let changes_dir_text = changes_dir(layout);
     let change_dir = Path::new(&changes_dir_text).join(&change.name);
-    let proposal = read_gate_artifact(&mut capability, &change_dir.join("proposal.md"))?;
-    let design = read_gate_artifact(&mut capability, &change_dir.join("design.md"))?;
+    let proposal = match read_gate_artifact(&mut capability, &change_dir.join("proposal.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut capability, &change_dir.join("proposal.adoc"))?,
+    };
+    let design = match read_gate_artifact(&mut capability, &change_dir.join("design.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut capability, &change_dir.join("design.adoc"))?,
+    };
     let tasks = read_gate_artifact(&mut capability, &change_dir.join("tasks.md"))?;
     let mut delta_specs = Vec::with_capacity(change.delta_specs.len());
     for path in &change.delta_specs {

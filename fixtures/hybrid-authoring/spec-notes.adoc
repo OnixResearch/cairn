@@ -1,0 +1,3 @@
+= Hybrid Authoring Spec Notes
+
+Companion narrative notes for the hybrid authoring specification.

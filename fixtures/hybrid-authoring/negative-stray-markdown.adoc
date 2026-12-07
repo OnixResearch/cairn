@@ -1,0 +1,7 @@
+# Accidental Markdown Heading
+
+This paragraph uses **accidental bold** and a [Markdown link](https://example.com).
+
+```rust
+fn fenced_markdown_block() {}
+```
