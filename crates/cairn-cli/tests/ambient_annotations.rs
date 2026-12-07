@@ -896,5 +896,510 @@ fn scope_validation_exported_registry_custom_logs_and_probe_assertions_e2e(
         "probes/adv-drift.receipt.json",
     ])?)?;
     assert_eq!(validated["valid"], true);
+
+    // 4. Tampered assertion operator/target/expected in saved receipt fails closed in `probe validate`:
+    let original_receipt = fs::read(repo.0.join("probes/adv-drift.receipt.json"))?;
+    for mutate in [
+        Box::new(|r: &mut Value| {
+            r["assertions"][0]["operator"] = json!("contains");
+        }) as Box<dyn FnOnce(&mut Value)>,
+        Box::new(|r: &mut Value| {
+            r["assertions"][0]["path"] = json!("other");
+        }),
+        Box::new(|r: &mut Value| {
+            r["assertions"][0]["expected"] = json!(false);
+        }),
+        Box::new(|r: &mut Value| {
+            r["assertions"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("expected");
+        }),
+    ] {
+        let mut r: Value = serde_json::from_slice(&original_receipt)?;
+        mutate(&mut r);
+        r["receipt_hash"] = json!(cairn_core::probe_receipt_hash(&r));
+        fs::write(
+            repo.0.join("probes/adv-drift.receipt.json"),
+            serde_json::to_vec_pretty(&r)?,
+        )?;
+        let bad_val = json_ok(&repo.run(&[
+            "probe",
+            "validate",
+            "--root",
+            &root,
+            "--policy",
+            &adv_policy_flag,
+            "--probe-file",
+            "probes/adv-drift.json",
+            "--receipt",
+            "probes/adv-drift.receipt.json",
+        ])?)?;
+        assert_eq!(bad_val["valid"], false, "{bad_val:#}");
+    }
+    Ok(())
+}
+
+#[test]
+fn tampered_registry_malformed_custom_log_and_unrelated_symlink_scoping(
+) -> Result<(), Box<dyn Error>> {
+    fn copy_dir(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
+        fs::create_dir_all(dst)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            let dst_p = dst.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_dir(&entry.path(), &dst_p)?;
+            } else {
+                fs::copy(entry.path(), &dst_p)?;
+            }
+        }
+        Ok(())
+    }
+
+    let repo = TempRepo::new("cairn-ann-fix2-scope")?;
+    let fixture_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basic");
+    copy_dir(&fixture_src, &repo.0)?;
+    let root = repo.0.to_string_lossy().to_string();
+    repo.write("src/p.rs", "fn parse() {}\n")?;
+    let policy_src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../cairn-policy/generated/cairn-policy.json");
+    let mut policy: Value = serde_json::from_str(&fs::read_to_string(&policy_src)?)?;
+    repo.write("policy.json", &serde_json::to_string_pretty(&policy)?)?;
+
+    // Export real ContentBoundRequirementRegistry:
+    let _ = json_ok(
+        &repo.run(&[
+            "requirement-registry",
+            "export",
+            "--root",
+            &root,
+            "--repository-id",
+            "test-repo",
+            "--revision-kind",
+            "opaque",
+            "--revision",
+            "rev-1",
+            "--policy",
+            "policy.json",
+            "--out",
+            &repo
+                .0
+                .join(".cairn/requirement-registry.json")
+                .to_string_lossy(),
+        ])?,
+    )?;
+    let exported_reg: Value =
+        serde_json::from_slice(&fs::read(repo.0.join(".cairn/requirement-registry.json"))?)?;
+    let req_id = exported_reg["rows"][0]["requirement_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let reg_hash = exported_reg["registry_blake3"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    repo.write(
+        ".cairn/changes/demo/footprint.json",
+        &json!({"changed_requirements": [req_id]}).to_string(),
+    )?;
+    repo.write(
+        ".cairn/trace-index.json",
+        &json!({
+            "requirement_registry_blake3": reg_hash,
+            "links": [{"requirement_id": req_id, "source_path": "src/p.rs"}]
+        })
+        .to_string(),
+    )?;
+
+    // 1. Tampered ContentBoundRequirementRegistry row digest MUST be rejected:
+    let mut tampered_reg = exported_reg.clone();
+    tampered_reg["rows"][0]["requirement_body_blake3"] = json!("b".repeat(64));
+    repo.write(
+        ".cairn/requirement-registry.json",
+        &serde_json::to_string_pretty(&tampered_reg)?,
+    )?;
+    let tampered_probe = repo.run(&["annotate", "probe", "--change", "demo", "--root", &root])?;
+    assert!(
+        !tampered_probe.status.success(),
+        "tampered registry row must fail closed"
+    );
+
+    // Restore valid registry:
+    repo.write(
+        ".cairn/requirement-registry.json",
+        &serde_json::to_string_pretty(&exported_reg)?,
+    )?;
+
+    // 2. Unrelated out-of-scope symlink MUST NOT abort a valid change-scoped probe:
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(repo.0.join("unrelated"))?;
+        repo.write("unrelated/target.txt", "unrelated\n")?;
+        std::os::unix::fs::symlink(
+            repo.0.join("unrelated/target.txt"),
+            repo.0.join("unrelated/dangling-or-external-link"),
+        )?;
+        std::os::unix::fs::symlink(
+            repo.0.join("unrelated/target.txt"),
+            repo.0.join("unrelated/other.qual"),
+        )?;
+    }
+    let scoped_ok =
+        json_ok(&repo.run(&["annotate", "probe", "--change", "demo", "--root", &root])?)?;
+    assert_eq!(scoped_ok["passed"], true);
+
+    // 3. Configured custom log (`annotation_drift.logs` or `--log`) that is malformed or symlinked MUST fail closed:
+    repo.write("custom/broken.qual", "{not-valid-metabox\n")?;
+    let malformed_cli_log = repo.run(&[
+        "annotate",
+        "probe",
+        "--change",
+        "demo",
+        "--log",
+        "custom/broken.qual",
+        "--root",
+        &root,
+    ])?;
+    assert!(
+        !malformed_cli_log.status.success(),
+        "malformed --log must fail closed"
+    );
+
+    policy["annotation_drift"] = json!({
+        "version": 1,
+        "default_mode": "required",
+        "default_block_on": ["open_blocker"],
+        "logs": ["custom/broken.qual"]
+    });
+    repo.write(
+        "bad-log-policy.json",
+        &serde_json::to_string_pretty(&policy)?,
+    )?;
+    let bad_log_policy_flag = repo
+        .0
+        .join("bad-log-policy.json")
+        .to_string_lossy()
+        .to_string();
+    let malformed_cfg_log = repo.run(&[
+        "annotate",
+        "probe",
+        "--change",
+        "demo",
+        "--policy",
+        &bad_log_policy_flag,
+        "--root",
+        &root,
+    ])?;
+    assert!(
+        !malformed_cfg_log.status.success(),
+        "malformed annotation_drift.logs must fail closed"
+    );
+
+    #[cfg(unix)]
+    {
+        repo.write("outside.qual", "")?;
+        std::os::unix::fs::symlink(
+            repo.0.join("outside.qual"),
+            repo.0.join("custom/symlink.qual"),
+        )?;
+        policy["annotation_drift"] = json!({
+            "version": 1,
+            "default_mode": "required",
+            "default_block_on": ["open_blocker"],
+            "logs": ["custom/symlink.qual"]
+        });
+        repo.write(
+            "symlink-log-policy.json",
+            &serde_json::to_string_pretty(&policy)?,
+        )?;
+        let symlink_policy_flag = repo
+            .0
+            .join("symlink-log-policy.json")
+            .to_string_lossy()
+            .to_string();
+        let symlink_cfg_log = repo.run(&[
+            "annotate",
+            "probe",
+            "--change",
+            "demo",
+            "--policy",
+            &symlink_policy_flag,
+            "--root",
+            &root,
+        ])?;
+        assert!(
+            !symlink_cfg_log.status.success(),
+            "symlinked annotation_drift.logs must fail closed"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn drift_readiness_receipt_hash_assertion_binding_and_workflow_profile_parity(
+) -> Result<(), Box<dyn Error>> {
+    fn copy_dir(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
+        fs::create_dir_all(dst)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            let dst_p = dst.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_dir(&entry.path(), &dst_p)?;
+            } else {
+                fs::copy(entry.path(), &dst_p)?;
+            }
+        }
+        Ok(())
+    }
+
+    let repo = TempRepo::new("cairn-ann-fix2-parity")?;
+    let fixture_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/archive-ready");
+    copy_dir(&fixture_src, &repo.0)?;
+    let root = repo.0.to_string_lossy().to_string();
+
+    // Change uses workflow profile `spec-driven` while policy default_mode is `off`:
+    repo.write(
+        ".cairn/changes/ready/metadata.json",
+        &json!({
+            "workflow_profile": {"id": "spec-driven", "version": 1, "source": "change_create"}
+        })
+        .to_string(),
+    )?;
+    let reg_hash = "a".repeat(64);
+    repo.write(
+        ".cairn/changes/ready/footprint.json",
+        &json!({"changed_requirements": ["demo.ready"]}).to_string(),
+    )?;
+    repo.write(
+        ".cairn/requirement-registry.json",
+        &json!({
+            "registry_blake3": reg_hash,
+            "rows": [{"requirement_id": "demo.ready"}]
+        })
+        .to_string(),
+    )?;
+    repo.write(
+        ".cairn/trace-index.json",
+        &json!({
+            "requirement_registry_blake3": reg_hash,
+            "links": [{"requirement_id": "demo.ready", "source_path": "src/ready.rs"}]
+        })
+        .to_string(),
+    )?;
+    repo.write("src/ready.rs", "pub fn ready() {}\n")?;
+
+    let mut policy: Value = serde_json::from_str(&fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../cairn-policy/generated/cairn-policy.json"),
+    )?)?;
+    policy["annotation_drift"] = json!({
+        "version": 1,
+        "default_mode": "off",
+        "profiles": {
+            "spec-driven": {
+                "mode": "required",
+                "block_on": ["open_blocker"]
+            }
+        }
+    });
+    repo.write(
+        "override-policy.json",
+        &serde_json::to_string_pretty(&policy)?,
+    )?;
+    let policy_flag = repo
+        .0
+        .join("override-policy.json")
+        .to_string_lossy()
+        .to_string();
+
+    // Probe declaration intentionally OMITS `annotation_drift.profile`:
+    let decl = json!({
+        "schema": "cairn.probe.v1",
+        "id": "drift-ready",
+        "requirements": ["demo.ready"],
+        "coverage_class": "positive",
+        "command": {
+            "identity": "cairn.annotation-drift.v1",
+            "argv": ["annotate", "probe", "--change", "ready"]
+        },
+        "assertions": [
+            {"id": "proj-passed", "path": "passed", "equals": true},
+            {"id": "no-open-blockers", "path": "counts.open_blockers", "equals": 0}
+        ],
+        "annotation_drift": {
+            "change": "ready"
+        }
+    });
+    repo.write(
+        "probes/annotation-drift.json",
+        &serde_json::to_string_pretty(&decl)?,
+    )?;
+
+    // Open blocker exists -> producer without explicit `profile` MUST resolve `spec-driven` (required) and FAIL!
+    let rec = json_ok(&repo.run(&[
+        "annotate",
+        "record",
+        "blocker",
+        "src/ready.rs:1",
+        "Blocker under spec-driven profile",
+        "--root",
+        &root,
+        "--issuer",
+        "rev",
+        "--issuer-type",
+        "human",
+        "--created-at",
+        "2026-12-01T00:00:00Z",
+    ])?)?;
+    let blocker_id = rec["ids"][0].as_str().unwrap().to_string();
+
+    let blocked_run = repo.run(&[
+        "probe",
+        "run",
+        "--root",
+        &root,
+        "--policy",
+        &policy_flag,
+        "--probe-file",
+        "probes/annotation-drift.json",
+        "--out",
+        "probes/annotation-drift.receipt.json",
+    ])?;
+    assert!(
+        !blocked_run.status.success(),
+        "producer must resolve change profile `spec-driven` and fail when blocker is open"
+    );
+    let blocked_receipt: Value = serde_json::from_slice(&fs::read(
+        repo.0.join("probes/annotation-drift.receipt.json"),
+    )?)?;
+    assert_eq!(blocked_receipt["valid"], false);
+    assert_eq!(blocked_receipt["annotation_drift"]["mode"], "required");
+
+    // Resolve blocker -> producer emits PASS receipt that readiness accepts:
+    let _ = json_ok(&repo.run(&[
+        "annotate",
+        "resolve",
+        &blocker_id,
+        "--reason",
+        "fixed",
+        "--log",
+        "src/ready.rs.qual",
+        "--root",
+        &root,
+        "--issuer",
+        "rev",
+        "--issuer-type",
+        "human",
+        "--created-at",
+        "2026-12-01T00:01:00Z",
+    ])?)?;
+
+    let pass_run = json_ok(&repo.run(&[
+        "probe",
+        "run",
+        "--root",
+        &root,
+        "--policy",
+        &policy_flag,
+        "--probe-file",
+        "probes/annotation-drift.json",
+        "--out",
+        "probes/annotation-drift.receipt.json",
+    ])?)?;
+    assert_eq!(pass_run["valid"], true);
+    assert_eq!(pass_run["annotation_drift"]["mode"], "required");
+
+    let ready_pass = json_ok(&repo.run(&[
+        "readiness",
+        "ready",
+        "--root",
+        &root,
+        "--policy",
+        &policy_flag,
+    ])?)?;
+    assert_eq!(ready_pass["stages"][3]["state"], "ready", "{ready_pass:#}");
+
+    // Tampered receipt_hash in saved drift receipt MUST fail closed in direct drift readiness:
+    let saved_receipt_bytes = fs::read(repo.0.join("probes/annotation-drift.receipt.json"))?;
+    let mut bad_hash_receipt: Value = serde_json::from_slice(&saved_receipt_bytes)?;
+    bad_hash_receipt["receipt_hash"] = json!("0".repeat(64));
+    repo.write(
+        "probes/annotation-drift.receipt.json",
+        &serde_json::to_string_pretty(&bad_hash_receipt)?,
+    )?;
+    let ready_bad_hash = json_ok(&repo.run(&[
+        "readiness",
+        "ready",
+        "--root",
+        &root,
+        "--policy",
+        &policy_flag,
+    ])?)?;
+    assert_eq!(
+        ready_bad_hash["stages"][3]["state"], "blocked",
+        "{ready_bad_hash:#}"
+    );
+    assert_eq!(
+        ready_bad_hash["stages"][3]["decision"]["annotation_drift"]["status"],
+        "blocked"
+    );
+    assert!(
+        ready_bad_hash["stages"][3]["decision"]["annotation_drift"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|msg| msg
+                .as_str()
+                .unwrap_or_default()
+                .contains("probe.receipt.hash_mismatch")),
+        "{ready_bad_hash:#}"
+    );
+
+    // Restore valid PASS receipt, then perform assertion-only edit on declaration -> MUST invalidate PASS in readiness:
+    fs::write(
+        repo.0.join("probes/annotation-drift.receipt.json"),
+        &saved_receipt_bytes,
+    )?;
+    let mut edited_decl = decl;
+    edited_decl["assertions"] = json!([
+        {"id": "proj-passed", "path": "passed", "equals": true},
+        {"id": "no-open-blockers", "path": "counts.open_blockers", "equals": 1}
+    ]);
+    repo.write(
+        "probes/annotation-drift.json",
+        &serde_json::to_string_pretty(&edited_decl)?,
+    )?;
+    let ready_edited_decl = json_ok(&repo.run(&[
+        "readiness",
+        "ready",
+        "--root",
+        &root,
+        "--policy",
+        &policy_flag,
+    ])?)?;
+    assert_eq!(
+        ready_edited_decl["stages"][3]["state"], "blocked",
+        "{ready_edited_decl:#}"
+    );
+    assert_eq!(
+        ready_edited_decl["stages"][3]["decision"]["annotation_drift"]["status"],
+        "stale"
+    );
+    assert_eq!(
+        ready_edited_decl["stages"][3]["decision"]["annotation_drift"]["stale"],
+        true
+    );
+    assert!(
+        ready_edited_decl["stages"][3]["decision"]["annotation_drift"]["causes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["code"] == "annotation_drift.receipt.stale"),
+        "{ready_edited_decl:#}"
+    );
+
     Ok(())
 }

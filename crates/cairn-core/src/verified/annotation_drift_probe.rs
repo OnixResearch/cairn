@@ -15,6 +15,7 @@ use super::ambient_annotations::{
     AnnotationKind, Freshness, ObservedSource, ParsedLog, Span,
 };
 use super::evidence::{blake3_hex, canonical_json};
+use super::probe::{probe_declaration_hash, validate_probe_receipt};
 use super::readiness::{readiness_cause, ReadinessCause};
 
 pub const ANNOTATION_DRIFT_SCHEMA_V1: &str = "cairn.annotation-drift.v1";
@@ -623,11 +624,12 @@ impl AnnotationDriftVerification {
     }
 }
 
-/// Verify a saved annotation-drift probe receipt against a freshly computed
-/// pure projection without executing any probe.
+/// Verify a saved annotation-drift probe receipt against its declaration and a
+/// freshly computed pure projection without executing any probe.
 pub fn verify_saved_annotation_drift_receipt(
     profile_cfg: &AnnotationDriftProfileConfig,
     current_projection: Result<&AnnotationDriftProjection, &AnnotationError>,
+    saved_declaration: Option<&Value>,
     saved_receipt: Option<&Value>,
     expected_policy_hash: &str,
     declaration_path: &str,
@@ -670,6 +672,26 @@ pub fn verify_saved_annotation_drift_receipt(
         }
     };
 
+    let Some(decl) = saved_declaration else {
+        let msg = format!(
+            "saved annotation drift probe declaration missing at `{declaration_path}`; create declaration and run explicit probe"
+        );
+        return AnnotationDriftVerification {
+            mode: profile_cfg.mode,
+            status: "unavailable".to_string(),
+            stale: false,
+            passed: profile_cfg.mode == AnnotationDriftMode::Advisory,
+            issues: vec![msg.clone()],
+            causes: vec![readiness_cause(
+                "annotation_drift.declaration.missing",
+                declaration_path,
+                &msg,
+            )],
+            refresh_action: Some(refresh),
+            projection: Some(current.clone()),
+        };
+    };
+
     let Some(receipt) = saved_receipt else {
         let msg = format!(
             "saved annotation drift receipt missing at `{receipt_path}`; run explicit probe"
@@ -693,12 +715,47 @@ pub fn verify_saved_annotation_drift_receipt(
     let mut issues = Vec::new();
     let mut stale = false;
 
-    if receipt.get("policy_hash").and_then(Value::as_str) != Some(expected_policy_hash) {
-        stale = true;
-        issues.push(
-            "saved annotation drift receipt policy_hash does not match active policy".to_string(),
-        );
+    if decl
+        .get("command")
+        .and_then(|c| c.get("identity"))
+        .and_then(Value::as_str)
+        != Some(ANNOTATION_DRIFT_PRODUCER_ID)
+    {
+        issues.push(format!(
+            "annotation drift probe declaration command.identity must be `{ANNOTATION_DRIFT_PRODUCER_ID}`"
+        ));
     }
+    if let AnnotationDriftSelector::Change { change, .. } = &current.selector {
+        if let Some(decl_change) = decl
+            .get("annotation_drift")
+            .and_then(|v| v.get("change"))
+            .and_then(Value::as_str)
+        {
+            if decl_change != change {
+                issues.push(format!(
+                    "saved annotation drift probe declaration targets change `{decl_change}` instead of `{change}`"
+                ));
+            }
+        }
+    }
+
+    let expected_decl_hash = probe_declaration_hash(decl);
+    let probe_issues = validate_probe_receipt(
+        decl,
+        receipt,
+        &expected_decl_hash,
+        Some(expected_policy_hash),
+    );
+    for issue in probe_issues {
+        if matches!(
+            issue.code.as_str(),
+            "probe.policy_hash.mismatch" | "probe.lifecycle_bundle_hash.mismatch"
+        ) {
+            stale = true;
+        }
+        issues.push(format!("{}: {}", issue.code, issue.message));
+    }
+
     if receipt.get("status_class").and_then(Value::as_str) != Some("success")
         || receipt.get("status_matches").and_then(Value::as_bool) != Some(true)
         || receipt.get("valid").and_then(Value::as_bool) != Some(true)
@@ -926,6 +983,10 @@ mod tests {
 
     #[test]
     fn tampered_self_rehashed_receipt_and_new_inventory_fail_closed() {
+        use crate::verified::probe::{
+            probe_receipt_hash, PROBE_DECLARATION_SCHEMA_V1, PROBE_RECEIPT_SCHEMA_V1,
+        };
+
         let ann_policy = AmbientAnnotationsPolicy::default_local();
         let selector = AnnotationDriftSelector::Repository {
             repository_label: "repo".to_string(),
@@ -973,11 +1034,36 @@ mod tests {
         })
         .unwrap();
 
+        let decl = json!({
+            "schema": PROBE_DECLARATION_SCHEMA_V1,
+            "id": "drift-check",
+            "requirements": ["demo.req.1"],
+            "coverage_class": "positive",
+            "command": {
+                "identity": ANNOTATION_DRIFT_PRODUCER_ID,
+                "argv": ["annotate", "probe", "--scope", "src/p.rs"]
+            },
+            "assertions": [
+                {"id": "proj-passed", "path": "passed", "equals": true}
+            ]
+        });
+        let policy_hash = "p".repeat(64);
+        let decl_hash = probe_declaration_hash(&decl);
+
         // Tampered wrapper claiming PASS with fake projection_hash:
-        let fake_receipt = json!({
-            "policy_hash": "p".repeat(64),
+        let mut fake_receipt = json!({
+            "schema": PROBE_RECEIPT_SCHEMA_V1,
+            "probe_id": "drift-check",
+            "requirements": ["demo.req.1"],
+            "coverage_class": "positive",
+            "command_identity": ANNOTATION_DRIFT_PRODUCER_ID,
+            "lifecycle_bundle_hash": decl_hash,
+            "policy_hash": policy_hash,
             "status_class": "success",
             "status_matches": true,
+            "assertions": [
+                {"id": "proj-passed", "path": "passed", "operator": "equals", "expected": true, "passed": true}
+            ],
             "valid": true,
             "verdict": "PASS",
             "annotation_drift": {
@@ -985,16 +1071,107 @@ mod tests {
                 "projection_hash": "0".repeat(64),
             }
         });
+        fake_receipt["receipt_hash"] = json!(probe_receipt_hash(&fake_receipt));
         let verif = verify_saved_annotation_drift_receipt(
             &cfg,
             Ok(&proj),
+            Some(&decl),
             Some(&fake_receipt),
-            &"p".repeat(64),
+            &policy_hash,
             "probes/drift.json",
             "probes/drift.receipt.json",
         );
         assert!(!verif.passed);
         assert_eq!(verif.status, "blocked");
+
+        // Now build a clean passing projection & receipt and test receipt_hash tamper + assertion-only edit:
+        let empty_log = parse_log(&[], &ann_policy).unwrap();
+        let clean_inv = vec![LogInventoryEntry {
+            relative_path: "src/p.rs.qual".to_string(),
+            exists: false,
+            blake3: None,
+        }];
+        let clean_proj = project_annotation_drift(DriftProjectionRequest {
+            selector: &selector,
+            profile_cfg: &cfg,
+            inventory: &clean_inv,
+            parsed_logs: &[("src/p.rs.qual", &empty_log)],
+            sources: &BTreeMap::new(),
+            annotations_policy: &ann_policy,
+            observed_commits: &BTreeMap::new(),
+            include_local_revisit_text: false,
+        })
+        .unwrap();
+        assert!(clean_proj.passed);
+
+        let mut clean_receipt = json!({
+            "schema": PROBE_RECEIPT_SCHEMA_V1,
+            "probe_id": "drift-check",
+            "requirements": ["demo.req.1"],
+            "coverage_class": "positive",
+            "command_identity": ANNOTATION_DRIFT_PRODUCER_ID,
+            "lifecycle_bundle_hash": decl_hash,
+            "policy_hash": policy_hash,
+            "status_class": "success",
+            "status_matches": true,
+            "assertions": [
+                {"id": "proj-passed", "path": "passed", "operator": "equals", "expected": true, "passed": true}
+            ],
+            "valid": true,
+            "verdict": "PASS",
+            "annotation_drift": clean_proj,
+        });
+        clean_receipt["receipt_hash"] = json!(probe_receipt_hash(&clean_receipt));
+
+        let ok_verif = verify_saved_annotation_drift_receipt(
+            &cfg,
+            Ok(&clean_proj),
+            Some(&decl),
+            Some(&clean_receipt),
+            &policy_hash,
+            "probes/drift.json",
+            "probes/drift.receipt.json",
+        );
+        assert!(ok_verif.passed, "expected pass: {ok_verif:?}");
+        assert_eq!(ok_verif.status, "pass");
+
+        // Tampered receipt_hash fails closed:
+        let mut bad_hash_receipt = clean_receipt.clone();
+        bad_hash_receipt["receipt_hash"] = json!("f".repeat(64));
+        let bad_hash_verif = verify_saved_annotation_drift_receipt(
+            &cfg,
+            Ok(&clean_proj),
+            Some(&decl),
+            Some(&bad_hash_receipt),
+            &policy_hash,
+            "probes/drift.json",
+            "probes/drift.receipt.json",
+        );
+        assert!(!bad_hash_verif.passed);
+        assert_eq!(bad_hash_verif.status, "blocked");
+        assert!(bad_hash_verif
+            .issues
+            .iter()
+            .any(|msg| msg.contains("probe.receipt.hash_mismatch")));
+
+        // Assertion-only edit on declaration invalidates old PASS receipt:
+        let mut edited_decl = decl.clone();
+        edited_decl["assertions"] = json!([
+            {"id": "proj-passed", "path": "passed", "equals": true},
+            {"id": "no-open-blockers", "path": "counts.open_blockers", "equals": 0}
+        ]);
+        let edited_verif = verify_saved_annotation_drift_receipt(
+            &cfg,
+            Ok(&clean_proj),
+            Some(&edited_decl),
+            Some(&clean_receipt),
+            &policy_hash,
+            "probes/drift.json",
+            "probes/drift.receipt.json",
+        );
+        assert!(!edited_verif.passed);
+        assert!(edited_verif.stale);
+        assert_eq!(edited_verif.status, "stale");
     }
 
     #[test]
