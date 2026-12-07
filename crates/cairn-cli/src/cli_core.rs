@@ -371,7 +371,52 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         policy_args.push("--policy".to_string());
         policy_args.push(path.clone());
     }
-    let selected_policy = crate::project_policy::load(&root_path, &policy_args)?;
+    let selected_policy = match crate::project_policy::load(&root_path, &policy_args) {
+        Ok(loaded) => loaded,
+        Err(load_err) if merge_safety => {
+            let selected = detect_layout(&root_path);
+            let cli_version = env!("CARGO_PKG_VERSION");
+            let raw_policy = policy_path
+                .as_deref()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+            let policy_schema_version = raw_policy
+                .as_ref()
+                .and_then(|v| v.get("policy_schema_compatibility"))
+                .and_then(|v| v.get("schema_version"))
+                .and_then(Value::as_str);
+            let min_cairn_version = raw_policy
+                .as_ref()
+                .and_then(|v| v.get("min_cairn_version"))
+                .and_then(Value::as_str);
+            let receipt = json!({
+                "command": "check",
+                "root": path_string(&root_path),
+                "layout": cairn_core::layout_name(selected.layout),
+                "valid": false,
+                "zero_write": true,
+                "policy_error": load_err.to_string(),
+                "merge_safety": {
+                    "passed": false,
+                    "overlaps": [],
+                    "policy_pin": {
+                        "compatible": false,
+                        "cli_version": cli_version,
+                        "expected_schema_version": CURRENT_POLICY_SCHEMA_VERSION,
+                        "policy_schema_version": policy_schema_version,
+                        "min_cairn_version": min_cairn_version,
+                        "error": load_err.to_string(),
+                    },
+                    "non_claims": [
+                        "merge-safety checks declared footprints and policy pins only; it does not prove semantic commutativity or merge correctness"
+                    ],
+                },
+            });
+            print_json(receipt)?;
+            return Err(load_err);
+        }
+        Err(load_err) => return Err(load_err),
+    };
     let policy = &selected_policy.policy;
 
     let validation = validation_with_policy(root_path.clone(), policy, &[])?;
