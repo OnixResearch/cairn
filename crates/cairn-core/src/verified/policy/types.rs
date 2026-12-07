@@ -38,6 +38,8 @@ pub struct Policy {
     pub runtime_evidence_policy: crate::verified::runtime_evidence::RuntimeEvidencePolicy,
     pub nominal_identity_policy: crate::verified::nominal_identity::NominalIdentityPolicy,
     pub lifecycle_store_policy: LifecycleStorePolicy,
+    pub capability_payload_budget: super::CapabilityPayloadBudgetPolicy,
+    pub evidence_size_budget: super::EvidenceSizeBudgetPolicy,
     pub policy_schema_compatibility: Option<super::PolicySchemaCompatibilityMetadata>,
     pub raw: serde_json::Value,
 }

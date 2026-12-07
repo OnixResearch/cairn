@@ -85,6 +85,18 @@ pub(crate) fn validation_with_policy(
                 .map(|blocker| format!("{change}: {blocker}")),
         );
     }
+    if policy.capability_payload_budget.enabled {
+        let cap_inputs = crate::policy::collect_capability_payload_inputs(
+            &root,
+            selected.layout,
+            &status.changes,
+        )?;
+        let cap_report = cairn_core::evaluate_capability_payload_budget(
+            &policy.capability_payload_budget,
+            &cap_inputs,
+        );
+        change_issues.extend(cap_report.errors);
+    }
     change_issues.extend(loaded_evidence.issues.iter().cloned());
     change_issues.sort();
     change_issues.dedup();
