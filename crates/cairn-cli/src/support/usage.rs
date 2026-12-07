@@ -60,6 +60,7 @@ pub(crate) fn usage_text() -> &'static str {
         , "\n  convergence inspect --case FILE [--policy FILE] [--root DIR]  (read-only advisory; no lifecycle mutation)"
         , "\n  agent workflow pointer --root PATH [--target RELATIVE_PATH]... [--execute --plan-hash HASH]"
         , "\n  traceability compare --root PATH --fixtures DIR --out FILE [--observations DIR]  (read-only; upstream not executed)"
+        , "\n  index build [--root PATH] [--out PATH] [--rebuild]\n  index status [--root PATH] [--index PATH]\n  index verify [--root PATH] [--index PATH]\n  lsp [--root PATH]"
     )
 }
 
