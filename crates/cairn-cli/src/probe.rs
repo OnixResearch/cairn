@@ -85,6 +85,20 @@ fn run_probe_run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let declaration_path = repo_relative_path(&root, &probe_file)
         .ok_or("probe run requires repository-relative --probe-file PATH")?;
     let declaration = read_json_file(&declaration_path)?;
+    if declaration
+        .get("command")
+        .and_then(|c| c.get("identity"))
+        .and_then(Value::as_str)
+        == Some(cairn_core::verified::annotation_drift_probe::ANNOTATION_DRIFT_PRODUCER_ID)
+    {
+        return crate::annotate::run_annotation_drift_probe_receipt(
+            Path::new(&root),
+            &policy_path,
+            &probe_file,
+            read_string_option(&args, "--out").as_deref(),
+            "probe run",
+        );
+    }
     let mut issues = validate_probe_declaration(&declaration)
         .into_iter()
         .map(|issue| probe_issue_json(&issue))

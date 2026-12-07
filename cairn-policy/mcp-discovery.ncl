@@ -10,7 +10,7 @@ let Inspect = std.array.map ReadTool [
   "cairn_doctor", "cairn_gate_context", "cairn_change_graph",
   "cairn_readiness", "cairn_implementation_ready", "cairn_tool_describe",
   "cairn_context_read", "cairn_observe", "cairn_selected_work",
-  "cairn_convergence_inspect",
+  "cairn_convergence_inspect", "cairn_annotate_threads", "cairn_annotate_review",
 ] in
 let AllRead = std.array.map ReadTool [
   "cairn_status", "cairn_list_content", "cairn_read_spec", "cairn_change_show",
@@ -21,6 +21,7 @@ let AllRead = std.array.map ReadTool [
   "cairn_convergence_inspect", "cairn_drain_plan", "cairn_implementation_ready", "cairn_sync_plan",
   "cairn_archive_plan", "cairn_migrate_plan",
   "cairn_context_read", "cairn_observe", "cairn_selected_work",
+  "cairn_annotate_threads", "cairn_annotate_review",
 ] in
 let Mutations = std.array.map MutationTool [
   "cairn_init", "cairn_change_create", "cairn_sync_execute",

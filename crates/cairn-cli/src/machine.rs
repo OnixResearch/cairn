@@ -61,6 +61,7 @@ const KNOWN_COMMANDS: &[&str] = &[
     "determinism",
     "developer-loop",
     "agent-benchmark",
+    "annotate",
     "agent",
     "adr",
     "agent-receipt",
