@@ -947,7 +947,7 @@ fn discover_qual_logs(
             };
             let ft = entry.file_type();
             if ft.is_symlink() {
-                if reject_symlinks {
+                if reject_symlinks || name.ends_with(".qual") {
                     return Err(
                         format!("annotation.scan.symlink_rejected: {}", child.display()).into(),
                     );
@@ -2333,7 +2333,7 @@ pub(crate) fn observe_annotation_drift_for_change(
     let saved_receipt = match read_optional_bounded_json(
         &cap,
         receipt_path,
-        MAX_SOURCE_READ_BYTES,
+        MAX_PROBE_DECL_BYTES,
         "annotation drift probe receipt",
     ) {
         Ok(val) => val,
@@ -2382,6 +2382,42 @@ pub(crate) fn observe_annotation_drift_for_change(
             )
         },
     );
+
+    if let Some(decl_val) = saved_decl.as_ref() {
+        if let Some(assertions) = decl_val.get("assertions").and_then(Value::as_array) {
+            let file_assertions: Vec<Value> = assertions
+                .iter()
+                .filter(|a| a.get("file_blake3_equals").is_some())
+                .cloned()
+                .collect();
+            if !file_assertions.is_empty() {
+                let live_results =
+                    evaluate_drift_probe_assertions(&cap, &Value::Null, &file_assertions);
+                if let Some(failed) = live_results
+                    .iter()
+                    .find(|r| r.get("passed").and_then(Value::as_bool) != Some(true))
+                {
+                    let failed_id = failed
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unnamed");
+                    let err = AnnotationError::new(
+                        "annotation_drift.probe_assertion_stale",
+                        format!("live file_blake3_equals assertion `{failed_id}` no longer passes"),
+                    );
+                    return verify_saved_annotation_drift_receipt(
+                        &profile_cfg,
+                        Err(&err),
+                        saved_decl.as_ref(),
+                        saved_receipt.as_ref(),
+                        &policy_hash,
+                        decl_path,
+                        receipt_path,
+                    );
+                }
+            }
+        }
+    }
 
     match proj_res {
         Ok(proj) => verify_saved_annotation_drift_receipt(

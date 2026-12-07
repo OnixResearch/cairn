@@ -8,7 +8,7 @@ pub(super) fn mcp_sync(input: &Value, execute: bool) -> Result<Value, Box<dyn Er
     let root = mcp_root(input);
     let change = mcp_required_string(input, "change")?;
     reject_selector_escape(change)?;
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let selected = detect_layout(&root);
     let change_status = find_change(root.clone(), selected.layout, change)?;
     let evidence_inputs = crate::cross_repo_dependencies::evidence_paths_from_json(input)?;
@@ -169,7 +169,7 @@ pub(super) fn mcp_archive(input: &Value, execute: bool) -> Result<Value, Box<dyn
     let root = mcp_root(input);
     let change = mcp_required_string(input, "change")?;
     reject_selector_escape(change)?;
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let selected = detect_layout(&root);
     let change_status = find_change(root.clone(), selected.layout, change)?;
     let evidence_inputs = crate::cross_repo_dependencies::evidence_paths_from_json(input)?;
@@ -316,7 +316,7 @@ pub(super) fn mcp_migrate(input: &Value, execute: bool) -> Result<Value, Box<dyn
     // r[impl cairn.supersede.mcp_server.plan_tools.migration]
     let root = mcp_root(input);
     let source = mcp_required_string(input, "source")?;
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let source_layout = migration_source_layout(source)?;
     let inputs = collect_layout_migration_inputs(&root, source_layout)?;
     let mut plan = match source_layout {
@@ -372,7 +372,7 @@ pub(super) fn mcp_change_create(input: &Value) -> Result<Value, Box<dyn Error>> 
     let change = mcp_required_string(input, "change")?;
     reject_selector_escape(change)?;
     let profile = input.get("profile").and_then(Value::as_str);
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let mut value = crate::native::create_change_with_profile(&root, change, profile, &policy)?;
     value["mcp"] = json!({"read_only": false, "destructive": true});
     Ok(with_portable_receipt_hash(&root, value))

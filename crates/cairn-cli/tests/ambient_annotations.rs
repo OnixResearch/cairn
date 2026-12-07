@@ -1032,7 +1032,8 @@ fn tampered_registry_malformed_custom_log_and_unrelated_symlink_scoping(
         &serde_json::to_string_pretty(&exported_reg)?,
     )?;
 
-    // 2. Unrelated out-of-scope symlink MUST NOT abort a valid change-scoped probe:
+    // 2. Unrelated out-of-scope non-.qual symlink MUST NOT abort a valid change-scoped probe,
+    //    while a discovered `.qual` symlink MUST fail closed so in-scope blockers cannot vanish:
     #[cfg(unix)]
     {
         fs::create_dir_all(repo.0.join("unrelated"))?;
@@ -1041,14 +1042,24 @@ fn tampered_registry_malformed_custom_log_and_unrelated_symlink_scoping(
             repo.0.join("unrelated/target.txt"),
             repo.0.join("unrelated/dangling-or-external-link"),
         )?;
-        std::os::unix::fs::symlink(
-            repo.0.join("unrelated/target.txt"),
-            repo.0.join("unrelated/other.qual"),
-        )?;
     }
     let scoped_ok =
         json_ok(&repo.run(&["annotate", "probe", "--change", "demo", "--root", &root])?)?;
     assert_eq!(scoped_ok["passed"], true);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            repo.0.join("unrelated/target.txt"),
+            repo.0.join("unrelated/other.qual"),
+        )?;
+        let qual_symlink_probe =
+            repo.run(&["annotate", "probe", "--change", "demo", "--root", &root])?;
+        assert!(
+            !qual_symlink_probe.status.success(),
+            "discovered .qual symlink must fail closed"
+        );
+        fs::remove_file(repo.0.join("unrelated/other.qual"))?;
+    }
 
     // 3. Configured custom log (`annotation_drift.logs` or `--log`) that is malformed or symlinked MUST fail closed:
     repo.write("custom/broken.qual", "{not-valid-metabox\n")?;

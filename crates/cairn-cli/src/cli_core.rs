@@ -1124,8 +1124,18 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
 
     let gate_snapshot = read_gate_snapshot(&root_path, selected.layout, change_status.clone())?;
-    let stage_blockers =
+    let mut stage_blockers =
         collect_land_stage_blockers(&profile_context, &gate_snapshot, policy, &gate_blockers);
+    for budget_err in crate::policy::capability_payload_budget_errors(
+        &root_path,
+        selected.layout,
+        std::slice::from_ref(&change_status),
+        policy,
+    )? {
+        stage_blockers.push(format!("gate proposal: {budget_err}"));
+    }
+    stage_blockers.sort();
+    stage_blockers.dedup();
 
     let mut blocked = sync_plan.blocked || archive_plan.blocked || !stage_blockers.is_empty();
     let mut reasons = Vec::new();
@@ -1337,6 +1347,11 @@ fn verify_land_execute_admission(
     }
     if fresh_change_status != *preflight_change_status {
         return Ok(Some("change state modified after preflight".to_string()));
+    }
+    let fresh_dependency_graph = read_change_dependency_graph(root_path, layout)?;
+    let fresh_dep_blockers = dependency_blockers_for_change(&fresh_dependency_graph, change_name);
+    if let Some(first_blocker) = fresh_dep_blockers.into_iter().next() {
+        return Ok(Some(first_blocker));
     }
     if archive_destination.exists() || archive_destination.symlink_metadata().is_ok() {
         return Ok(Some(format!(
