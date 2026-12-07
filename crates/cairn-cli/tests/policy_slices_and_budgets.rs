@@ -530,3 +530,134 @@ fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result
 
     Ok(())
 }
+
+#[test]
+fn cli_and_mcp_agree_on_installed_project_policy_without_policy_arg() -> Result<(), Box<dyn Error>>
+{
+    use cairn_core::verified::consumer_bootstrap::{
+        BootstrapCompleteSelection, BootstrapIdentity, BootstrapProjectDeclaration,
+    };
+
+    let dir = TempDir::create("cli-mcp-installed-project-policy")?;
+    fs::create_dir_all(dir.path().join(".cairn/specs/core"))?;
+    fs::create_dir_all(dir.path().join(".cairn/bootstrap"))?;
+    fs::write(
+        dir.path().join(".cairn/specs/core/spec.md"),
+        "# Core Spec\n\n## Requirements\n\n### Requirement: Bounded check\nr[core.bounded] System SHALL verify inputs deterministically.\n\n#### Scenario: Valid input\nr[core.bounded.ok]\n- **GIVEN** valid input\n- **WHEN** checked\n- **THEN** validation succeeds\n",
+    )?;
+    write_change_dir(
+        dir.path(),
+        "cross-repo-ceremony",
+        "# Why\n\nAdds plumbing.\n\n# What Changes\n\n- Add receipt.\n",
+        "- [ ] [serial] r[core.demo] Add receipt\n",
+        Some(serde_json::json!({
+            "cross_repo_targets": ["repo-a", "repo-b"],
+            "adds_cross_repo_plumbing": true
+        })),
+    )?;
+    fs::write(
+        dir.path()
+            .join(".cairn/changes/cross-repo-ceremony/specs/core/spec.md"),
+        "## ADDED Requirements\n\n### Requirement: Demo behavior\nr[core.demo] System SHALL stay bounded.\n\n#### Scenario: Nominal\nr[core.demo.ok]\n- **GIVEN** a request\n- **WHEN** evaluated\n- **THEN** it passes\n",
+    )?;
+
+    let mut policy = generated_policy_value()?;
+    policy["capability_payload_budget"] = serde_json::json!({
+        "enabled": true,
+        "max_cross_repo_targets": 2,
+        "enforcement": "error"
+    });
+    let policy_bytes = serde_json::to_vec_pretty(&policy)?;
+    let manifest = BootstrapCompleteSelection {
+        artifacts: vec![],
+        schema: "cairn.bootstrap-complete-selection.v1".into(),
+        cohort: BootstrapIdentity::from_bytes(b"cohort"),
+        policy: BootstrapIdentity::from_bytes(&policy_bytes),
+        policy_locator: ".cairn/bootstrap/policy.json".into(),
+    };
+    let manifest_bytes = serde_json::to_vec(&manifest)?;
+    let declaration = BootstrapProjectDeclaration {
+        schema: "cairn.bootstrap-project.v1".into(),
+        policy_locator: manifest.policy_locator.clone(),
+        policy: manifest.policy.clone(),
+        cohort: manifest.cohort.clone(),
+        complete_manifest: BootstrapIdentity::from_bytes(&manifest_bytes),
+    };
+    manifest.validate_for(&declaration)?;
+    fs::write(
+        dir.path().join(".cairn/bootstrap/complete.json"),
+        &manifest_bytes,
+    )?;
+    fs::write(
+        dir.path().join(".cairn/bootstrap/selection.json"),
+        serde_json::to_vec(&declaration)?,
+    )?;
+    fs::write(dir.path().join(&declaration.policy_locator), &policy_bytes)?;
+
+    // Neither CLI nor MCP receives `--policy` / `policy`; both must resolve the installed project policy.
+    let cli_val = cairn()
+        .args(["validate", "--root"])
+        .arg(dir.path())
+        .output()?;
+    assert!(cli_val.status.success());
+    let cli_val_json: Value = serde_json::from_slice(&cli_val.stdout)?;
+
+    let mcp_val_input = serde_json::json!({ "root": dir.path() }).to_string();
+    let mcp_val = cairn()
+        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .output()?;
+    assert!(mcp_val.status.success());
+    let mcp_val_json: Value = serde_json::from_slice(&mcp_val.stdout)?;
+    let mcp_val_receipt = &mcp_val_json["structuredContent"];
+
+    assert_eq!(cli_val_json["policy_selection"]["source"], "project");
+    assert_eq!(mcp_val_receipt["policy_selection"]["source"], "project");
+    assert_eq!(cli_val_json["valid"], false);
+    assert_eq!(mcp_val_receipt["valid"], false);
+    assert_eq!(
+        cli_val_json["change_issues"],
+        mcp_val_receipt["change_issues"]
+    );
+    assert_eq!(cli_val_json["issues"], mcp_val_receipt["issues"]);
+    assert!(mcp_val_receipt["change_issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue
+            .as_str()
+            .unwrap()
+            .contains("missing_capability_payload")));
+
+    let cli_gate = cairn()
+        .args(["gate", "proposal", "cross-repo-ceremony", "--root"])
+        .arg(dir.path())
+        .output()?;
+    assert!(cli_gate.status.success());
+    let cli_gate_json: Value = serde_json::from_slice(&cli_gate.stdout)?;
+
+    let mcp_gate_input = serde_json::json!({
+        "root": dir.path(),
+        "change": "cross-repo-ceremony",
+        "stage": "proposal",
+    })
+    .to_string();
+    let mcp_gate = cairn()
+        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .output()?;
+    assert!(mcp_gate.status.success());
+    let mcp_gate_json: Value = serde_json::from_slice(&mcp_gate.stdout)?;
+    let mcp_gate_receipt = &mcp_gate_json["structuredContent"];
+
+    assert_eq!(cli_gate_json["policy_selection"]["source"], "project");
+    assert_eq!(mcp_gate_receipt["policy_selection"]["source"], "project");
+    assert_eq!(cli_gate_json["verdict"], "FAIL");
+    assert_eq!(mcp_gate_receipt["verdict"], "FAIL");
+    assert_eq!(cli_gate_json["issues"], mcp_gate_receipt["issues"]);
+    assert!(mcp_gate_receipt["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "cairn.gate.capability_payload_budget"));
+
+    Ok(())
+}
