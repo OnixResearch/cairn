@@ -284,10 +284,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
             return Err("`requirement-contract` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
         }
         "footprints" => {
-            #[cfg(feature = "advisory")]
-            concurrent_change_footprints::run(args.collect())?;
-            #[cfg(not(feature = "advisory"))]
-            return Err("`footprints` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+            let rest: Vec<String> = args.collect();
+            if rest.first().map(String::as_str) == Some("kiln-claims") {
+                active_loop::run_footprints_kiln_claims(rest[1..].to_vec())?;
+            } else {
+                #[cfg(feature = "advisory")]
+                concurrent_change_footprints::run(rest)?;
+                #[cfg(not(feature = "advisory"))]
+                return Err("`footprints` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+            }
         }
         "convergence" => {
             #[cfg(feature = "advisory")]
@@ -308,13 +313,18 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
             return Err("`requirement-analysis` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
         }
         "prose" => {
-            #[cfg(feature = "prose")]
-            prose::run(args.collect())?;
-            #[cfg(not(feature = "prose"))]
-            return Err(
-                "`prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)"
-                    .into(),
-            );
+            let rest: Vec<String> = args.collect();
+            if rest.first().map(String::as_str) == Some("check-adoc") {
+                hybrid_authoring::run_prose_check_adoc(&rest[1..])?;
+            } else {
+                #[cfg(feature = "prose")]
+                prose::run(rest)?;
+                #[cfg(not(feature = "prose"))]
+                return Err(
+                    "`prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)"
+                        .into(),
+                );
+            }
         }
         "compact" => archive_compaction::run_compact(args.collect())?,
         "template" => developer_experience::run_template(args.collect())?,

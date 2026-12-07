@@ -1530,7 +1530,7 @@ fn run_advisory_prose(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "prose"))]
     {
         if args.first().map(String::as_str) == Some("check-adoc") {
-            return crate::hybrid_authoring::run_prose_check_adoc(args[1..].to_vec());
+            return crate::hybrid_authoring::run_prose_check_adoc(&args[1..]);
         }
         Err("`advisory prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)".into())
     }
