@@ -1449,7 +1449,7 @@ fn run_advisory_prose(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         return Err("advisory prose requires check, verify, or profiles export --check".into());
     };
     match command.as_str() {
-        "check" | "verify" => prose::run(args),
+        "check" | "check-adoc" | "verify" => prose::run(args),
         "profiles" if options.first().is_some_and(|option| option == "export") => {
             let export_args = &options[1..];
             reject_unknown_options_with_flags(

@@ -85,6 +85,17 @@ pub use crate::verified::global_registry::{
     RegistryQueryReport, RegistrySnapshotReport, RegistrySourceRecord, RegistryTagAssignment,
     EMPTY_REGISTRY_SNAPSHOT_HASH, GLOBAL_REGISTRY_SCHEMA,
 };
+pub use crate::verified::hybrid_authoring::{
+    aggregate_lint_diagnostics, hybrid_document_hash, hybrid_issue_json,
+    is_safe_relative_prose_path, lint_adoc_stray_markdown, parse_hybrid_change_document,
+    parse_hybrid_change_document_with_external, parse_hybrid_spec_document,
+    render_hybrid_change_adoc, render_hybrid_spec_adoc, render_hybrid_value_adoc,
+    render_structured_bundle_adoc, scaffold_hybrid_change_ncl, scaffold_prose_doc,
+    validate_hybrid_change_document, validate_hybrid_spec_document, AdocLintDiagnostic,
+    HybridAuthoringIssue, HybridAuthoringReport, HybridChangeDocument, HybridFootprint,
+    HybridLatticeCheck, HybridProbe, HybridRequirement, HybridScenario, HybridSpecDocument,
+    HybridTask, ProseFormat, RenderedAdocArtifact, HYBRID_CHANGE_SCHEMA_V1, HYBRID_SPEC_SCHEMA_V1,
+};
 pub use crate::verified::kani_receipt::{
     kani_receipt_hash, validate_kani_receipt, KaniReceiptIssue, KaniReceiptProfile,
     KaniReceiptReport, KANI_NON_CLAIM_BOUNDED_ONLY, KANI_NON_CLAIM_FFI_STUB,
