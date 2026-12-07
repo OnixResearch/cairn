@@ -1,5 +1,6 @@
 use std::{env, error::Error, path::Path};
 
+mod active_loop;
 mod adoption;
 mod adr;
 mod agent_benchmark;

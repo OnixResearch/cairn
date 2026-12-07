@@ -330,6 +330,8 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut policy_path: Option<String> = None;
     let mut merge_safety = false;
     let mut strict = false;
+    let mut git_diff = false;
+    let mut git_diff_range: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -353,7 +355,49 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 strict = true;
                 i += 1;
             }
-            other if other.starts_with("--") => {
+            "--git-diff" => {
+                if git_diff {
+                    return Err("duplicate option: --git-diff".into());
+                }
+                git_diff = true;
+                match args.get(i + 1) {
+                    Some(next)
+                        if matches!(
+                            next.as_str(),
+                            "--root"
+                                | "--policy"
+                                | "--merge-safety"
+                                | "--strict"
+                                | "--git-diff"
+                                | "--help"
+                                | "-h"
+                        ) =>
+                    {
+                        i += 1;
+                    }
+                    Some(next) => {
+                        let valid =
+                            cairn_core::verified::active_loop::validate_git_diff_range(next)?;
+                        git_diff_range = Some(valid);
+                        i += 2;
+                    }
+                    None => {
+                        i += 1;
+                    }
+                }
+            }
+            other if other.starts_with("--git-diff=") => {
+                if git_diff {
+                    return Err("duplicate option: --git-diff".into());
+                }
+                git_diff = true;
+                let raw = other.trim_start_matches("--git-diff=");
+                git_diff_range = Some(cairn_core::verified::active_loop::validate_git_diff_range(
+                    raw,
+                )?);
+                i += 1;
+            }
+            other if other.starts_with('-') => {
                 return Err(format!("unknown option for `cairn check`: {other}").into());
             }
             positional => {
@@ -490,6 +534,18 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         None
     };
 
+    let git_diff_impact = if git_diff {
+        Some(crate::active_loop::run_git_diff_impact(
+            &root_path,
+            selected.layout,
+            policy,
+            change.as_deref(),
+            git_diff_range.as_deref(),
+        )?)
+    } else {
+        None
+    };
+
     let validation_ok = validation["valid"].as_bool() == Some(true);
     let merge_safety_ok = merge_safety_report
         .as_ref()
@@ -507,6 +563,7 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "validation": validation,
         "change_check": change_check,
         "merge_safety": merge_safety_report,
+        "git_diff_impact": git_diff_impact,
     });
     print_json(with_portable_receipt_hash(&root_path, receipt))?;
 
@@ -629,12 +686,12 @@ fn evaluate_merge_safety(
     }))
 }
 
-struct FootprintExtraction {
-    units: Vec<String>,
-    errors: Vec<Value>,
+pub(crate) struct FootprintExtraction {
+    pub(crate) units: Vec<String>,
+    pub(crate) errors: Vec<Value>,
 }
 
-fn extract_declared_footprint_units(
+pub(crate) fn extract_declared_footprint_units(
     root: &CapabilityRoot,
     layout: LifecycleLayout,
     change: &str,
@@ -1595,7 +1652,13 @@ fn has_standalone_help_flag(args: &[String]) -> bool {
         if arg == "--help" || arg == "-h" {
             return true;
         }
-        if arg.starts_with("--")
+        if arg == "--git-diff" {
+            match args.get(i + 1) {
+                Some(next) if next.starts_with('-') => i += 1,
+                Some(_) => i += 2,
+                None => i += 1,
+            }
+        } else if arg.starts_with("--")
             && !matches!(
                 arg.as_str(),
                 "--execute"
@@ -1631,9 +1694,9 @@ fn print_subcommand_help(command: &str) {
              Show the unified actionable next-step view across status, dependency order, and implementation-ready."
         }
         "check" => {
-            "usage: cairn check [CHANGE] [--root PATH] [--policy PATH] [--merge-safety] [--strict]\n\n\
+            "usage: cairn check [CHANGE] [--root PATH] [--policy PATH] [--git-diff [RANGE]] [--merge-safety] [--strict]\n\n\
              Zero-write validation across repo specs/changes, doctor checks, optional change readiness/gates,\n\
-             and --merge-safety (disjoint open footprints + policy/tool pin parity)."
+             --git-diff impact projection, and --merge-safety (disjoint open footprints + policy/tool pin parity)."
         }
         "land" => {
             "usage: cairn land <change> [--root PATH] [--policy PATH] [--cross-repo-evidence FILE|DIR ...] [--date YYYY-MM-DD | --today] [--execute]\n\n\

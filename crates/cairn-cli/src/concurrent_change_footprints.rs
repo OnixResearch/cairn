@@ -47,10 +47,19 @@ fn rejected(error: FootprintError) -> Result<(), Box<dyn Error>> {
 /// checks, transfers evidence or changes a completion decision.
 // r[impl cairn.concurrent_footprints.inspection]
 pub(crate) fn run(mut args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    if args.first().map(String::as_str) != Some("inspect") {
-        return Err(
-            "usage: cairn footprints inspect --case FILE [--policy FILE] [--root DIR]".into(),
-        );
+    match args.first().map(String::as_str) {
+        Some("inspect") => {}
+        Some("kiln-claims") => {
+            return crate::active_loop::run_footprints_kiln_claims(
+                args.into_iter().skip(1).collect(),
+            );
+        }
+        _ => {
+            return Err(
+                "usage: cairn footprints <inspect --case FILE [--policy FILE] [--root DIR] | kiln-claims <change> [--root PATH] [--repo OWNER/REPO]>"
+                    .into(),
+            );
+        }
     }
     args.remove(0);
     reject_unknown_options(&args, &["--case", "--policy", "--root"])?;

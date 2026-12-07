@@ -15,6 +15,7 @@
 //! r[impl cairn.supersede.doctor.boundary]
 
 pub mod verified;
+pub use verified::active_loop;
 pub use verified::agents_cli;
 pub use verified::agents_cli::*;
 pub use verified::agents_cli_pointer;
