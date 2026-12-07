@@ -533,6 +533,16 @@ fn gather_once(
     };
     let probes =
         crate::probe::observe_gate_probes_with_budget(root, layout, change, &policy, Some(budget));
+    let drift = crate::annotate::observe_annotation_drift_for_change(
+        root,
+        change,
+        &policy,
+        Some(&policy.name),
+        None,
+        None,
+    );
+    let drift_enabled =
+        drift.mode != cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Off;
 
     let mut dependency_blockers = graph
         .as_ref()
@@ -548,32 +558,33 @@ fn gather_once(
     };
     let source_input =
         crate::plan_receipts::gate_input_json(layout, GateStage::Tasks, &policy, &gate_snapshot);
+    let mut evidence_obj = json!({
+        "profile": profile.profile_identity_hash, "probe": probes.binding, "dependencies": dependency_blockers,
+        "dependency_graph": graph.as_ref().ok().map(|graph| json!({
+            "nodes": graph.nodes.iter().map(crate::native::change_dependency_node_json).collect::<Vec<_>>(),
+            "edges": graph.edges.iter().map(crate::native::change_dependency_edge_json).collect::<Vec<_>>(),
+            "issues": graph.issues.iter().map(crate::native::change_dependency_issue_json).collect::<Vec<_>>(),
+            "drain_order": graph.drain_order,
+        })),
+        "completion": completion.as_ref().ok(), "completion_unavailable": completion.is_err(),
+        "cross_repo": cross.as_ref().map(|cross| cross.to_json()),
+        "metadata_input_hash": metadata.as_ref().ok().map(|(_, hash)| hash),
+        "external": external.as_ref().ok().map(|evidence| evidence.iter().map(|summary| json!({
+            "repo": summary.repo, "change": summary.change, "receipt_hash": summary.receipt_hash,
+            "policy_hash": summary.policy_hash, "subject_hash": summary.subject_hash,
+            "status": summary.status, "receipt_kind": summary.receipt_kind,
+            "artifact_ref": summary.artifact_ref, "diagnostic_summary": summary.diagnostic_summary,
+        })).collect::<Vec<_>>()),
+        "external_unavailable": external.is_err(),
+    });
+    if drift_enabled {
+        evidence_obj["annotation_drift"] = json!(drift);
+    }
     let scope = ReadinessScope {
         change: change.into(),
         policy_hash,
         source_hash: portable_json_hash(root, &source_input),
-        evidence_hash: portable_json_hash(
-            root,
-            &json!({
-                "profile": profile.profile_identity_hash, "probe": probes.binding, "dependencies": dependency_blockers,
-                "dependency_graph": graph.as_ref().ok().map(|graph| json!({
-                    "nodes": graph.nodes.iter().map(crate::native::change_dependency_node_json).collect::<Vec<_>>(),
-                    "edges": graph.edges.iter().map(crate::native::change_dependency_edge_json).collect::<Vec<_>>(),
-                    "issues": graph.issues.iter().map(crate::native::change_dependency_issue_json).collect::<Vec<_>>(),
-                    "drain_order": graph.drain_order,
-                })),
-                "completion": completion.as_ref().ok(), "completion_unavailable": completion.is_err(),
-                "cross_repo": cross.as_ref().map(|cross| cross.to_json()),
-                "metadata_input_hash": metadata.as_ref().ok().map(|(_, hash)| hash),
-                "external": external.as_ref().ok().map(|evidence| evidence.iter().map(|summary| json!({
-                    "repo": summary.repo, "change": summary.change, "receipt_hash": summary.receipt_hash,
-                    "policy_hash": summary.policy_hash, "subject_hash": summary.subject_hash,
-                    "status": summary.status, "receipt_kind": summary.receipt_kind,
-                    "artifact_ref": summary.artifact_ref, "diagnostic_summary": summary.diagnostic_summary,
-                })).collect::<Vec<_>>()),
-                "external_unavailable": external.is_err(),
-            }),
-        ),
+        evidence_hash: portable_json_hash(root, &evidence_obj),
     };
     let mut artifacts = readiness_artifacts(&scope, &profile.report);
     readiness_profile_causes(
@@ -586,23 +597,43 @@ fn gather_once(
     let mut observations = vec![artifacts];
     for stage in [GateStage::Proposal, GateStage::Design, GateStage::Tasks] {
         let report = profile.gate_report(&gate_snapshot, stage, &policy);
-        let report = finalize_gate_report(
-            report,
-            if stage == GateStage::Tasks {
-                probes.issues.clone()
-            } else {
-                Vec::new()
-            },
-        );
-        observations.push(readiness_gate_with_external_causes(
-            &scope,
-            &report,
-            if stage == GateStage::Tasks {
-                &probes.readiness_causes
-            } else {
-                &[]
-            },
-        ));
+        let mut extra_issues = if stage == GateStage::Tasks {
+            probes.issues.clone()
+        } else {
+            Vec::new()
+        };
+        let mut extra_causes = if stage == GateStage::Tasks {
+            probes.readiness_causes.clone()
+        } else {
+            Vec::new()
+        };
+        if stage == GateStage::Tasks
+            && drift.mode
+                == cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Required
+            && !drift.passed
+        {
+            for msg in &drift.issues {
+                extra_issues.push(cairn_core::GateIssue {
+                    code: "annotation_drift.blocked".to_string(),
+                    message: msg.clone(),
+                    scope: policy.gate_finding_scope.clone(),
+                    promoted: policy.gate_finding_promoted.clone(),
+                });
+            }
+            for cause in &drift.causes {
+                extra_causes.push(cairn_core::verified::readiness::readiness_cause(
+                    "annotation_drift.blocked",
+                    &cause.target,
+                    &cause.message,
+                ));
+            }
+        }
+        let report = finalize_gate_report(report, extra_issues);
+        let mut obs = readiness_gate_with_external_causes(&scope, &report, &extra_causes);
+        if stage == GateStage::Tasks && drift_enabled {
+            obs.decision["annotation_drift"] = json!(drift);
+        }
+        observations.push(obs);
     }
     if let Ok(Some(completion)) = &completion {
         observations.push(readiness_completion(

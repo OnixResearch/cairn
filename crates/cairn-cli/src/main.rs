@@ -5,6 +5,7 @@ mod adr;
 mod agent_benchmark;
 mod agent_guidance_shell;
 mod agent_receipt;
+mod annotate;
 mod archive_compaction;
 mod authenticated_inputs;
 mod bootstrap;
@@ -293,6 +294,7 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "developer-loop" => run_developer_loop(args.collect())?,
         "agent" => run_agent(args.collect())?,
         "agent-benchmark" => agent_benchmark::run(args.collect())?,
+        "annotate" => annotate::run_annotate(args.collect())?,
         "adr" => run_adr(args.collect())?,
         "agent-receipt" => agent_receipt::run_agent_receipt(args.collect())?,
         "evidence" => run_evidence(args.collect())?,

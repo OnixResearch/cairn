@@ -3,6 +3,8 @@ pub mod agent_benchmark;
 pub mod agent_guidance;
 pub mod agent_receipt;
 pub mod ai_spec_draft;
+pub mod ambient_annotations;
+pub mod annotation_drift_probe;
 pub mod archive_compaction;
 pub mod artifact_auth;
 pub mod artifact_workflow;

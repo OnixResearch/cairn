@@ -120,3 +120,16 @@ and deliberate policy drift. Core/CLI controls cover accounting, stale cohorts,
 false completion, incomplete traces, overflow, and unsafe reads. Hosts own run
 authorization, observations, privacy, quotas, and budgets; Cairn validates saved
 observations.
+
+## Trigger evaluation and negative controls
+
+```sh
+cairn agent-benchmark trigger-eval --root . --input eval-a.json [--input eval-b.json] [--format json|markdown]
+```
+
+`cairn.agent-benchmark.trigger-eval.v1` wraps existing `Run` observations per `(arm, case, repetition)` with structured `observation` facts (`events`, `lifecycle`, `artifacts`, `complete`) and pairs a `with_guidance` arm, a `without_guidance` arm, and up to two `interference` arms.
+
+- **Predicates (closed 6-predicate vocabulary):** `invoked`, `not_invoked`, `read_before_edit`, `invoked_before_completion`, `lifecycle_unchanged`, `artifact_valid`. No predicate matches command strings or prompt text.
+- **Mandatory quiet negative controls:** Every suite must declare `quiet-typo`, `quiet-question`, `quiet-explore`, and `no-cairn-repo` plus at least one positive case. Quiet runs require all repetitions (`quiet_required_passes = "all"`, `min_repetitions >= 3`) with complete observation/trace, unchanged `.cairn/` tree, zero mutating Cairn invocations, zero lifecycle edits, and absent `.cairn/` root for `no-cairn-repo`.
+- **Cohort groups & verdict order:** `Column` (`source_projection`, `product_revision`, `policy`, `model`, `catalog`, `accounting`), `Case` (`fixture`, `oracle`), and `Arm` (`agent_configuration`, `presentation`). Verdicts follow fixed precedence: `withheld` (replay mode, cohort drift, indistinguishable arms, or baseline quiet failure) -> `failed` (arm quiet failure or missed positive `min_passes`) -> `withheld` (ungraded quiet run) -> `passed`.
+- **Non-claims & synthetic fixtures:** `cairn-policy/agent-trigger-eval.ncl` and `fixtures/agent-benchmark/trigger-eval/` provide policy bounds, the unprompted reference suite (verified not to name `cairn` in prompts), and synthetic controls; no live agent campaign is included or claimed.

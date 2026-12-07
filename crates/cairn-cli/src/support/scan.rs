@@ -606,6 +606,28 @@ pub(crate) fn mutation_gate_observation_with_budget(
                 .map(|issue| format!("gate {}: {}: {}", stage.as_str(), issue.code, issue.message)),
         );
     }
+    let drift = matches!(stage, GateStage::Tasks).then(|| {
+        crate::annotate::observe_annotation_drift_for_change(
+            root,
+            &change_status.name,
+            policy,
+            Some(&policy.name),
+            None,
+            None,
+        )
+    });
+    if let Some(drift) = &drift {
+        if drift.mode == cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Required
+            && !drift.passed
+        {
+            blockers.extend(
+                drift
+                    .issues
+                    .iter()
+                    .map(|msg| format!("gate {}: annotation_drift.blocked: {msg}", stage.as_str())),
+            );
+        }
+    }
     let mut reader = SourceReader::open_with_budget(root, budget)?;
     let accepted = PathBuf::from(specs_dir(layout));
     let mut validation_sources =
@@ -619,7 +641,7 @@ pub(crate) fn mutation_gate_observation_with_budget(
         source.id = format!("change/{}/{}", change_status.name, source.id);
     }
     validation_sources.extend(delta_sources);
-    let binding = json!({
+    let mut binding = json!({
         "gate": crate::plan_receipts::gate_input_json(layout, stage, policy, &snapshot),
         "profile": profile_context.profile_identity_hash,
         "profile_evidence": profile_context.evidence,
@@ -630,6 +652,11 @@ pub(crate) fn mutation_gate_observation_with_budget(
             "blake3": blake3_hex(source.markdown.as_bytes()),
         })).collect::<Vec<_>>(),
     });
+    if let Some(drift) = &drift {
+        if drift.mode != cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Off {
+            binding["annotation_drift"] = json!(drift);
+        }
+    }
     blockers.extend(
         validate_spec_sources_with_policy(&validation_sources, &policy.artifact_substance_policy)
             .into_iter()
