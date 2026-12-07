@@ -566,7 +566,7 @@ fn gather_once(
         root,
         change,
         &policy,
-        Some(&policy.name),
+        Some(&profile.selection.profile_id),
         None,
         None,
     );

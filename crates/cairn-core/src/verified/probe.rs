@@ -93,7 +93,7 @@ pub fn validate_probe_receipt(
         require_text(receipt, "policy_hash", Some(policy_hash), &mut issues);
     }
     validate_receipt_requirements(declaration, receipt, &mut issues);
-    validate_assertion_results(receipt, &mut issues);
+    validate_assertion_results(declaration, receipt, &mut issues);
     validate_receipt_hash(receipt, &mut issues);
     issues
 }
@@ -218,8 +218,22 @@ fn validate_assertions(assertions: Option<&serde_json::Value>, issues: &mut Vec<
             "assertions",
         ));
     }
+    let mut seen_ids = std::collections::BTreeSet::new();
     for (index, assertion) in assertions.iter().enumerate() {
         validate_assertion(assertion, index, issues);
+        if let Some(id) = assertion
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
+        {
+            if !seen_ids.insert(id) {
+                issues.push(issue(
+                    "probe.assertion.duplicate_id",
+                    format!("duplicate assertion id `{id}`"),
+                    format!("assertions[{index}].id"),
+                ));
+            }
+        }
     }
 }
 
@@ -350,7 +364,35 @@ fn validate_receipt_requirements(
     }
 }
 
-fn validate_assertion_results(receipt: &serde_json::Value, issues: &mut Vec<ProbeIssue>) {
+fn declared_assertion_spec(
+    assertion: &serde_json::Value,
+) -> Option<(
+    &'static str,
+    &'static str,
+    Option<&serde_json::Value>,
+    &serde_json::Value,
+)> {
+    if let Some(expected) = assertion.get("equals") {
+        Some(("equals", "path", assertion.get("path"), expected))
+    } else if let Some(expected) = assertion.get("contains") {
+        Some(("contains", "path", assertion.get("path"), expected))
+    } else if let Some(expected) = assertion.get("file_blake3_equals") {
+        Some((
+            "file_blake3_equals",
+            "file",
+            assertion.get("file"),
+            expected,
+        ))
+    } else {
+        None
+    }
+}
+
+fn validate_assertion_results(
+    declaration: &serde_json::Value,
+    receipt: &serde_json::Value,
+    issues: &mut Vec<ProbeIssue>,
+) {
     let Some(results) = receipt
         .get("assertions")
         .and_then(serde_json::Value::as_array)
@@ -362,7 +404,94 @@ fn validate_assertion_results(receipt: &serde_json::Value, issues: &mut Vec<Prob
         ));
         return;
     };
-    if !all_probe_assertions_passed(results) {
+    if let Some(declared) = declaration
+        .get("assertions")
+        .and_then(serde_json::Value::as_array)
+    {
+        let mut declared_by_id = std::collections::BTreeMap::new();
+        for item in declared {
+            if let Some(id) = item
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
+                declared_by_id.insert(id, item);
+            }
+        }
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for (index, result) in results.iter().enumerate() {
+            let Some(id) = result
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty())
+            else {
+                issues.push(issue(
+                    "probe.receipt.assertions_mismatch",
+                    "receipt assertion result must carry a non-empty string id",
+                    format!("assertions[{index}].id"),
+                ));
+                continue;
+            };
+            if !seen_ids.insert(id) {
+                issues.push(issue(
+                    "probe.receipt.assertions_mismatch",
+                    format!("receipt assertions contain duplicate assertion `{id}`"),
+                    format!("assertions[{index}].id"),
+                ));
+                continue;
+            }
+            let Some(decl_item) = declared_by_id.get(id) else {
+                issues.push(issue(
+                    "probe.receipt.assertions_mismatch",
+                    format!("receipt assertions contain undeclared assertion `{id}`"),
+                    format!("assertions[{index}].id"),
+                ));
+                continue;
+            };
+            if let Some((op, target_field, target_val, expected_val)) =
+                declared_assertion_spec(decl_item)
+            {
+                if let Some(actual_op) = result.get("operator").and_then(serde_json::Value::as_str)
+                {
+                    if actual_op != op {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` operator `{actual_op}` does not match declared `{op}`"),
+                            format!("assertions[{index}].operator"),
+                        ));
+                    }
+                }
+                if let Some(actual_target) = result.get(target_field) {
+                    if Some(actual_target) != target_val {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` {target_field} does not match declared {target_field}"),
+                            format!("assertions[{index}].{target_field}"),
+                        ));
+                    }
+                }
+                if let Some(actual_expected) = result.get("expected") {
+                    if actual_expected != expected_val {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` expected value does not match declaration"),
+                            format!("assertions[{index}].expected"),
+                        ));
+                    }
+                }
+            }
+        }
+        for id in declared_by_id.keys() {
+            if !seen_ids.contains(id) {
+                issues.push(issue(
+                    "probe.receipt.assertions_mismatch",
+                    format!("receipt assertions are missing declared assertion `{id}`"),
+                    "assertions",
+                ));
+            }
+        }
+    }
+    if results.is_empty() || !all_probe_assertions_passed(results) {
         issues.push(issue(
             "probe.receipt.assertions_failed",
             "all probe receipt assertions must pass",
@@ -686,5 +815,70 @@ mod tests {
         assert!(issues
             .iter()
             .any(|issue| issue.code == "probe.receipt.requirements_mismatch"));
+    }
+
+    #[test]
+    fn receipt_validation_rejects_missing_extra_duplicate_and_mismatched_assertions() {
+        let mut decl = declaration();
+        decl["assertions"] = serde_json::json!([
+            {"id": "valid", "path": "valid", "equals": true},
+            {"id": "clean", "path": "counts.drifted", "equals": 0}
+        ]);
+        let policy_hash =
+            crate::verified::evidence::canonical_json_hash(&serde_json::json!({"policy": "test"}));
+        let decl_hash = probe_declaration_hash(&decl);
+
+        // Missing declared assertion (`clean` omitted):
+        let mut missing = serde_json::json!({
+            "schema": PROBE_RECEIPT_SCHEMA_V1,
+            "probe_id": "validate-basic",
+            "requirements": ["cairn.example.behavior"],
+            "coverage_class": "positive",
+            "command_identity": "cairn validate",
+            "status_class": "success",
+            "assertions": [{"id": "valid", "passed": true}],
+            "lifecycle_bundle_hash": decl_hash,
+            "policy_hash": policy_hash
+        });
+        missing["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&missing));
+        let issues = validate_probe_receipt(&decl, &missing, &decl_hash, Some(&policy_hash));
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        // Extra undeclared assertion:
+        let mut extra = missing.clone();
+        extra["assertions"] = serde_json::json!([
+            {"id": "valid", "passed": true},
+            {"id": "clean", "passed": true},
+            {"id": "bogus", "passed": true}
+        ]);
+        extra["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&extra));
+        let issues = validate_probe_receipt(&decl, &extra, &decl_hash, Some(&policy_hash));
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        // Mismatched operator/path/expected metadata:
+        let mut mismatched = missing.clone();
+        mismatched["assertions"] = serde_json::json!([
+            {"id": "valid", "path": "other", "operator": "equals", "expected": true, "passed": true},
+            {"id": "clean", "path": "counts.drifted", "operator": "equals", "expected": 0, "passed": true}
+        ]);
+        mismatched["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&mismatched));
+        let issues = validate_probe_receipt(&decl, &mismatched, &decl_hash, Some(&policy_hash));
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        // Matching all declared assertions passes:
+        let mut matching = missing;
+        matching["assertions"] = serde_json::json!([
+            {"id": "valid", "path": "valid", "operator": "equals", "expected": true, "passed": true},
+            {"id": "clean", "path": "counts.drifted", "operator": "equals", "expected": 0, "passed": true}
+        ]);
+        matching["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&matching));
+        let issues = validate_probe_receipt(&decl, &matching, &decl_hash, Some(&policy_hash));
+        assert!(issues.is_empty(), "unexpected issues: {issues:?}");
     }
 }
