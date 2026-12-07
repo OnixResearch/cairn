@@ -31,8 +31,8 @@ use cairn_core::verified::probe::is_blake3_hex;
 use cairn_core::{
     all_probe_assertions_passed, blake3_hex, canonical_json_hash, evaluate_probe_assertions,
     parse_content_bound_requirement_registry_value, probe_declaration_hash, probe_receipt_hash,
-    validate_probe_declaration, Policy, CONTENT_BOUND_REQUIREMENT_REGISTRY_SCHEMA_V1,
-    PROBE_RECEIPT_SCHEMA_V1,
+    validate_content_bound_requirement_registry, validate_probe_declaration, Policy,
+    CONTENT_BOUND_REQUIREMENT_REGISTRY_SCHEMA_V1, PROBE_RECEIPT_SCHEMA_V1,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::Dir;
@@ -919,6 +919,7 @@ fn discover_qual_logs(
     cap: &CapabilityRoot,
     roots: &[PathBuf],
     exclusions: &[&str],
+    reject_symlinks: bool,
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut found = BTreeSet::new();
     let mut stack: Vec<PathBuf> = roots.to_vec();
@@ -946,9 +947,12 @@ fn discover_qual_logs(
             };
             let ft = entry.file_type();
             if ft.is_symlink() {
-                return Err(
-                    format!("annotation.scan.symlink_rejected: {}", child.display()).into(),
-                );
+                if reject_symlinks {
+                    return Err(
+                        format!("annotation.scan.symlink_rejected: {}", child.display()).into(),
+                    );
+                }
+                continue;
             }
             if ft.is_dir() {
                 stack.push(child);
@@ -973,38 +977,52 @@ fn collect_selected_logs(
         let subj_norm = normalize_subject_path(subj)?;
         let mut logs = BTreeSet::new();
         let sidecar = default_log_for_subject(&subj_norm)?;
-        if cap.metadata_nofollow(&sidecar).is_ok() {
-            logs.insert(cap.relative(&sidecar)?);
+        match cap.metadata_nofollow(&sidecar) {
+            Ok(_) => {
+                logs.insert(cap.relative(&sidecar)?);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("annotation.log.unreadable: {e}").into()),
         }
         if let Some(parent) = Path::new(&subj_norm)
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
         {
             let dir_log = parent.join(".qual");
-            if cap.metadata_nofollow(&dir_log).is_ok() {
-                logs.insert(cap.relative(&dir_log)?);
+            match cap.metadata_nofollow(&dir_log) {
+                Ok(_) => {
+                    logs.insert(cap.relative(&dir_log)?);
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("annotation.log.unreadable: {e}").into()),
             }
-        } else if cap.metadata_nofollow(Path::new(".qual")).is_ok() {
-            logs.insert(PathBuf::from(".qual"));
+        } else {
+            match cap.metadata_nofollow(Path::new(".qual")) {
+                Ok(_) => {
+                    logs.insert(PathBuf::from(".qual"));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("annotation.log.unreadable: {e}").into()),
+            }
         }
         let discovered = discover_qual_logs(
             cap,
             &[PathBuf::from(".")],
             &[".git", "target", ".cairn", "node_modules"],
+            false,
         )?;
         let selected = [subj_norm];
         for cand in discovered {
             if logs.contains(&cand) {
                 continue;
             }
-            if let Ok(Some(bytes)) = read_optional_log(cap, &cand, ann_policy) {
-                if let Ok(parsed) = parse_log(&bytes, ann_policy) {
-                    if parsed
-                        .records()
-                        .any(|r| matches_exact_subject_components(&r.subject, &selected))
-                    {
-                        logs.insert(cand);
-                    }
+            if let Some(bytes) = read_optional_log(cap, &cand, ann_policy)? {
+                let parsed = parse_log(&bytes, ann_policy)?;
+                if parsed
+                    .records()
+                    .any(|r| matches_exact_subject_components(&r.subject, &selected))
+                {
+                    logs.insert(cand);
                 }
             }
         }
@@ -1014,6 +1032,7 @@ fn collect_selected_logs(
         cap,
         &[PathBuf::from(".")],
         &[".git", "target", ".cairn", "node_modules"],
+        true,
     )
 }
 
@@ -1455,7 +1474,17 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
 
     let (policy, ann_policy) = load_annotations_policy(&policy_path)?;
     let drift_policy = AnnotationDriftPolicy::from_policy_value(&policy.raw)?;
-    let profile_cfg = drift_policy.for_profile(profile_opt.as_deref());
+    let resolved_profile = if profile_opt.is_some() {
+        profile_opt
+    } else if let Some(change_name) = change.as_deref() {
+        let layout = crate::support::detect_layout(&root).layout;
+        let profile_ctx =
+            crate::workflow::load_workflow_profile_context(&root, layout, change_name, &policy)?;
+        Some(profile_ctx.selection.profile_id)
+    } else {
+        None
+    };
+    let profile_cfg = drift_policy.for_profile(resolved_profile.as_deref());
 
     let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &root)?;
     let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
@@ -1473,15 +1502,15 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
                 &cap,
                 &[PathBuf::from(".")],
                 &[".git", "target", ".cairn", "node_modules"],
+                true,
             )?;
             let mut subj_set = BTreeSet::new();
             for l in discovered_logs.iter().chain(explicit_logs.iter()) {
                 let rel = cap.relative(l)?;
-                if let Ok(Some(bytes)) = read_optional_log(&cap, &rel, &ann_policy) {
-                    if let Ok(parsed) = parse_log(&bytes, &ann_policy) {
-                        for r in parsed.records() {
-                            subj_set.insert(r.subject.clone());
-                        }
+                if let Some(bytes) = read_optional_log(&cap, &rel, &ann_policy)? {
+                    let parsed = parse_log(&bytes, &ann_policy)?;
+                    for r in parsed.records() {
+                        subj_set.insert(r.subject.clone());
                     }
                 }
             }
@@ -1611,13 +1640,17 @@ fn parse_registry_requirements(
             )
             .into());
         }
-        if parsed.receipt.registry_blake3 != parsed.registry_blake3
-            || parsed.receipt.row_count != parsed.rows.len()
-        {
-            return Err(
-                "annotation_drift.scope_unavailable: requirement registry receipt metadata mismatch"
-                    .into(),
-            );
+        let validation_issues = validate_content_bound_requirement_registry(&parsed);
+        if !validation_issues.is_empty() {
+            let summary = validation_issues
+                .iter()
+                .map(|issue| format!("{} ({}: {})", issue.code, issue.field_path, issue.message))
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!(
+                "annotation_drift.scope_unavailable: requirement registry digest verification failed: {summary}"
+            )
+            .into());
         }
         for row in &parsed.rows {
             if row.requirement_id.trim().is_empty() {
@@ -1630,10 +1663,44 @@ fn parse_registry_requirements(
         }
         parsed.registry_blake3
     } else if let Some(rows_val) = obj.get("rows") {
+        let has_content_bound_envelope = [
+            "boundary",
+            "repository_id",
+            "revision",
+            "specification_set_blake3",
+            "specifications",
+            "policy_blake3",
+            "receipt",
+        ]
+        .iter()
+        .any(|key| obj.contains_key(*key));
+        if has_content_bound_envelope {
+            return Err(
+                "annotation_drift.scope_unavailable: content-bound requirement registry missing `schema_version`"
+                    .into(),
+            );
+        }
         let arr = rows_val.as_array().ok_or(
             "annotation_drift.scope_unavailable: requirement registry `rows` must be an array",
         )?;
         for r in arr {
+            if let Some(row_obj) = r.as_object() {
+                let has_content_bound_row = [
+                    "specification_path",
+                    "specification_blake3",
+                    "source_span",
+                    "requirement_body_blake3",
+                    "row_blake3",
+                ]
+                .iter()
+                .any(|key| row_obj.contains_key(*key));
+                if has_content_bound_row {
+                    return Err(
+                        "annotation_drift.scope_unavailable: content-bound requirement registry rows require full verified `schema_version` envelope"
+                            .into(),
+                    );
+                }
+            }
             let id = r
                 .get("requirement_id")
                 .and_then(Value::as_str)
@@ -1797,20 +1864,20 @@ fn collect_logs_for_subjects(
         cap,
         &[PathBuf::from(".")],
         &[".git", "target", ".cairn", "node_modules"],
+        subjects.is_empty(),
     )?;
     for cand in discovered {
         if logs.contains(&cand) {
             continue;
         }
-        if let Ok(Some(bytes)) = read_optional_log(cap, &cand, ann_policy) {
-            if let Ok(parsed) = parse_log(&bytes, ann_policy) {
-                let matches_scope = subjects.is_empty()
-                    || parsed
-                        .records()
-                        .any(|r| matches_exact_subject_components(&r.subject, subjects));
-                if matches_scope {
-                    logs.insert(cand);
-                }
+        if let Some(bytes) = read_optional_log(cap, &cand, ann_policy)? {
+            let parsed = parse_log(&bytes, ann_policy)?;
+            let matches_scope = subjects.is_empty()
+                || parsed
+                    .records()
+                    .any(|r| matches_exact_subject_components(&r.subject, subjects));
+            if matches_scope {
+                logs.insert(cand);
             }
         }
     }
@@ -1987,16 +2054,42 @@ pub(crate) fn run_annotation_drift_probe_receipt(
     if !decl_issues.is_empty() {
         return Err(format!("invalid probe declaration: {:?}", decl_issues).into());
     }
+    if decl
+        .get("command")
+        .and_then(|c| c.get("identity"))
+        .and_then(Value::as_str)
+        != Some(ANNOTATION_DRIFT_PRODUCER_ID)
+    {
+        return Err(format!(
+            "invalid probe declaration: command.identity must be `{ANNOTATION_DRIFT_PRODUCER_ID}`"
+        )
+        .into());
+    }
 
-    let profile_name = decl
-        .get("annotation_drift")
-        .and_then(|v| v.get("profile"))
-        .and_then(Value::as_str);
-    let profile_cfg = drift_policy.for_profile(profile_name);
+    let explicit_profile = match decl.get("annotation_drift").and_then(|v| v.get("profile")) {
+        None => None,
+        Some(val) => Some(
+            val.as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("annotation_drift.profile must be a non-empty string")?
+                .to_string(),
+        ),
+    };
     let change_name = decl
         .get("annotation_drift")
         .and_then(|v| v.get("change"))
         .and_then(Value::as_str);
+    let resolved_profile = if let Some(profile) = explicit_profile {
+        Some(profile)
+    } else if let Some(ch) = change_name {
+        let layout = crate::support::detect_layout(root).layout;
+        let profile_ctx =
+            crate::workflow::load_workflow_profile_context(root, layout, ch, &policy)?;
+        Some(profile_ctx.selection.profile_id)
+    } else {
+        None
+    };
+    let profile_cfg = drift_policy.for_profile(resolved_profile.as_deref());
     let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
     explicit_logs.extend(configured_logs_from_declaration(&decl)?);
 
@@ -2121,6 +2214,37 @@ pub(crate) fn run_annotation_drift_probe_receipt(
     }
 }
 
+fn read_optional_bounded_json(
+    cap: &CapabilityRoot,
+    path: &str,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Option<Value>, AnnotationError> {
+    let rel = cap.relative(Path::new(path)).map_err(|e| {
+        AnnotationError::new(
+            "annotation_drift.probe_path_invalid",
+            format!("{label} path `{path}` is invalid: {e}"),
+        )
+    })?;
+    let bytes = match cap.read_bounded(&rel, max_bytes) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(AnnotationError::new(
+                "annotation_drift.probe_unreadable",
+                format!("{label} at `{path}` unreadable or unsafe: {e}"),
+            ));
+        }
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|e| {
+        AnnotationError::new(
+            "annotation_drift.probe_malformed",
+            format!("{label} at `{path}` is not valid JSON: {e}"),
+        )
+    })?;
+    Ok(Some(value))
+}
+
 /// Opt-in readiness helper. Defaults to `Off` with zero filesystem reads or
 /// overhead when `annotation_drift` is unconfigured in policy and no explicit
 /// opt-in probe is requested.
@@ -2163,6 +2287,7 @@ pub(crate) fn observe_annotation_drift_for_change(
             &profile_cfg,
             Err(&err),
             None,
+            None,
             &policy_hash,
             decl_path,
             receipt_path,
@@ -2178,27 +2303,69 @@ pub(crate) fn observe_annotation_drift_for_change(
             &profile_cfg,
             Err(&err),
             None,
+            None,
             &policy_hash,
             decl_path,
             receipt_path,
         );
     };
 
-    let saved_receipt = cap
-        .relative(Path::new(receipt_path))
-        .ok()
-        .and_then(|rel| cap.read_bounded(&rel, MAX_PROBE_DECL_BYTES).ok())
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let saved_decl = match read_optional_bounded_json(
+        &cap,
+        decl_path,
+        MAX_PROBE_DECL_BYTES,
+        "annotation drift probe declaration",
+    ) {
+        Ok(val) => val,
+        Err(err) => {
+            return verify_saved_annotation_drift_receipt(
+                &profile_cfg,
+                Err(&err),
+                None,
+                None,
+                &policy_hash,
+                decl_path,
+                receipt_path,
+            );
+        }
+    };
+
+    let saved_receipt = match read_optional_bounded_json(
+        &cap,
+        receipt_path,
+        MAX_SOURCE_READ_BYTES,
+        "annotation drift probe receipt",
+    ) {
+        Ok(val) => val,
+        Err(err) => {
+            return verify_saved_annotation_drift_receipt(
+                &profile_cfg,
+                Err(&err),
+                saved_decl.as_ref(),
+                None,
+                &policy_hash,
+                decl_path,
+                receipt_path,
+            );
+        }
+    };
 
     let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
-    if let Some(decl_val) = cap
-        .relative(Path::new(decl_path))
-        .ok()
-        .and_then(|rel| cap.read_bounded(&rel, MAX_PROBE_DECL_BYTES).ok())
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-    {
-        if let Ok(decl_logs) = configured_logs_from_declaration(&decl_val) {
-            explicit_logs.extend(decl_logs);
+    if let Some(decl_val) = saved_decl.as_ref() {
+        match configured_logs_from_declaration(decl_val) {
+            Ok(decl_logs) => explicit_logs.extend(decl_logs),
+            Err(e) => {
+                let err = AnnotationError::new("annotation_drift.probe_malformed", e.to_string());
+                return verify_saved_annotation_drift_receipt(
+                    &profile_cfg,
+                    Err(&err),
+                    saved_decl.as_ref(),
+                    saved_receipt.as_ref(),
+                    &policy_hash,
+                    decl_path,
+                    receipt_path,
+                );
+            }
         }
     }
 
@@ -2220,6 +2387,7 @@ pub(crate) fn observe_annotation_drift_for_change(
         Ok(proj) => verify_saved_annotation_drift_receipt(
             &profile_cfg,
             Ok(&proj),
+            saved_decl.as_ref(),
             saved_receipt.as_ref(),
             &policy_hash,
             decl_path,
@@ -2230,6 +2398,7 @@ pub(crate) fn observe_annotation_drift_for_change(
             verify_saved_annotation_drift_receipt(
                 &profile_cfg,
                 Err(&err),
+                saved_decl.as_ref(),
                 saved_receipt.as_ref(),
                 &policy_hash,
                 decl_path,
@@ -2361,6 +2530,26 @@ mod tests {
             parse_registry_requirements(&json!({"rows": [{"requirement_id": "demo.req.1"}]}))
                 .is_err()
         );
+
+        // Tampered row digest / body digest / stripped schema_version rejected:
+        let mut tampered_row = reg_val.clone();
+        tampered_row["rows"][0]["requirement_body_blake3"] = json!("b".repeat(64));
+        assert!(parse_registry_requirements(&tampered_row).is_err());
+
+        let mut tampered_row_hash = reg_val.clone();
+        tampered_row_hash["rows"][0]["row_blake3"] = json!("c".repeat(64));
+        assert!(parse_registry_requirements(&tampered_row_hash).is_err());
+
+        let mut tampered_reg_hash = reg_val.clone();
+        tampered_reg_hash["registry_blake3"] = json!("d".repeat(64));
+        assert!(parse_registry_requirements(&tampered_reg_hash).is_err());
+
+        let mut stripped_schema = reg_val.clone();
+        stripped_schema
+            .as_object_mut()
+            .unwrap()
+            .remove("schema_version");
+        assert!(parse_registry_requirements(&stripped_schema).is_err());
 
         // Missing freshness hashes in trace-index.json fail closed:
         let dir = std::env::temp_dir().join(format!(

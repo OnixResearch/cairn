@@ -451,30 +451,53 @@ fn validate_assertion_results(
             if let Some((op, target_field, target_val, expected_val)) =
                 declared_assertion_spec(decl_item)
             {
-                if let Some(actual_op) = result.get("operator").and_then(serde_json::Value::as_str)
-                {
-                    if actual_op != op {
+                match result.get("operator").and_then(serde_json::Value::as_str) {
+                    Some(actual_op) if actual_op == op => {}
+                    Some(actual_op) => {
                         issues.push(issue(
                             "probe.receipt.assertions_mismatch",
                             format!("receipt assertion `{id}` operator `{actual_op}` does not match declared `{op}`"),
                             format!("assertions[{index}].operator"),
                         ));
                     }
+                    None => {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` must carry operator `{op}`"),
+                            format!("assertions[{index}].operator"),
+                        ));
+                    }
                 }
-                if let Some(actual_target) = result.get(target_field) {
-                    if Some(actual_target) != target_val {
+                match result.get(target_field) {
+                    Some(actual_target) if Some(actual_target) == target_val => {}
+                    Some(_) => {
                         issues.push(issue(
                             "probe.receipt.assertions_mismatch",
                             format!("receipt assertion `{id}` {target_field} does not match declared {target_field}"),
                             format!("assertions[{index}].{target_field}"),
                         ));
                     }
+                    None => {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` must carry `{target_field}`"),
+                            format!("assertions[{index}].{target_field}"),
+                        ));
+                    }
                 }
-                if let Some(actual_expected) = result.get("expected") {
-                    if actual_expected != expected_val {
+                match result.get("expected") {
+                    Some(actual_expected) if actual_expected == expected_val => {}
+                    Some(_) => {
                         issues.push(issue(
                             "probe.receipt.assertions_mismatch",
                             format!("receipt assertion `{id}` expected value does not match declaration"),
+                            format!("assertions[{index}].expected"),
+                        ));
+                    }
+                    None => {
+                        issues.push(issue(
+                            "probe.receipt.assertions_mismatch",
+                            format!("receipt assertion `{id}` must carry expected value"),
                             format!("assertions[{index}].expected"),
                         ));
                     }
@@ -753,7 +776,13 @@ mod tests {
             "coverage_class": "positive",
             "command_identity": "cairn validate",
             "status_class": "success",
-            "assertions": [{"id": "valid", "passed": true}],
+            "assertions": [{
+                "id": "valid",
+                "path": "valid",
+                "operator": "equals",
+                "expected": true,
+                "passed": true
+            }],
             "lifecycle_bundle_hash": declaration_hash,
             "policy_hash": policy_hash
         });
@@ -795,7 +824,13 @@ mod tests {
             "coverage_class": "positive",
             "command_identity": "cairn validate",
             "status_class": "success",
-            "assertions": [{"id": "valid", "passed": true}],
+            "assertions": [{
+                "id": "valid",
+                "path": "valid",
+                "operator": "equals",
+                "expected": true,
+                "passed": true
+            }],
             "lifecycle_bundle_hash": probe_declaration_hash(&declaration),
             "policy_hash": stale_policy_hash
         });
@@ -836,7 +871,13 @@ mod tests {
             "coverage_class": "positive",
             "command_identity": "cairn validate",
             "status_class": "success",
-            "assertions": [{"id": "valid", "passed": true}],
+            "assertions": [{
+                "id": "valid",
+                "path": "valid",
+                "operator": "equals",
+                "expected": true,
+                "passed": true
+            }],
             "lifecycle_bundle_hash": decl_hash,
             "policy_hash": policy_hash
         });
@@ -849,9 +890,9 @@ mod tests {
         // Extra undeclared assertion:
         let mut extra = missing.clone();
         extra["assertions"] = serde_json::json!([
-            {"id": "valid", "passed": true},
-            {"id": "clean", "passed": true},
-            {"id": "bogus", "passed": true}
+            {"id": "valid", "path": "valid", "operator": "equals", "expected": true, "passed": true},
+            {"id": "clean", "path": "counts.drifted", "operator": "equals", "expected": 0, "passed": true},
+            {"id": "bogus", "path": "bogus", "operator": "equals", "expected": true, "passed": true}
         ]);
         extra["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&extra));
         let issues = validate_probe_receipt(&decl, &extra, &decl_hash, Some(&policy_hash));
@@ -880,5 +921,104 @@ mod tests {
         matching["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&matching));
         let issues = validate_probe_receipt(&decl, &matching, &decl_hash, Some(&policy_hash));
         assert!(issues.is_empty(), "unexpected issues: {issues:?}");
+    }
+
+    #[test]
+    fn receipt_validation_rejects_missing_or_tampered_assertion_operator_target_expected() {
+        let mut decl = declaration();
+        decl["assertions"] = serde_json::json!([
+            {"id": "valid", "path": "valid", "equals": true},
+            {"id": "spec-hash", "file": ".cairn/specs/demo/spec.md", "file_blake3_equals": "a".repeat(64)}
+        ]);
+        let policy_hash =
+            crate::verified::evidence::canonical_json_hash(&serde_json::json!({"policy": "test"}));
+        let decl_hash = probe_declaration_hash(&decl);
+        let base_assertions = serde_json::json!([
+            {"id": "valid", "path": "valid", "operator": "equals", "expected": true, "passed": true},
+            {"id": "spec-hash", "file": ".cairn/specs/demo/spec.md", "operator": "file_blake3_equals", "expected": "a".repeat(64), "passed": true}
+        ]);
+        let make_receipt = |assertions: serde_json::Value| {
+            let mut r = serde_json::json!({
+                "schema": PROBE_RECEIPT_SCHEMA_V1,
+                "probe_id": "validate-basic",
+                "requirements": ["cairn.example.behavior"],
+                "coverage_class": "positive",
+                "command_identity": "cairn validate",
+                "status_class": "success",
+                "assertions": assertions,
+                "lifecycle_bundle_hash": decl_hash,
+                "policy_hash": policy_hash
+            });
+            r["receipt_hash"] = serde_json::Value::String(probe_receipt_hash(&r));
+            r
+        };
+
+        assert!(validate_probe_receipt(
+            &decl,
+            &make_receipt(base_assertions.clone()),
+            &decl_hash,
+            Some(&policy_hash)
+        )
+        .is_empty());
+
+        for field_to_remove in ["operator", "path", "expected"] {
+            let mut arr = base_assertions.clone();
+            arr[0].as_object_mut().unwrap().remove(field_to_remove);
+            let issues =
+                validate_probe_receipt(&decl, &make_receipt(arr), &decl_hash, Some(&policy_hash));
+            assert!(
+                issues
+                    .iter()
+                    .any(|issue| issue.code == "probe.receipt.assertions_mismatch"),
+                "removing {field_to_remove} must fail closed: {issues:?}"
+            );
+        }
+
+        // Missing file target on file_blake3_equals:
+        let mut missing_file = base_assertions.clone();
+        missing_file[1].as_object_mut().unwrap().remove("file");
+        let issues = validate_probe_receipt(
+            &decl,
+            &make_receipt(missing_file),
+            &decl_hash,
+            Some(&policy_hash),
+        );
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        // Tampered operator / target / expected:
+        let mut bad_op = base_assertions.clone();
+        bad_op[0]["operator"] = serde_json::json!("contains");
+        assert!(validate_probe_receipt(
+            &decl,
+            &make_receipt(bad_op),
+            &decl_hash,
+            Some(&policy_hash)
+        )
+        .iter()
+        .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        let mut bad_target = base_assertions.clone();
+        bad_target[1]["file"] = serde_json::json!(".cairn/specs/other/spec.md");
+        assert!(validate_probe_receipt(
+            &decl,
+            &make_receipt(bad_target),
+            &decl_hash,
+            Some(&policy_hash)
+        )
+        .iter()
+        .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
+
+        let mut bad_expected = base_assertions;
+        bad_expected[0]["expected"] = serde_json::json!(false);
+        assert!(validate_probe_receipt(
+            &decl,
+            &make_receipt(bad_expected),
+            &decl_hash,
+            Some(&policy_hash)
+        )
+        .iter()
+        .any(|issue| issue.code == "probe.receipt.assertions_mismatch"));
     }
 }
