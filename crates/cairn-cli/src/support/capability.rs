@@ -224,6 +224,25 @@ impl CapabilityRoot {
         file.sync_all()
     }
 
+    #[cfg(unix)]
+    pub(crate) fn write_new_with_mode(
+        &self,
+        relative: &Path,
+        contents: &[u8],
+        mode: u32,
+    ) -> io::Result<()> {
+        use cap_std::fs::{OpenOptionsExt, Permissions, PermissionsExt};
+
+        let relative = self.relative(relative)?;
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true).mode(mode & 0o777);
+        let mut file = parent.open_with(&leaf, &options)?;
+        file.set_permissions(Permissions::from_mode(mode & 0o7777))?;
+        file.write_all(contents)?;
+        file.sync_all()
+    }
+
     pub(crate) fn create_dir(&self, relative: &Path) -> io::Result<()> {
         let relative = self.relative(relative)?;
         self.dir.create_dir(relative)

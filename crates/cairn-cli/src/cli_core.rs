@@ -5,6 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
+    io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -21,9 +22,13 @@ use crate::{
     adr::run_adr,
     collaboration::run_collaboration,
     concurrent_change_footprints, convergence,
+    cross_repo_dependencies::{
+        cross_repo_blockers, evaluate_change_cross_repo_dependencies, load_cross_repo_evidence,
+    },
     developer_experience::run_scaffold_change,
     native::{create_change_with_profile, validation_with_policy},
     policy_exception::run_policy_exception,
+    probe::observe_gate_probes,
     prose,
     radicle_change::run_cob,
     readiness::readiness_value,
@@ -37,10 +42,12 @@ use crate::{
     support::{
         archive_mutation_manifest, collect_archived_change_ids, detect_layout,
         execute_archive_plan_with_date, execute_sync_snapshots, file_content_manifest, find_change,
-        is_archive_date, load_sync_merge_snapshots, mutation_gate_blockers, path_string,
-        print_json, read_change_dependency_graph, read_gate_snapshot, scan_repo,
-        sync_changed_paths, sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
-        tree_content_paths, with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
+        has_flag, is_archive_date, load_sync_merge_snapshots, mutation_gate_blockers, path_string,
+        print_json, read_change_dependency_graph, read_existing_bounded_text_no_symlink,
+        read_gate_snapshot, reject_positional_arguments, reject_unknown_options_with_flags,
+        resolve_archive_destination, scan_repo, sync_changed_paths, sync_merge_bindings,
+        sync_merge_blockers, sync_mutation_manifest, tree_content_paths,
+        with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
     },
     support_maintenance, typed_requirement_contracts,
     vo::run_vo,
@@ -378,7 +385,15 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let cli_version = env!("CARGO_PKG_VERSION");
             let raw_policy = policy_path
                 .as_deref()
-                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|path| {
+                    read_existing_bounded_text_no_symlink(
+                        Path::new(path),
+                        cairn_core::verified::consumer_bootstrap::MAX_ARTIFACT_BYTES,
+                        "policy",
+                    )
+                    .ok()
+                })
+                .filter(|text| !text.is_empty())
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok());
             let policy_schema_version = raw_policy
                 .as_ref()
@@ -498,7 +513,7 @@ pub(crate) fn run_check(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 
     if merge_safety && !merge_safety_ok {
         return Err(
-            "merge-safety check failed: overlapping concurrent footprints or policy pin mismatch"
+            "merge-safety check failed: overlapping concurrent footprints, unreadable declarations, or policy pin mismatch"
                 .into(),
         );
     }
@@ -518,9 +533,11 @@ fn evaluate_merge_safety(
     let cap_root = CapabilityRoot::open(CapabilityRootKind::Repository, root)?;
 
     let mut footprints: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut declaration_errors: Vec<Value> = Vec::new();
     for change in &status.changes {
-        let units = extract_declared_footprint_units(&cap_root, layout, &change.name);
-        footprints.insert(change.name.clone(), units);
+        let extraction = extract_declared_footprint_units(&cap_root, layout, &change.name);
+        footprints.insert(change.name.clone(), extraction.units);
+        declaration_errors.extend(extraction.errors);
     }
 
     // Build transitive dependency reachability from graph.edges.
@@ -588,13 +605,16 @@ fn evaluate_merge_safety(
         Err(_) => json!({ "present": false, "valid": true }),
     };
 
-    let passed =
-        overlaps.is_empty() && pin_compatible && skill_parity["valid"].as_bool() == Some(true);
+    let passed = overlaps.is_empty()
+        && declaration_errors.is_empty()
+        && pin_compatible
+        && skill_parity["valid"].as_bool() == Some(true);
 
     Ok(json!({
         "passed": passed,
         "active_changes": names.len(),
         "declared_footprints": footprints,
+        "declaration_errors": declaration_errors,
         "overlaps": overlaps,
         "policy_pin": {
             "compatible": pin_compatible,
@@ -610,51 +630,96 @@ fn evaluate_merge_safety(
     }))
 }
 
+struct FootprintExtraction {
+    units: Vec<String>,
+    errors: Vec<Value>,
+}
+
 fn extract_declared_footprint_units(
     root: &CapabilityRoot,
     layout: LifecycleLayout,
     change: &str,
-) -> Vec<String> {
+) -> FootprintExtraction {
     let base = format!("{}/{change}", cairn_core::changes_dir(layout));
     let mut units = BTreeSet::new();
+    let mut errors = Vec::new();
 
     // 1. footprint.json
     let fp_path = PathBuf::from(&base).join("footprint.json");
-    if let Ok(bytes) = root.read_bounded(&fp_path, 256 * 1024) {
-        if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
-            collect_footprint_strings(&val, &mut units);
-        }
+    match root.read_bounded(&fp_path, 256 * 1024) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(val) => collect_footprint_strings(&val, &mut units),
+            Err(err) => errors.push(json!({
+                "change": change,
+                "path": path_string(&fp_path),
+                "error": format!("malformed JSON in footprint declaration: {err}"),
+            })),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => errors.push(json!({
+            "change": change,
+            "path": path_string(&fp_path),
+            "error": format!("unreadable footprint declaration: {err}"),
+        })),
     }
 
     // 2. metadata.json fields
     let meta_path = PathBuf::from(&base).join("metadata.json");
-    if let Ok(bytes) = root.read_bounded(&meta_path, 256 * 1024) {
-        if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
-            for key in [
-                "footprints",
-                "footprint",
-                "claim_units",
-                "scopes",
-                "paths",
-                "crates",
-            ] {
-                if let Some(sub) = val.get(key) {
-                    collect_footprint_strings(sub, &mut units);
+    match root.read_bounded(&meta_path, 256 * 1024) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(val) => {
+                for key in [
+                    "footprints",
+                    "footprint",
+                    "claim_units",
+                    "scopes",
+                    "paths",
+                    "crates",
+                ] {
+                    if let Some(sub) = val.get(key) {
+                        collect_footprint_strings(sub, &mut units);
+                    }
                 }
             }
-        }
+            Err(err) => errors.push(json!({
+                "change": change,
+                "path": path_string(&meta_path),
+                "error": format!("malformed JSON in metadata declaration: {err}"),
+            })),
+        },
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => errors.push(json!({
+            "change": change,
+            "path": path_string(&meta_path),
+            "error": format!("unreadable metadata declaration: {err}"),
+        })),
     }
 
     // 3. proposal.md / design.md explicit `Footprint:` / `Scopes:` / `## Footprint` lines
     for doc in ["proposal.md", "design.md"] {
         let doc_path = PathBuf::from(&base).join(doc);
-        if let Ok(bytes) = root.read_bounded(&doc_path, 256 * 1024) {
-            let text = String::from_utf8_lossy(&bytes);
-            extract_markdown_footprint_units(&text, &mut units);
+        match root.read_bounded(&doc_path, 256 * 1024) {
+            Ok(bytes) => match std::str::from_utf8(&bytes) {
+                Ok(text) => extract_markdown_footprint_units(text, &mut units),
+                Err(err) => errors.push(json!({
+                    "change": change,
+                    "path": path_string(&doc_path),
+                    "error": format!("invalid UTF-8 in footprint declaration: {err}"),
+                })),
+            },
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => errors.push(json!({
+                "change": change,
+                "path": path_string(&doc_path),
+                "error": format!("unreadable footprint declaration: {err}"),
+            })),
         }
     }
 
-    units.into_iter().collect()
+    FootprintExtraction {
+        units: units.into_iter().collect(),
+        errors,
+    }
 }
 
 fn collect_footprint_strings(value: &Value, out: &mut BTreeSet<String>) {
@@ -797,6 +862,8 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut root: Option<String> = None;
     let mut policy_path: Option<String> = None;
     let mut explicit_date: Option<String> = None;
+    let mut evidence_inputs: Vec<PathBuf> = Vec::new();
+    let mut evidence_input_strings: Vec<String> = Vec::new();
     let mut use_today = false;
     let mut execute = false;
 
@@ -812,6 +879,12 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             "--policy" => {
                 let val = take_value(&args, i, "--policy")?;
                 set_once(&mut policy_path, val, "--policy")?;
+                i += 2;
+            }
+            "--cross-repo-evidence" => {
+                let val = take_value(&args, i, "--cross-repo-evidence")?;
+                evidence_inputs.push(PathBuf::from(&val));
+                evidence_input_strings.push(val);
                 i += 2;
             }
             "--date" => {
@@ -859,7 +932,7 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
 
     let change_name = change.ok_or(
-        "usage: cairn land <change> [--root PATH] [--policy PATH] [--date YYYY-MM-DD | --today] [--execute]",
+        "usage: cairn land <change> [--root PATH] [--policy PATH] [--cross-repo-evidence FILE|DIR ...] [--date YYYY-MM-DD | --today] [--execute]",
     )?;
     let root_path = PathBuf::from(root.as_deref().unwrap_or("."));
     let date_override = if use_today {
@@ -878,18 +951,54 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let policy_hash = canonical_json_hash(&policy.raw);
     let selected = detect_layout(&root_path);
 
+    let change_status = find_change(root_path.clone(), selected.layout, &change_name)?;
+    let dependency_graph = read_change_dependency_graph(&root_path, selected.layout)?;
+    let loaded_evidence = load_cross_repo_evidence(&root_path, &evidence_inputs);
+    let cross_repo_report = evaluate_change_cross_repo_dependencies(
+        &change_status,
+        &loaded_evidence.summaries,
+        &policy_hash,
+    );
+
     let mut r_input = json!({
         "change": change_name,
         "root": path_string(&root_path),
     });
     if let Some(path) = &policy_path {
         r_input["policy"] = json!(path);
+    } else if selected_policy.selection["source"].as_str() == Some("project") {
+        if let Some(locator) = selected_policy.selection["locator"].as_str() {
+            r_input["policy"] = json!(path_string(root_path.join(locator)));
+        }
+    }
+    let readiness_evidence_paths = evidence_input_strings
+        .iter()
+        .filter(|raw| {
+            let p = Path::new(raw);
+            !p.is_absolute()
+                && !p
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+                && !root_path.join(p).is_dir()
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let has_external_cross_repo_evidence =
+        readiness_evidence_paths.len() != evidence_input_strings.len();
+    if !readiness_evidence_paths.is_empty() {
+        r_input["cross_repo_evidence"] = json!(readiness_evidence_paths);
     }
     let readiness = readiness_value(&r_input)?;
 
-    let change_status = find_change(root_path.clone(), selected.layout, &change_name)?;
-    let dependency_graph = read_change_dependency_graph(&root_path, selected.layout)?;
-    let dependency_blockers = dependency_blockers_for_change(&dependency_graph, &change_name);
+    let mut dependency_blockers = dependency_blockers_for_change(&dependency_graph, &change_name);
+    dependency_blockers.extend(cross_repo_blockers(
+        &change_status,
+        &loaded_evidence.summaries,
+        &policy_hash,
+    ));
+    dependency_blockers.extend(loaded_evidence.issues.iter().cloned());
+    dependency_blockers.sort();
+    dependency_blockers.dedup();
     let profile_context = crate::workflow::load_workflow_profile_context(
         &root_path,
         selected.layout,
@@ -946,6 +1055,18 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             policy,
         )?);
     }
+    let archive_destination = resolve_archive_destination(
+        &root_path,
+        selected.layout,
+        &change_name,
+        date_override.as_deref(),
+    )?;
+    if archive_destination.exists() || archive_destination.symlink_metadata().is_ok() {
+        archive_plan.reasons.push(format!(
+            "archive destination already exists: {}",
+            archive_destination.display()
+        ));
+    }
     archive_plan.reasons.sort();
     archive_plan.reasons.dedup();
     archive_plan.blocked = !archive_plan.reasons.is_empty();
@@ -953,10 +1074,19 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         archive_plan.actions.clear();
     }
 
-    let blocked = sync_plan.blocked || archive_plan.blocked;
+    let probe_binding =
+        observe_gate_probes(&root_path, selected.layout, &change_name, policy).binding;
+    let ignore_readiness_cross_repo = has_external_cross_repo_evidence
+        && cross_repo_report.valid
+        && loaded_evidence.issues.is_empty();
+    let readiness_blockers =
+        collect_land_readiness_blockers(&readiness, ignore_readiness_cross_repo);
+
+    let mut blocked = sync_plan.blocked || archive_plan.blocked || !readiness_blockers.is_empty();
     let mut reasons = Vec::new();
     reasons.extend(sync_plan.reasons.iter().cloned());
     reasons.extend(archive_plan.reasons.iter().cloned());
+    reasons.extend(readiness_blockers);
     reasons.sort();
     reasons.dedup();
 
@@ -967,29 +1097,97 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut archived_to: Option<String> = None;
 
     if execute && !blocked {
-        let changed_paths = sync_changed_paths(&merge_snapshots);
-        let before_sync = file_content_manifest(&root_path, &changed_paths);
-        let changed_files = execute_sync_snapshots(&merge_snapshots)?;
-        sync_mutated = changed_files > 0;
-        if sync_mutated {
-            sync_manifest = sync_mutation_manifest(&root_path, &merge_snapshots, &before_sync);
+        let mut runtime_blocker: Option<String> = None;
+        let current_policy = crate::project_policy::load(&root_path, &policy_args)?;
+        if current_policy.selection != selected_policy.selection {
+            runtime_blocker = Some("selected project policy changed after preflight".to_string());
+        }
+        if runtime_blocker.is_none() {
+            let current_profile = crate::workflow::load_workflow_profile_context(
+                &root_path,
+                selected.layout,
+                &change_name,
+                policy,
+            )?;
+            if current_profile.profile_identity_hash != profile_context.profile_identity_hash {
+                runtime_blocker =
+                    Some("workflow profile facts changed after preflight".to_string());
+            }
+        }
+        if runtime_blocker.is_none() {
+            let current_evidence = load_cross_repo_evidence(&root_path, &evidence_inputs);
+            let current_report = evaluate_change_cross_repo_dependencies(
+                &change_status,
+                &current_evidence.summaries,
+                &policy_hash,
+            );
+            if !current_evidence.issues.is_empty()
+                || current_report.receipt_hash != cross_repo_report.receipt_hash
+                || !current_report.valid
+            {
+                runtime_blocker = Some(
+                    "cross-repo dependency evidence changed or failed after preflight".to_string(),
+                );
+            }
+        }
+        if runtime_blocker.is_none() {
+            let current_probe =
+                observe_gate_probes(&root_path, selected.layout, &change_name, policy);
+            if !current_probe.issues.is_empty() || current_probe.binding != probe_binding {
+                runtime_blocker = Some(
+                    "gate tasks: probe evidence changed or failed after preflight".to_string(),
+                );
+            }
+        }
+        if runtime_blocker.is_none()
+            && (archive_destination.exists() || archive_destination.symlink_metadata().is_ok())
+        {
+            runtime_blocker = Some(format!(
+                "archive destination already exists: {}",
+                archive_destination.display()
+            ));
         }
 
-        let archive_source = PathBuf::from(&change_status.path);
-        let before_paths = tree_content_paths(&root_path, &archive_source)
-            .unwrap_or_else(|_| vec![archive_source.clone()]);
-        let before_archive = file_content_manifest(&root_path, &before_paths);
-        let dest = execute_archive_plan_with_date(
-            &root_path,
-            selected.layout,
-            &change_name,
-            &change_status.path,
-            date_override.as_deref(),
-        )?;
-        archive_mutated = true;
-        archived_to = Some(path_string(&dest));
-        archive_manifest =
-            archive_mutation_manifest(&root_path, &archive_source, &dest, &before_archive);
+        if let Some(reason) = runtime_blocker {
+            blocked = true;
+            reasons.push(reason.clone());
+            reasons.sort();
+            reasons.dedup();
+            sync_plan.blocked = true;
+            sync_plan.reasons.push(reason.clone());
+            sync_plan.reasons.sort();
+            sync_plan.reasons.dedup();
+            sync_plan.actions.clear();
+            archive_plan.blocked = true;
+            archive_plan.reasons.push(reason);
+            archive_plan.reasons.sort();
+            archive_plan.reasons.dedup();
+            archive_plan.actions.clear();
+        } else {
+            let changed_paths = sync_changed_paths(&merge_snapshots);
+            let before_sync = file_content_manifest(&root_path, &changed_paths);
+            let changed_files = execute_sync_snapshots(&merge_snapshots)?;
+            sync_mutated = changed_files > 0;
+            if sync_mutated {
+                sync_manifest = sync_mutation_manifest(&root_path, &merge_snapshots, &before_sync);
+            }
+
+            let archive_source = PathBuf::from(&change_status.path);
+            let before_paths = tree_content_paths(&root_path, &archive_source)
+                .unwrap_or_else(|_| vec![archive_source.clone()]);
+            let before_archive = file_content_manifest(&root_path, &before_paths);
+            let dest = execute_archive_plan_with_date(
+                &root_path,
+                selected.layout,
+                &change_name,
+                &change_status.path,
+                date_override.as_deref(),
+            )?;
+            archive_mutated = true;
+            archived_to = Some(path_string(&dest));
+            archive_manifest =
+                archive_mutation_manifest(&root_path, &archive_source, &dest, &before_archive);
+        }
     }
 
     let merge_bindings = sync_merge_bindings(&root_path, &merge_snapshots);
@@ -1008,6 +1206,8 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "policy": policy.name,
         "policy_hash": policy_hash,
         "policy_selection": selected_policy.selection,
+        "cross_repo_dependencies": cross_repo_report.to_json(),
+        "cross_repo_evidence_issues": loaded_evidence.issues,
         "readiness": readiness,
         "sync": {
             "blocked": sync_plan.blocked,
@@ -1024,6 +1224,64 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         },
     });
     print_json(with_portable_receipt_hash(&root_path, receipt))
+}
+
+fn collect_land_readiness_blockers(
+    readiness: &Value,
+    ignore_cross_repo_blockers: bool,
+) -> Vec<String> {
+    let mut blockers = Vec::new();
+    if readiness["valid"].as_bool() != Some(true) {
+        blockers.push("readiness validation failed".to_string());
+    }
+    if let Some(diagnostics) = readiness["diagnostics"].as_array() {
+        for diagnostic in diagnostics {
+            if let Some(msg) = diagnostic.as_str() {
+                blockers.push(format!("readiness diagnostic: {msg}"));
+            }
+        }
+    }
+    if let Some(items) = readiness["blockers"].as_array() {
+        for item in items {
+            let stage = item["stage"].as_str().unwrap_or("unknown");
+            let code = item["code"].as_str().unwrap_or("unknown");
+            let message = item["message"].as_str().unwrap_or("blocked");
+            if stage == "completion" && code == "observation.unavailable" {
+                continue;
+            }
+            if ignore_cross_repo_blockers && message.contains("cross_repo_dependency.") {
+                continue;
+            }
+            blockers.push(format!("readiness {stage}: {code}: {message}"));
+        }
+    }
+    if let Some(stages) = readiness["stages"].as_array() {
+        for stage in stages {
+            let stage_name = stage["stage"].as_str().unwrap_or("unknown");
+            let state = stage["state"].as_str().unwrap_or("unavailable");
+            if matches!(stage_name, "artifact" | "proposal" | "design" | "tasks")
+                && !matches!(state, "ready" | "not_applicable")
+            {
+                blockers.push(format!("readiness {stage_name}: state is {state}"));
+            }
+            if matches!(stage_name, "sync" | "archive") {
+                if let Some(stage_reasons) = stage["decision"]["reasons"].as_array() {
+                    for reason in stage_reasons {
+                        if let Some(msg) = reason.as_str() {
+                            if ignore_cross_repo_blockers && msg.contains("cross_repo_dependency.")
+                            {
+                                continue;
+                            }
+                            blockers.push(msg.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    blockers.sort();
+    blockers.dedup();
+    blockers
 }
 
 fn today_utc_yyyy_mm_dd() -> Result<String, Box<dyn Error>> {
@@ -1100,11 +1358,40 @@ pub(crate) fn run_advisory(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "footprints" => concurrent_change_footprints::run(rest),
         "convergence" => convergence::run(rest),
         "requirement-contract" => typed_requirement_contracts::run(rest),
-        "prose" => prose::run(rest),
+        "prose" => run_advisory_prose(rest),
         unknown => Err(format!(
             "unknown advisory subcommand: {unknown}\n\nrun `cairn advisory --help` for grouped advisory commands"
         )
         .into()),
+    }
+}
+
+fn run_advisory_prose(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let Some((command, options)) = args.split_first() else {
+        return Err("advisory prose requires check, verify, or profiles export --check".into());
+    };
+    match command.as_str() {
+        "check" | "verify" => prose::run(args),
+        "profiles" if options.first().is_some_and(|option| option == "export") => {
+            let export_args = &options[1..];
+            reject_unknown_options_with_flags(
+                export_args,
+                &["--source", "--output"],
+                &["--check"],
+            )?;
+            reject_positional_arguments(export_args)?;
+            if !has_flag(export_args, "--check") {
+                return Err(
+                    "`cairn advisory` is read-only; `prose profiles export` requires `--check` under `advisory` (use `cairn prose profiles export` to write)"
+                        .into(),
+                );
+            }
+            prose::run(args)
+        }
+        _ => Err(
+            "`cairn advisory prose` is read-only; use `check`, `verify`, or `profiles export --check`"
+                .into(),
+        ),
     }
 }
 
@@ -1271,7 +1558,7 @@ fn print_subcommand_help(command: &str) {
              and --merge-safety (disjoint open footprints + policy/tool pin parity)."
         }
         "land" => {
-            "usage: cairn land <change> [--root PATH] [--policy PATH] [--date YYYY-MM-DD | --today] [--execute]\n\n\
+            "usage: cairn land <change> [--root PATH] [--policy PATH] [--cross-repo-evidence FILE|DIR ...] [--date YYYY-MM-DD | --today] [--execute]\n\n\
              Preview or execute readiness -> sync -> archive for a completed change."
         }
         "collab" => {

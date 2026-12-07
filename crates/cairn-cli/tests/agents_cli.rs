@@ -633,3 +633,56 @@ fn pointer_preview_execute_idempotent_drift_and_refusals() -> Result<(), Box<dyn
     fs::remove_dir_all(home)?;
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn pointer_execute_preserves_existing_unix_file_permissions() -> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let work = temp_dir("pointer-perms")?;
+    let home = temp_dir("pointer-perms-home")?;
+    copy_dir_recursive(&repo_root().join("fixtures/agents-cli/repo"), &work)?;
+
+    let target = work.join("AGENTS.md");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o600))?;
+
+    let preview = Command::new(cairn_bin())
+        .args(["agent", "workflow", "pointer", "--root"])
+        .arg(&work)
+        .env("HOME", &home)
+        .output()?;
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview_val: Value = serde_json::from_slice(&preview.stdout)?;
+    let plan_hash = preview_val["plan_hash"]
+        .as_str()
+        .ok_or("plan_hash")?
+        .to_string();
+
+    let exec = Command::new(cairn_bin())
+        .args(["agent", "workflow", "pointer", "--root"])
+        .arg(&work)
+        .args(["--execute", "--plan-hash", &plan_hash])
+        .env("HOME", &home)
+        .output()?;
+    assert!(
+        exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exec.stderr)
+    );
+    let exec_val: Value = serde_json::from_slice(&exec.stdout)?;
+    assert_eq!(exec_val["mutated"], true);
+
+    let mode = fs::metadata(&target)?.permissions().mode() & 0o777;
+    assert_eq!(
+        mode, 0o600,
+        "expected AGENTS.md mode 0o600 to be preserved, got {mode:#o}"
+    );
+
+    fs::remove_dir_all(work)?;
+    fs::remove_dir_all(home)?;
+    Ok(())
+}

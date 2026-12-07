@@ -346,3 +346,199 @@ fn grouped_namespaces_completions_help_typo_and_readiness_arg_order() -> Result<
 
     Ok(())
 }
+
+fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> Result<(), Box<dyn Error>> {
+    let mut stack = vec![(src.to_path_buf(), dst.to_path_buf())];
+    while let Some((s, d)) = stack.pop() {
+        fs::create_dir_all(&d)?;
+        for entry in fs::read_dir(&s)? {
+            let entry = entry?;
+            let sp = entry.path();
+            let dp = d.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                stack.push((sp, dp));
+            } else {
+                fs::copy(&sp, &dp)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn land_execute_blocks_missing_evidence_and_archive_collision_with_zero_mutation(
+) -> Result<(), Box<dyn Error>> {
+    // (a) Missing cross-repo evidence blocks `land --execute` with zero mutation
+    let work_ev = temp_dir("land-blocked-evidence")?;
+    copy_dir_all(&repo_root().join("fixtures/archive-ready"), &work_ev)?;
+    let matrix: Value = serde_json::from_slice(&fs::read(
+        repo_root().join("fixtures/cross-repo-dependencies/matrix.json"),
+    )?)?;
+    let row = &matrix["positive"][0];
+    fs::write(
+        work_ev.join(".cairn/changes/ready/metadata.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "cross_repo_dependencies": [row["dependency"].clone()]
+        }))?,
+    )?;
+    let accepted_path = work_ev.join(".cairn/specs/demo/spec.md");
+    let accepted_before = fs::read_to_string(&accepted_path)?;
+
+    let blocked_exec = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work_ev)
+        .args(["--date", "2026-12-06", "--execute"])
+        .output()?;
+    assert!(
+        blocked_exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&blocked_exec.stderr)
+    );
+    let blocked_val: Value = serde_json::from_slice(&blocked_exec.stdout)?;
+    assert_eq!(blocked_val["blocked"], true);
+    assert_eq!(blocked_val["executed"], false);
+    assert_eq!(blocked_val["mutated"], false);
+    assert_eq!(fs::read_to_string(&accepted_path)?, accepted_before);
+    assert!(work_ev.join(".cairn/changes/ready").exists());
+    assert!(!work_ev.join(".cairn/archive/2026-12-06-ready").exists());
+
+    // Passing valid `--cross-repo-evidence` unblocks and executes `land`
+    let summary_path = work_ev.join("upstream.json");
+    fs::write(&summary_path, serde_json::to_vec_pretty(&row["evidence"])?)?;
+    let unblocked_exec = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work_ev)
+        .args(["--cross-repo-evidence", "upstream.json"])
+        .args(["--date", "2026-12-06", "--execute"])
+        .output()?;
+    assert!(
+        unblocked_exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&unblocked_exec.stderr)
+    );
+    let unblocked_val: Value = serde_json::from_slice(&unblocked_exec.stdout)?;
+    assert_eq!(unblocked_val["blocked"], false, "{unblocked_val:#}");
+    assert_eq!(unblocked_val["executed"], true);
+    assert_eq!(unblocked_val["mutated"], true);
+    assert!(work_ev.join(".cairn/archive/2026-12-06-ready").exists());
+
+    // (b) Existing archive destination refuses `land --execute` BEFORE modifying accepted specs
+    let work_col = temp_dir("land-archive-collision")?;
+    copy_dir_all(&repo_root().join("fixtures/archive-ready"), &work_col)?;
+    let accepted_col = work_col.join(".cairn/specs/demo/spec.md");
+    let accepted_col_before = fs::read_to_string(&accepted_col)?;
+    let collision_dir = work_col.join(".cairn/archive/2026-12-06-ready");
+    fs::create_dir_all(&collision_dir)?;
+    fs::write(collision_dir.join("marker.txt"), "existing")?;
+
+    let collision_exec = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work_col)
+        .args(["--date", "2026-12-06", "--execute"])
+        .output()?;
+    assert!(
+        collision_exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&collision_exec.stderr)
+    );
+    let col_val: Value = serde_json::from_slice(&collision_exec.stdout)?;
+    assert_eq!(col_val["blocked"], true);
+    assert_eq!(col_val["executed"], false);
+    assert_eq!(col_val["mutated"], false);
+    assert_eq!(col_val["sync"]["mutated"], false);
+    assert_eq!(col_val["archive"]["blocked"], true);
+    assert!(col_val["reasons"]
+        .as_array()
+        .is_some_and(|reasons| reasons.iter().any(|r| r
+            .as_str()
+            .unwrap_or_default()
+            .contains("archive destination already exists"))));
+    assert_eq!(fs::read_to_string(&accepted_col)?, accepted_col_before);
+    assert!(work_col.join(".cairn/changes/ready").exists());
+    assert_eq!(
+        fs::read_to_string(collision_dir.join("marker.txt"))?,
+        "existing"
+    );
+
+    fs::remove_dir_all(work_ev)?;
+    fs::remove_dir_all(work_col)?;
+    Ok(())
+}
+
+#[test]
+fn merge_safety_fails_closed_on_malformed_footprint_and_symlinked_policy(
+) -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("merge-safety-fail-closed")?;
+    init_minimal_repo(&work)?;
+
+    let change_dir = work.join(".cairn/changes/broken-fp");
+    fs::create_dir_all(&change_dir)?;
+    fs::write(
+        change_dir.join("proposal.md"),
+        "## Why\nBroken footprint.\n",
+    )?;
+    fs::write(change_dir.join("design.md"), "## Context\nDesign.\n")?;
+    fs::write(change_dir.join("tasks.md"), "- [ ] Task\n")?;
+    fs::write(change_dir.join("footprint.json"), "{not valid json")?;
+
+    let malformed_out = cairn()
+        .args(["check", "--merge-safety", "--root"])
+        .arg(&work)
+        .output()?;
+    assert!(!malformed_out.status.success());
+    let malformed_val: Value = serde_json::from_slice(&malformed_out.stdout)?;
+    assert_eq!(malformed_val["merge_safety"]["passed"], false);
+    assert!(malformed_val["merge_safety"]["declaration_errors"]
+        .as_array()
+        .is_some_and(|errs| !errs.is_empty()));
+
+    #[cfg(unix)]
+    {
+        fs::remove_file(change_dir.join("footprint.json"))?;
+        let target_policy = work.join("real-policy.json");
+        let mut policy_val: Value = serde_json::from_slice(&fs::read(
+            repo_root().join("cairn-policy/generated/cairn-policy.json"),
+        )?)?;
+        policy_val["min_cairn_version"] = Value::String("99.0.0".to_string());
+        fs::write(&target_policy, serde_json::to_vec(&policy_val)?)?;
+        let symlink_policy = work.join("symlink-policy.json");
+        std::os::unix::fs::symlink(&target_policy, &symlink_policy)?;
+
+        let sym_out = cairn()
+            .args(["check", "--merge-safety", "--root"])
+            .arg(&work)
+            .arg("--policy")
+            .arg(&symlink_policy)
+            .output()?;
+        assert!(!sym_out.status.success());
+        let sym_val: Value = serde_json::from_slice(&sym_out.stdout)?;
+        assert_eq!(sym_val["merge_safety"]["passed"], false);
+        assert_eq!(sym_val["merge_safety"]["policy_pin"]["compatible"], false);
+        // Must not read through the symlink to populate min_cairn_version
+        assert_eq!(
+            sym_val["merge_safety"]["policy_pin"]["min_cairn_version"],
+            Value::Null
+        );
+    }
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}
+
+#[test]
+fn advisory_prose_rejects_mutating_profiles_export_without_check() -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("advisory-prose-readonly")?;
+    let out_file = work.join("exported-prose.json");
+
+    let denied = cairn()
+        .args(["advisory", "prose", "profiles", "export", "--output"])
+        .arg(&out_file)
+        .output()?;
+    assert!(!denied.status.success());
+    let stderr = String::from_utf8_lossy(&denied.stderr);
+    assert!(stderr.contains("read-only"), "{stderr}");
+    assert!(!out_file.exists(), "must not write output file");
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}

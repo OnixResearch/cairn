@@ -1195,6 +1195,54 @@ fn policy_domain_slice_digests_are_stable_and_isolated() {
 }
 
 #[test]
+fn ambient_annotations_and_annotation_drift_are_classified_into_known_slice() {
+    assert_eq!(policy_field_domain("ambient_annotations"), Some("evidence"));
+    assert_eq!(policy_field_domain("annotation_drift"), Some("evidence"));
+
+    let mut with_annotations = generated_policy_value();
+    with_annotations["ambient_annotations"] = serde_json::json!({
+        "version": 1,
+        "close": { "self_session": true, "fixed_requires_ref": true, "decisions": "declared-human" },
+        "max_line_bytes": 65536,
+        "max_log_bytes": 1048576,
+        "max_records": 4096,
+        "max_depth": 32
+    });
+    with_annotations["annotation_drift"] = serde_json::json!({
+        "version": 1,
+        "default_mode": "advisory",
+        "default_block_on": []
+    });
+
+    let baseline = compute_policy_slice_digests(&with_annotations);
+    assert!(
+        baseline.unknown_fields.is_empty(),
+        "ambient_annotations and annotation_drift must not be unknown: {:?}",
+        baseline.unknown_fields
+    );
+    assert!(baseline
+        .evidence
+        .fields
+        .contains(&"ambient_annotations".to_string()));
+    assert!(baseline
+        .evidence
+        .fields
+        .contains(&"annotation_drift".to_string()));
+
+    let mut mutated_ambient = with_annotations.clone();
+    mutated_ambient["ambient_annotations"]["max_records"] = serde_json::json!(2048);
+    let after_ambient = compute_policy_slice_digests(&mutated_ambient);
+    assert_ne!(after_ambient.evidence.blake3, baseline.evidence.blake3);
+    assert_eq!(after_ambient.core.blake3, baseline.core.blake3);
+
+    let mut mutated_drift = with_annotations;
+    mutated_drift["annotation_drift"]["default_mode"] = serde_json::json!("required");
+    let after_drift = compute_policy_slice_digests(&mutated_drift);
+    assert_ne!(after_drift.evidence.blake3, baseline.evidence.blake3);
+    assert_eq!(after_drift.core.blake3, baseline.core.blake3);
+}
+
+#[test]
 fn forward_compatible_unknown_section_and_version_skew_diagnostics() {
     let mut with_unknown = generated_policy_value();
     with_unknown["future_experimental_policy"] = serde_json::json!({ "enabled": true });

@@ -371,3 +371,162 @@ fn validate_honors_opt_in_capability_payload_budget_policy() -> Result<(), Box<d
             .contains("missing_capability_payload")));
     Ok(())
 }
+
+#[test]
+fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result<(), Box<dyn Error>>
+{
+    let dir = TempDir::create("cli-mcp-budget-parity")?;
+    fs::create_dir_all(dir.path().join(".cairn/specs/core"))?;
+    fs::write(
+        dir.path().join(".cairn/specs/core/spec.md"),
+        "# Core Spec\n\n## Requirements\n\n### Requirement: Bounded check\nr[core.bounded] System SHALL verify inputs deterministically.\n\n#### Scenario: Valid input\nr[core.bounded.ok]\n- **GIVEN** valid input\n- **WHEN** checked\n- **THEN** validation succeeds\n",
+    )?;
+    let valid_tasks = "- [ ] [serial] r[core.demo] Add receipt\n";
+    write_change_dir(
+        dir.path(),
+        "cross-repo-ceremony",
+        "# Why\n\nAdds plumbing.\n\n# What Changes\n\n- Add receipt.\n",
+        valid_tasks,
+        Some(serde_json::json!({
+            "cross_repo_targets": ["repo-a", "repo-b"],
+            "adds_cross_repo_plumbing": true
+        })),
+    )?;
+    fs::write(
+        dir.path()
+            .join(".cairn/changes/cross-repo-ceremony/specs/core/spec.md"),
+        "## ADDED Requirements\n\n### Requirement: Demo behavior\nr[core.demo] System SHALL stay bounded.\n\n#### Scenario: Nominal\nr[core.demo.ok]\n- **GIVEN** a request\n- **WHEN** evaluated\n- **THEN** it passes\n",
+    )?;
+
+    let mut policy = generated_policy_value()?;
+    policy["capability_payload_budget"] = serde_json::json!({
+        "enabled": true,
+        "max_cross_repo_targets": 2,
+        "enforcement": "error"
+    });
+    let policy_path = dir.path().join("budget-policy.json");
+    fs::write(&policy_path, serde_json::to_string_pretty(&policy)?)?;
+
+    // Rejection parity: CLI validate + gate proposal vs MCP cairn_validate + cairn_gate
+    let cli_val_fail = cairn()
+        .args(["validate", "--root"])
+        .arg(dir.path())
+        .arg("--policy")
+        .arg(&policy_path)
+        .output()?;
+    assert!(cli_val_fail.status.success());
+    let cli_val_fail_json: Value = serde_json::from_slice(&cli_val_fail.stdout)?;
+
+    let mcp_val_input = serde_json::json!({
+        "root": dir.path(),
+        "policy": policy_path,
+    })
+    .to_string();
+    let mcp_val_fail = cairn()
+        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .output()?;
+    assert!(mcp_val_fail.status.success());
+    let mcp_val_fail_json: Value = serde_json::from_slice(&mcp_val_fail.stdout)?;
+    let mcp_val_fail_receipt = &mcp_val_fail_json["structuredContent"];
+
+    assert_eq!(cli_val_fail_json["valid"], false);
+    assert_eq!(mcp_val_fail_receipt["valid"], false);
+    assert_eq!(
+        cli_val_fail_json["change_issues"],
+        mcp_val_fail_receipt["change_issues"]
+    );
+    assert_eq!(cli_val_fail_json["issues"], mcp_val_fail_receipt["issues"]);
+
+    let cli_gate_fail = cairn()
+        .args(["gate", "proposal", "cross-repo-ceremony", "--root"])
+        .arg(dir.path())
+        .arg("--policy")
+        .arg(&policy_path)
+        .output()?;
+    assert!(cli_gate_fail.status.success());
+    let cli_gate_fail_json: Value = serde_json::from_slice(&cli_gate_fail.stdout)?;
+
+    let mcp_gate_input = serde_json::json!({
+        "root": dir.path(),
+        "policy": policy_path,
+        "change": "cross-repo-ceremony",
+        "stage": "proposal",
+    })
+    .to_string();
+    let mcp_gate_fail = cairn()
+        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .output()?;
+    assert!(mcp_gate_fail.status.success());
+    let mcp_gate_fail_json: Value = serde_json::from_slice(&mcp_gate_fail.stdout)?;
+    let mcp_gate_fail_receipt = &mcp_gate_fail_json["structuredContent"];
+
+    assert_eq!(cli_gate_fail_json["verdict"], "FAIL");
+    assert_eq!(mcp_gate_fail_receipt["verdict"], "FAIL");
+    assert_eq!(
+        cli_gate_fail_json["issues"],
+        mcp_gate_fail_receipt["issues"]
+    );
+    assert!(mcp_gate_fail_receipt["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "cairn.gate.capability_payload_budget"));
+
+    // Pass parity once Capability Payload + Scope Justification are added
+    fs::write(
+        dir.path()
+            .join(".cairn/changes/cross-repo-ceremony/proposal.md"),
+        "# Why\n\nAdds typed receipt.\n\n## Capability Payload\n\nUnblocks end-to-end verification across repo-a and repo-b.\n\n## Scope Justification\n\nRequires coordinated schema rollout across repo-a and repo-b.\n\n# What Changes\n\n- Add receipt.\n",
+    )?;
+
+    let cli_val_pass = cairn()
+        .args(["validate", "--root"])
+        .arg(dir.path())
+        .arg("--policy")
+        .arg(&policy_path)
+        .output()?;
+    assert!(cli_val_pass.status.success());
+    let cli_val_pass_json: Value = serde_json::from_slice(&cli_val_pass.stdout)?;
+
+    let mcp_val_pass = cairn()
+        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .output()?;
+    assert!(mcp_val_pass.status.success());
+    let mcp_val_pass_json: Value = serde_json::from_slice(&mcp_val_pass.stdout)?;
+    let mcp_val_pass_receipt = &mcp_val_pass_json["structuredContent"];
+
+    assert_eq!(cli_val_pass_json["valid"], true, "{cli_val_pass_json:#}");
+    assert_eq!(
+        mcp_val_pass_receipt["valid"], true,
+        "{mcp_val_pass_receipt:#}"
+    );
+    assert_eq!(
+        cli_val_pass_json["change_issues"],
+        mcp_val_pass_receipt["change_issues"]
+    );
+
+    let cli_gate_pass = cairn()
+        .args(["gate", "proposal", "cross-repo-ceremony", "--root"])
+        .arg(dir.path())
+        .arg("--policy")
+        .arg(&policy_path)
+        .output()?;
+    assert!(cli_gate_pass.status.success());
+    let cli_gate_pass_json: Value = serde_json::from_slice(&cli_gate_pass.stdout)?;
+
+    let mcp_gate_pass = cairn()
+        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .output()?;
+    assert!(mcp_gate_pass.status.success());
+    let mcp_gate_pass_json: Value = serde_json::from_slice(&mcp_gate_pass.stdout)?;
+    let mcp_gate_pass_receipt = &mcp_gate_pass_json["structuredContent"];
+
+    assert_eq!(cli_gate_pass_json["verdict"], "PASS");
+    assert_eq!(mcp_gate_pass_receipt["verdict"], "PASS");
+    assert_eq!(
+        cli_gate_pass_json["issues"],
+        mcp_gate_pass_receipt["issues"]
+    );
+
+    Ok(())
+}
