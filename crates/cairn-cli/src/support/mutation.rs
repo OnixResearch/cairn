@@ -172,14 +172,12 @@ pub(crate) fn execute_archive_plan(
     execute_archive_plan_with_date(root, layout, change, change_path, None)
 }
 
-pub(crate) fn execute_archive_plan_with_date(
+pub(crate) fn resolve_archive_destination(
     root: &Path,
     layout: LifecycleLayout,
     change: &str,
-    change_path: &str,
     date_override: Option<&str>,
 ) -> Result<PathBuf, Box<dyn Error>> {
-    let source = PathBuf::from(change_path);
     let archive_date = match date_override {
         Some(date) => {
             if !is_archive_date(date) {
@@ -191,10 +189,21 @@ pub(crate) fn execute_archive_plan_with_date(
         }
         None => archive_date()?,
     };
-    let destination = root
+    Ok(root
         .join(archive_dir(layout))
-        .join(format!("{archive_date}-{change}"));
-    if destination.exists() {
+        .join(format!("{archive_date}-{change}")))
+}
+
+pub(crate) fn execute_archive_plan_with_date(
+    root: &Path,
+    layout: LifecycleLayout,
+    change: &str,
+    change_path: &str,
+    date_override: Option<&str>,
+) -> Result<PathBuf, Box<dyn Error>> {
+    let source = PathBuf::from(change_path);
+    let destination = resolve_archive_destination(root, layout, change, date_override)?;
+    if destination.exists() || destination.symlink_metadata().is_ok() {
         return Err(format!(
             "archive destination already exists: {}",
             destination.display()

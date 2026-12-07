@@ -90,8 +90,8 @@ pub(crate) use layout::{
 pub(crate) use mutation::{
     archive_mutation_manifest, execute_archive_plan, execute_archive_plan_with_date,
     execute_sync_snapshots, is_archive_date, load_sync_merge_snapshots,
-    load_sync_merge_snapshots_with_budget, sync_changed_paths, sync_merge_bindings,
-    sync_merge_blockers, sync_mutation_manifest,
+    load_sync_merge_snapshots_with_budget, resolve_archive_destination, sync_changed_paths,
+    sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
 };
 pub(crate) use paths::{
     collect_files, file_content_manifest, is_safe_relative_reference, path_string,

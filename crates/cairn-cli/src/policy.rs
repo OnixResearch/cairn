@@ -196,6 +196,20 @@ pub(crate) fn collect_capability_payload_inputs(
     Ok(inputs)
 }
 
+pub(crate) fn capability_payload_budget_errors(
+    root: &Path,
+    layout: LifecycleLayout,
+    changes: &[ChangeStatus],
+    policy: &cairn_core::Policy,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    if !policy.capability_payload_budget.enabled {
+        return Ok(Vec::new());
+    }
+    let inputs = collect_capability_payload_inputs(root, layout, changes)?;
+    let report = evaluate_capability_payload_budget(&policy.capability_payload_budget, &inputs);
+    Ok(report.errors)
+}
+
 fn read_optional_source_text(
     reader: &mut SourceReader,
     relative: &Path,

@@ -230,6 +230,12 @@ pub(super) fn mcp_validate(input: &Value) -> Result<Value, Box<dyn Error>> {
                 .map(|blocker| format!("{change}: {blocker}")),
         );
     }
+    change_issues.extend(crate::policy::capability_payload_budget_errors(
+        &root,
+        selected.layout,
+        &status.changes,
+        &policy,
+    )?);
     change_issues.extend(loaded_evidence.issues.iter().cloned());
     change_issues.sort();
     change_issues.dedup();
@@ -329,7 +335,23 @@ pub(super) fn mcp_gate(input: &Value) -> Result<Value, Box<dyn Error>> {
             readiness_causes: Vec::new(),
         }
     };
-    let report = finalize_gate_report(report, probe_evidence.issues);
+    let mut external_issues = probe_evidence.issues;
+    if matches!(stage, GateStage::Proposal) {
+        for message in crate::policy::capability_payload_budget_errors(
+            &root,
+            selected.layout,
+            std::slice::from_ref(&snapshot.change),
+            &policy,
+        )? {
+            external_issues.push(cairn_core::GateIssue {
+                code: "cairn.gate.capability_payload_budget".to_string(),
+                message,
+                scope: policy.gate_finding_scope.clone(),
+                promoted: policy.gate_finding_promoted.clone(),
+            });
+        }
+    }
+    let report = finalize_gate_report(report, external_issues);
     let mut gate_input = gate_input_json(selected.layout, stage, &policy, &snapshot);
     gate_input["probe_evidence"] = probe_evidence.binding;
     if !profile_context.selection.compatibility_fallback {

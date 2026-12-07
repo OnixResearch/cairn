@@ -62,17 +62,13 @@ pub(crate) fn run_gate(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     } else {
         Value::Null
     };
-    if matches!(stage, GateStage::Proposal) && policy.capability_payload_budget.enabled {
-        let inputs = crate::policy::collect_capability_payload_inputs(
+    if matches!(stage, GateStage::Proposal) {
+        for message in crate::policy::capability_payload_budget_errors(
             &root,
             selected.layout,
             std::slice::from_ref(&snapshot.change),
-        )?;
-        let budget_report = cairn_core::evaluate_capability_payload_budget(
-            &policy.capability_payload_budget,
-            &inputs,
-        );
-        for message in budget_report.errors {
+            &policy,
+        )? {
             external_issues.push(GateIssue {
                 code: "cairn.gate.capability_payload_budget".to_string(),
                 message,

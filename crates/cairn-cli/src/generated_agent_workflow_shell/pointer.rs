@@ -192,6 +192,15 @@ fn append_target_atomically(
     if has_symlink_component(root, relative)? {
         return Err(format!("symlink refused for {}", relative.display()).into());
     }
+    let prior_meta = root.metadata_nofollow(relative)?;
+    if prior_meta.file_type().is_symlink() || !prior_meta.is_file() {
+        return Err(format!("non-regular target refused for {}", relative.display()).into());
+    }
+    #[cfg(unix)]
+    let prior_mode = {
+        use cap_std::fs::PermissionsExt;
+        prior_meta.permissions().mode()
+    };
     let prior_bytes = root.read_bounded(relative, max_bytes)?;
     if blake3_hex(&prior_bytes) != expected_prior_blake3 {
         return Err(format!("target {} drifted before write", relative.display()).into());
@@ -204,6 +213,9 @@ fn append_target_atomically(
         .into());
     }
     let tmp_path = temp_pointer_path(relative, expected_planned_blake3);
+    #[cfg(unix)]
+    root.write_new_with_mode(&tmp_path, planned_bytes, prior_mode)?;
+    #[cfg(not(unix))]
     root.write_new(&tmp_path, planned_bytes)?;
     if let Err(err) = root.rename(&tmp_path, root, relative) {
         let _ = root.remove_file(&tmp_path);

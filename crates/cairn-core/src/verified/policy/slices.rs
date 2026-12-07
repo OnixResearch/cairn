@@ -100,6 +100,8 @@ pub fn policy_field_domain(field: &str) -> Option<&'static str> {
         | "determinism_replay_policy"
         | "determinism_surface_inventory"
         | "probe_policy"
+        | "ambient_annotations"
+        | "annotation_drift"
         | "function_address_gate"
         | "stack_provenance_gate"
         | "workspace_contract_matrix_gate"
