@@ -136,6 +136,8 @@ pub(crate) const ALL_TOP_LEVEL_COMMANDS: &[&str] = &[
     "workspace-contract",
     "rename-classification",
     "migrate",
+    "index",
+    "lsp",
     "mcp",
     "gate",
     "gate-context",

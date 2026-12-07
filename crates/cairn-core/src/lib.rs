@@ -25,6 +25,7 @@ pub use verified::concurrent_change_footprints;
 pub use verified::concurrent_change_footprints::*;
 pub use verified::convergence;
 pub use verified::convergence::*;
+pub use verified::lsp_core;
 pub use verified::refinement_typed_dependencies;
 pub use verified::refinement_typed_dependencies::*;
 pub use verified::requirement_consistency;
@@ -40,6 +41,7 @@ pub use verified::typed_requirement_contracts;
 pub use verified::typed_requirement_contracts::*;
 pub use verified::workflow_obligations;
 pub use verified::workflow_obligations::*;
+pub use verified::workspace_index;
 
 mod api;
 pub use api::*;

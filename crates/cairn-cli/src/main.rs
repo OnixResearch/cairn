@@ -29,6 +29,7 @@ mod lifecycle;
 mod lifecycle_data;
 mod lifecycle_store;
 mod lifecycle_store_shell;
+mod lsp;
 mod machine;
 mod mcp;
 mod migration;
@@ -80,6 +81,7 @@ mod workflow;
 mod workflow_obligations;
 mod worksets;
 mod workspace_contract_matrix;
+mod workspace_index;
 
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules]
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules.visible_boundaries]
@@ -350,6 +352,8 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
             rename_classification::run_rename_classification(args.collect())?
         }
         "migrate" => migration::run_migrate(args.collect())?,
+        "index" => workspace_index::run_index(args.collect())?,
+        "lsp" => lsp::run_lsp(args.collect())?,
         "mcp" => run_mcp(args.collect())?,
         "gate" => lifecycle::run_gate(args.collect())?,
         "gate-context" => {
