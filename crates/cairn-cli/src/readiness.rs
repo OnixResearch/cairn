@@ -19,89 +19,110 @@ use std::{
 };
 
 pub(crate) fn run_readiness(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let change = args
-        .first()
-        .filter(|change| !change.is_empty())
-        .ok_or("readiness requires a change")?;
-    let mut input = json!({"change": change});
-    let mut format = "json";
+    let mut change: Option<String> = None;
+    let mut input = json!({});
+    let mut format = String::from("json");
     let mut format_seen = false;
-    let mut view = "full";
+    let mut view = String::from("full");
     let mut view_seen = false;
-    let mut pairs = args[1..].chunks_exact(2);
-    for pair in &mut pairs {
-        if pair[1].is_empty() || pair[1].starts_with("--") {
-            return Err("readiness options require values".into());
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg.starts_with("--") {
+            let Some(val) = args.get(index + 1) else {
+                return Err("readiness options require values".into());
+            };
+            if val.is_empty() || val.starts_with("--") {
+                return Err("readiness options require values".into());
+            }
+            match arg.as_str() {
+                "--root" => {
+                    set_readiness_string(&mut input, "root", val)?;
+                }
+                "--policy" => {
+                    set_readiness_string(&mut input, "policy", val)?;
+                }
+                "--contract" => {
+                    set_readiness_string(&mut input, "contract", val)?;
+                }
+                "--results" => {
+                    set_readiness_string(&mut input, "results", val)?;
+                }
+                "--subject-hash" => {
+                    set_readiness_string(&mut input, "subject_hash", val)?;
+                }
+                "--cross-repo-evidence" => {
+                    if input.get("cross_repo_evidence").is_none() {
+                        input["cross_repo_evidence"] = json!([]);
+                    }
+                    input["cross_repo_evidence"]
+                        .as_array_mut()
+                        .expect("array initialized")
+                        .push(json!(val));
+                }
+                "--format" => {
+                    if format_seen {
+                        return Err("duplicate readiness option".into());
+                    }
+                    format_seen = true;
+                    format = val.clone();
+                }
+                "--view" => {
+                    if view_seen {
+                        return Err("duplicate readiness option".into());
+                    }
+                    view_seen = true;
+                    view = val.clone();
+                    input["view"] = json!(view);
+                }
+                "--max-bytes" | "--max-entries" => {
+                    let key = if arg == "--max-bytes" {
+                        "max_bytes"
+                    } else {
+                        "max_entries"
+                    };
+                    if input.get(key).is_some() {
+                        return Err("duplicate readiness option".into());
+                    }
+                    input[key] =
+                        json!(val.parse::<u64>().map_err(|_| "invalid readiness budget")?);
+                }
+                "--detail-kind" | "--detail-id" | "--expected-receipt" => {
+                    let key = match arg.as_str() {
+                        "--detail-kind" => "kind",
+                        "--detail-id" => "id",
+                        _ => "expected_receipt",
+                    };
+                    if input["detail"].get(key).is_some() {
+                        return Err("duplicate readiness option".into());
+                    }
+                    input["detail"][key] = json!(val);
+                }
+                unknown => {
+                    return Err(format!(
+                        "unknown readiness option {unknown} (usage: cairn readiness <change> [--root PATH] [--policy PATH])"
+                    )
+                    .into());
+                }
+            }
+            index += 2;
+        } else if arg.is_empty() {
+            return Err("readiness requires a change".into());
+        } else if change.is_none() {
+            change = Some(arg.clone());
+            index += 1;
+        } else {
+            return Err(format!(
+                "unexpected argument '{arg}' (usage: cairn readiness <change> [--root PATH] [--policy PATH])"
+            )
+            .into());
         }
-        let key = match pair[0].as_str() {
-            "--root" => "root",
-            "--policy" => "policy",
-            "--contract" => "contract",
-            "--results" => "results",
-            "--subject-hash" => "subject_hash",
-            "--cross-repo-evidence" => {
-                if input.get("cross_repo_evidence").is_none() {
-                    input["cross_repo_evidence"] = json!([]);
-                }
-                input["cross_repo_evidence"]
-                    .as_array_mut()
-                    .expect("array initialized")
-                    .push(json!(pair[1]));
-                continue;
-            }
-            "--format" => {
-                if format_seen {
-                    return Err("duplicate readiness option".into());
-                }
-                format_seen = true;
-                format = &pair[1];
-                continue;
-            }
-            "--view" => {
-                if view_seen {
-                    return Err("duplicate readiness option".into());
-                }
-                view_seen = true;
-                view = &pair[1];
-                input["view"] = json!(view);
-                continue;
-            }
-            "--max-bytes" | "--max-entries" => {
-                let key = if pair[0] == "--max-bytes" {
-                    "max_bytes"
-                } else {
-                    "max_entries"
-                };
-                if input.get(key).is_some() {
-                    return Err("duplicate readiness option".into());
-                }
-                input[key] = json!(pair[1]
-                    .parse::<u64>()
-                    .map_err(|_| "invalid readiness budget")?);
-                continue;
-            }
-            "--detail-kind" | "--detail-id" | "--expected-receipt" => {
-                let key = match pair[0].as_str() {
-                    "--detail-kind" => "kind",
-                    "--detail-id" => "id",
-                    _ => "expected_receipt",
-                };
-                if input["detail"].get(key).is_some() {
-                    return Err("duplicate readiness option".into());
-                }
-                input["detail"][key] = json!(pair[1]);
-                continue;
-            }
-            _ => return Err("unsupported readiness option (inspection cannot execute)".into()),
-        };
-        if input.get(key).is_some() {
-            return Err("duplicate readiness option".into());
-        }
-        input[key] = json!(pair[1]);
     }
-    if !pairs.remainder().is_empty()
-        || !matches!(format, "json" | "summary")
-        || !matches!(view, "full" | "agent")
+    let change = change.ok_or(
+        "readiness requires a change (usage: cairn readiness <change> [--root PATH] [--policy PATH])",
+    )?;
+    input["change"] = json!(change);
+    if !matches!(format.as_str(), "json" | "summary") || !matches!(view.as_str(), "full" | "agent")
     {
         return Err("invalid readiness options".into());
     }
@@ -139,6 +160,14 @@ pub(crate) fn run_readiness(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             );
         }
     }
+    Ok(())
+}
+
+fn set_readiness_string(input: &mut Value, key: &str, val: &str) -> Result<(), Box<dyn Error>> {
+    if input.get(key).is_some() {
+        return Err("duplicate readiness option".into());
+    }
+    input[key] = json!(val);
     Ok(())
 }
 

@@ -1,0 +1,348 @@
+use std::{error::Error, fs, path::PathBuf, process::Command};
+
+use serde_json::Value;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn cairn() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cairn"));
+    cmd.current_dir(repo_root());
+    cmd
+}
+
+fn temp_dir(label: &str) -> Result<PathBuf, Box<dyn Error>> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("cairn-cli-core-{label}-{}-{n}", std::process::id()));
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+fn init_minimal_repo(root: &std::path::Path) -> Result<(), Box<dyn Error>> {
+    let out = cairn().args(["init", "--root"]).arg(root).output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::create_dir_all(root.join(".cairn/specs/demo"))?;
+    fs::write(
+        root.join(".cairn/specs/demo/spec.md"),
+        "# Demo Spec\n\n## Purpose\nDemo.\n\n## Requirements\n\n### Requirement: Demo\nr[demo.req] The system MUST work.\n\n#### Scenario: Demo\nr[demo.req.ok]\n- GIVEN a repo\n- WHEN checked\n- THEN ok\n",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn new_supports_scaffold_preview_execute_and_change_create() -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("new")?;
+    init_minimal_repo(&work)?;
+
+    // Quick scaffold preview when --request is given without --execute
+    let preview = cairn()
+        .args(["new", "alpha", "--request", "Add alpha feature", "--root"])
+        .arg(&work)
+        .output()?;
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let p_val: Value = serde_json::from_slice(&preview.stdout)?;
+    assert_eq!(p_val["dry_run"], true);
+    assert_eq!(p_val["mutated"], false);
+    assert!(!work.join(".cairn/changes/alpha").exists());
+
+    // Execute scaffold
+    let exec = cairn()
+        .args(["new", "alpha", "--request", "Add alpha feature", "--root"])
+        .arg(&work)
+        .arg("--execute")
+        .output()?;
+    assert!(
+        exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exec.stderr)
+    );
+    let e_val: Value = serde_json::from_slice(&exec.stdout)?;
+    assert_eq!(e_val["dry_run"], false);
+    assert_eq!(e_val["mutated"], true);
+    assert!(work.join(".cairn/changes/alpha/proposal.md").exists());
+
+    // Profile mode without --request creates change package
+    let created = cairn()
+        .args(["new", "beta", "--profile", "spec-driven", "--root"])
+        .arg(&work)
+        .output()?;
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let c_val: Value = serde_json::from_slice(&created.stdout)?;
+    assert_eq!(c_val["command"], "change_create");
+    assert_eq!(c_val["change"], "beta");
+    assert!(work.join(".cairn/changes/beta/proposal.md").exists());
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}
+
+#[test]
+fn next_returns_unified_actionable_view() -> Result<(), Box<dyn Error>> {
+    let out = cairn()
+        .args(["next", "--root", "fixtures/basic"])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(val["command"], "next");
+    assert_eq!(val["ready_change"], "demo");
+    assert!(val["recommended_action"]
+        .as_str()
+        .is_some_and(|s| s.contains("cairn readiness demo")));
+    Ok(())
+}
+
+#[test]
+fn check_merge_safety_detects_overlaps_respects_deps_and_is_zero_write(
+) -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("merge-safety")?;
+    init_minimal_repo(&work)?;
+
+    for (name, unit) in [
+        ("change-a", "crates/cairn-core"),
+        ("change-b", "crates/cairn-core/src/verified"),
+    ] {
+        let dir = work.join(".cairn/changes").join(name);
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            dir.join("proposal.md"),
+            format!("## Why\nWork {name}.\nFootprint: {unit}\n"),
+        )?;
+        fs::write(dir.join("design.md"), "## Context\nDesign.\n")?;
+        fs::write(dir.join("tasks.md"), "- [ ] Task\n")?;
+    }
+
+    // Overlapping independent open Cairns fail closed (exit 1) without writing files.
+    let fail = cairn()
+        .args(["check", "--merge-safety", "--root"])
+        .arg(&work)
+        .output()?;
+    assert!(!fail.status.success());
+    let fail_val: Value = serde_json::from_slice(&fail.stdout)?;
+    assert_eq!(fail_val["zero_write"], true);
+    assert_eq!(fail_val["merge_safety"]["passed"], false);
+    assert_eq!(
+        fail_val["merge_safety"]["overlaps"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+
+    // Adding an explicit dependency edge between change-b -> change-a resolves non-interference.
+    fs::write(
+        work.join(".cairn/changes/change-b/metadata.json"),
+        r#"{"depends_on":["change-a"]}"#,
+    )?;
+    let pass = cairn()
+        .args(["check", "--merge-safety", "--root"])
+        .arg(&work)
+        .output()?;
+    assert!(
+        pass.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pass.stderr)
+    );
+    let pass_val: Value = serde_json::from_slice(&pass.stdout)?;
+    assert_eq!(pass_val["merge_safety"]["passed"], true);
+
+    // Policy pin mismatch fails closed.
+    let bad_policy = work.join("stale-policy.json");
+    let mut policy_val: Value = serde_json::from_slice(&fs::read(
+        repo_root().join("cairn-policy/generated/cairn-policy.json"),
+    )?)?;
+    policy_val["min_cairn_version"] = Value::String("99.0.0".to_string());
+    fs::write(&bad_policy, serde_json::to_vec(&policy_val)?)?;
+
+    let pin_fail = cairn()
+        .args(["check", "--merge-safety", "--root"])
+        .arg(&work)
+        .arg("--policy")
+        .arg(&bad_policy)
+        .output()?;
+    assert!(!pin_fail.status.success());
+    let pin_val: Value = serde_json::from_slice(&pin_fail.stdout)?;
+    assert_eq!(pin_val["merge_safety"]["policy_pin"]["compatible"], false);
+
+    // Check with positional change name works too.
+    let with_change = cairn()
+        .args(["check", "demo", "--root", "fixtures/basic"])
+        .output()?;
+    assert!(
+        with_change.status.success(),
+        "{}",
+        String::from_utf8_lossy(&with_change.stderr)
+    );
+    let wc_val: Value = serde_json::from_slice(&with_change.stdout)?;
+    assert_eq!(wc_val["change_check"]["change"], "demo");
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}
+
+#[test]
+fn land_previews_and_executes_with_explicit_date_and_today() -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("land")?;
+    let archive_fixture = repo_root().join("fixtures/archive-ready");
+    // Copy fixtures/archive-ready recursively
+    let mut stack = vec![(archive_fixture, work.clone())];
+    while let Some((src, dst)) = stack.pop() {
+        fs::create_dir_all(&dst)?;
+        for entry in fs::read_dir(&src)? {
+            let entry = entry?;
+            let sp = entry.path();
+            let dp = dst.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                stack.push((sp, dp));
+            } else {
+                fs::copy(&sp, &dp)?;
+            }
+        }
+    }
+
+    let preview = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work)
+        .args(["--date", "2026-12-06"])
+        .output()?;
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let pv: Value = serde_json::from_slice(&preview.stdout)?;
+    assert_eq!(pv["dry_run"], true);
+    assert_eq!(pv["mutated"], false);
+    assert_eq!(pv["archive_date"], "2026-12-06");
+    assert!(work.join(".cairn/changes/ready").exists());
+
+    // Reject --date + --today together
+    let both = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work)
+        .args(["--date", "2026-12-06", "--today"])
+        .output()?;
+    assert!(!both.status.success());
+
+    let exec = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work)
+        .args(["--date", "2026-12-06", "--execute"])
+        .output()?;
+    assert!(
+        exec.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exec.stderr)
+    );
+    let ev: Value = serde_json::from_slice(&exec.stdout)?;
+    assert_eq!(ev["executed"], true);
+    assert_eq!(ev["mutated"], true);
+    assert!(work.join(".cairn/archive/2026-12-06-ready").exists());
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}
+
+#[test]
+fn grouped_namespaces_completions_help_typo_and_readiness_arg_order() -> Result<(), Box<dyn Error>>
+{
+    // Grouped namespaces help & forwarding
+    for group in ["collab", "advisory"] {
+        let h = cairn().args([group, "--help"]).output()?;
+        assert!(h.status.success(), "{group}");
+    }
+    let adv = cairn()
+        .args([
+            "advisory",
+            "prose",
+            "check",
+            "--root",
+            "fixtures/basic",
+            ".cairn/specs/demo/spec.md",
+        ])
+        .output()?;
+    assert!(
+        adv.status.success(),
+        "advisory prose failed: {}",
+        String::from_utf8_lossy(&adv.stderr)
+    );
+
+    // Completions
+    for shell in ["bash", "zsh", "fish", "nushell"] {
+        let comp = cairn().args(["completions", shell]).output()?;
+        assert!(comp.status.success(), "{shell}");
+        let stdout = String::from_utf8(comp.stdout)?;
+        assert!(stdout.contains("cairn"), "{shell}");
+        assert!(stdout.contains("agents"), "{shell}");
+    }
+    let bad_shell = cairn().args(["completions", "powershell"]).output()?;
+    assert!(!bad_shell.status.success());
+
+    // Per-subcommand --help
+    for cmd in ["new", "next", "check", "land", "readiness", "status"] {
+        let h = cairn().args([cmd, "--help"]).output()?;
+        assert!(h.status.success(), "{cmd} --help");
+        assert!(
+            String::from_utf8_lossy(&h.stdout).contains(&format!("usage: cairn {cmd}")),
+            "{cmd}"
+        );
+    }
+
+    // Typo suggestions without 19 KB dump
+    let typo = cairn().arg("stats").output()?;
+    assert!(!typo.status.success());
+    let stderr = String::from_utf8(typo.stderr)?;
+    assert!(stderr.contains("unknown command: stats"));
+    assert!(stderr.contains("did you mean `status`?"));
+    assert!(
+        stderr.len() < 1024,
+        "should not dump 19 KB usage: {} bytes",
+        stderr.len()
+    );
+
+    // Readiness arg-order fix: --root before <change> works identically
+    let before = cairn()
+        .args(["readiness", "--root", "fixtures/basic", "demo"])
+        .output()?;
+    assert!(
+        before.status.success(),
+        "{}",
+        String::from_utf8_lossy(&before.stderr)
+    );
+    let after = cairn()
+        .args(["readiness", "demo", "--root", "fixtures/basic"])
+        .output()?;
+    assert!(after.status.success());
+    assert_eq!(before.stdout, after.stdout);
+
+    // Omitting <change> gives a clear usage hint without claiming "inspection cannot execute"
+    let missing = cairn()
+        .args(["readiness", "--root", "fixtures/basic"])
+        .output()?;
+    assert!(!missing.status.success());
+    let m_err = String::from_utf8(missing.stderr)?;
+    assert!(m_err.contains("requires a change"));
+    assert!(!m_err.contains("cannot execute"));
+
+    Ok(())
+}

@@ -11,14 +11,14 @@
   "cross_repo_dependencies": {
     "blocked_count": 0,
     "dependency_count": 0,
-    "input_hash": "db82b795dedd551ea6940156973c45de9409640caf54917ab9438752d513ba9d",
+    "input_hash": "9e981a8e90473e4de50a972c2dfaf723c649e66d9551395369e4e5cf1f3d0d1c",
     "non_claims": [
       "dependency satisfaction proves presented receipt linkage only",
       "dependency satisfaction does not prove upstream correctness or remote trust",
       "dependency satisfaction does not prove downstream integration correctness or release eligibility"
     ],
-    "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
-    "receipt_hash": "bf5c28daa0f894d18592d813a967feafcec8ec8c425767fa18d41c08ebdbf6c3",
+    "policy_hash": "2b4149aa303a9df0303a7fa9fc3f15b7736ad2163cb0d784bf99edb4a74099af",
+    "receipt_hash": "c93ff0456a131613d574368e67e88afb4facbdeb15940846d7c9cc79dd5a6253",
     "rows": [],
     "satisfied_count": 0,
     "schema": "cairn.cross-repo-dependency-receipt.v1",
@@ -30,7 +30,7 @@
     "fixtures/basic/.cairn/changes/demo/specs/demo/spec.md"
   ],
   "dry_run": true,
-  "input_hash": "d58032d1ca9cbfb32c1c2f91ee73f0687b233542bb9357ac24c56fb17ec28966",
+  "input_hash": "e13e6513cf98fdc28d5ef19a8336e27d19f025210a7bd89623baf1b40b0fc281",
   "layout": "cairn",
   "merge_preflight": {
     "documents": [
@@ -64,15 +64,15 @@
   },
   "mutated": false,
   "mutation_manifest": null,
-  "plan_hash": "10be75974f2e89db5da9371349d88157f7bc08a2eade07c28a859909c366074b",
+  "plan_hash": "3871748eda28dce6a5e25e0da5e5497b6850ac2b95c1aec152bcff7f37a562c1",
   "policy": "cairn-default",
-  "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
+  "policy_hash": "2b4149aa303a9df0303a7fa9fc3f15b7736ad2163cb0d784bf99edb4a74099af",
   "policy_selection": {
-    "blake3": "530da10ad3dce1a653de20f38aeee28d90d5d0924b3f5a1586b6e518cf9697c4",
+    "blake3": "80c48ae02a5c9ff0c00c9481ec96257ca70c82ecb05c2997b5c92c02b65bef6c",
     "installation_receipt": false,
     "locator": "cairn-policy/generated/cairn-policy.json",
     "source": "legacy_default"
   },
   "reasons": [],
-  "receipt_hash": "cc4e8868c5bf6049d0e9da34b68e959bb84ef88b377b2d53253168eb922525ed"
+  "receipt_hash": "96b72563caa38eb07e3140fb08c1f548082a3972c99a9e070771971dc33a9912"
 }

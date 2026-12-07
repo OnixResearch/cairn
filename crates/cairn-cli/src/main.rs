@@ -5,11 +5,13 @@ mod adr;
 mod agent_benchmark;
 mod agent_guidance_shell;
 mod agent_receipt;
+mod agents_cli;
 mod archive_compaction;
 mod authenticated_inputs;
 mod bootstrap;
 mod bootstrap_fs;
 mod check_evidence;
+mod cli_core;
 mod cross_repo_dependencies;
 mod determinism;
 mod developer_experience;
@@ -115,7 +117,7 @@ use rfd::run_rfd;
 use runtime_evidence::run_runtime_evidence;
 use semantic_review::run_review;
 use state_machine_receipt::run_state_machine_receipt;
-use support::{print_usage, read_option, reject_legacy_only_lifecycle_root, usage_text};
+use support::{print_usage, read_option, reject_legacy_only_lifecycle_root};
 use toolchain_profile_matrix::run_toolchain_profile;
 use tracey::{run_traceability, run_tracey};
 use verification_impact::run_verification_impact;
@@ -133,6 +135,13 @@ fn main() {
     }
     if invoked_as.ends_with("ironspec") {
         eprintln!("warning: `ironspec` is a compatibility alias; use canonical `cairn`");
+    }
+    if all_args.first().map(String::as_str) == Some("agents") {
+        let code = agents_cli::run_agents(&all_args[1..]);
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return;
     }
     if let Err(err) = run(all_args) {
         eprintln!("error: {err}");
@@ -159,6 +168,10 @@ fn command_requires_native_lifecycle(command: &str) -> bool {
     matches!(
         command,
         "init"
+            | "new"
+            | "next"
+            | "check"
+            | "land"
             | "change"
             | "compact"
             | "template"
@@ -193,6 +206,9 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         print_usage();
         return Ok(());
     };
+    if cli_core::maybe_handle_subcommand_help(command, &all_args[1..]) {
+        return Ok(());
+    }
     if command == "selected-work" {
         return selected_work::run_selected_work(all_args[1..].to_vec());
     }
@@ -213,8 +229,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut args = prepared.args.into_iter();
 
     match command.as_str() {
-        "--help" | "-h" | "help" => print_usage(),
+        "--help" | "-h" | "help" | "--help-all" => print_usage(),
         "--version" | "-V" => println!("cairn {}", env!("CARGO_PKG_VERSION")),
+        "new" => cli_core::run_new(args.collect())?,
+        "next" => cli_core::run_next(args.collect())?,
+        "check" => cli_core::run_check(args.collect())?,
+        "land" => cli_core::run_land(args.collect())?,
+        "collab" => cli_core::run_collab(args.collect())?,
+        "advisory" => cli_core::run_advisory(args.collect())?,
+        "completions" => cli_core::run_completions(args.collect())?,
         "init" => run_init(args.collect())?,
         "setup" => bootstrap::run(args.collect())?,
         "change" => run_change(args.collect())?,
@@ -347,7 +370,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         "receipt-preserves-diff" => run_receipt_preserves_diff(args.collect())?,
         "receipt-verify-content-hash" => run_receipt_verify_content_hash(args.collect())?,
-        unknown => return Err(format!("unknown command: {unknown}\n\n{}", usage_text()).into()),
+        unknown => {
+            let suggestion = cli_core::suggest_similar_command(unknown)
+                .map(|cmd| format!("\n  did you mean `{cmd}`?"))
+                .unwrap_or_default();
+            return Err(format!(
+                "unknown command: {unknown}{suggestion}\n\nusage: cairn <command> [args]\nrun `cairn agents` for orientation or `cairn --help` for all commands"
+            )
+            .into());
+        }
     }
     Ok(())
 }
