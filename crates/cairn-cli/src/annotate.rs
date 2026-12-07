@@ -1561,9 +1561,7 @@ fn parse_footprint_requirements(fp_val: &Value) -> Result<Vec<String>, Box<dyn E
         );
     };
     let mut reqs = Vec::new();
-    if obj.get("schema").and_then(Value::as_str)
-        == Some(cairn_core::concurrent_change_footprints::FOOTPRINT_SCHEMA_V1)
-    {
+    if obj.get("schema").and_then(Value::as_str) == Some("cairn.change-footprint.v1") {
         let revisions = obj.get("revisions").and_then(Value::as_array).ok_or(
             "annotation_drift.scope_unavailable: change footprint missing `revisions` array",
         )?;

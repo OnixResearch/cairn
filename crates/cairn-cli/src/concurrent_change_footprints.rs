@@ -1,7 +1,7 @@
 //! Read-only advisory concurrent-change footprint inspection. No lifecycle mutation.
 use std::{error::Error, path::Path};
 
-use cairn_core::{
+use cairn_advisory::{
     analyze_concurrent_changes, ConcurrentChangeCase, FootprintError, FootprintPolicy,
     CONCURRENT_FOOTPRINTS_BOUNDARY,
 };

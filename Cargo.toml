@@ -1,6 +1,8 @@
 [workspace]
 members = [
   "crates/cairn-core",
+  "crates/cairn-advisory",
+  "crates/cairn-tui",
   "crates/cairn-cli",
   "crates/cairn-gate-contract",
   "crates/cairn-radicle-cob",

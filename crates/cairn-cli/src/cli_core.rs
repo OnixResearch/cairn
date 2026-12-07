@@ -18,39 +18,43 @@ use cairn_core::{
 };
 use serde_json::{json, Value};
 
+#[cfg(feature = "prose")]
+use crate::prose;
+#[cfg(feature = "collab-cob")]
+use crate::radicle_change::run_cob;
+#[cfg(all(feature = "advisory", feature = "prose"))]
+use crate::support::{has_flag, reject_positional_arguments, reject_unknown_options_with_flags};
+#[cfg(feature = "advisory")]
+use crate::workflow_obligations;
 use crate::{
     adr::run_adr,
     collaboration::run_collaboration,
-    concurrent_change_footprints, convergence,
     cross_repo_dependencies::{
         cross_repo_blockers, evaluate_change_cross_repo_dependencies, load_cross_repo_evidence,
     },
     developer_experience::run_scaffold_change,
     native::{create_change_with_profile, validation_with_policy},
     policy_exception::run_policy_exception,
-    prose,
-    radicle_change::run_cob,
     readiness::readiness_value,
-    refinement_typed_dependencies,
     release_decision::run_release,
-    requirement_consistency, revision_classification,
     rfd::run_rfd,
-    scoped_claim_derivations,
     semantic_review::run_review,
-    source_review,
     support::{
         archive_mutation_manifest, collect_archived_change_ids, detect_layout,
         execute_archive_plan_with_date, execute_sync_snapshots, file_content_manifest, find_change,
-        has_flag, is_archive_date, load_sync_merge_snapshots, mutation_gate_observation,
-        path_string, print_json, read_change_dependency_graph,
-        read_existing_bounded_text_no_symlink, read_gate_snapshot, reject_positional_arguments,
-        reject_unknown_options_with_flags, resolve_archive_destination, scan_repo,
-        sync_changed_paths, sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
-        tree_content_paths, with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
+        is_archive_date, load_sync_merge_snapshots, mutation_gate_observation, path_string,
+        print_json, read_change_dependency_graph, read_existing_bounded_text_no_symlink,
+        read_gate_snapshot, resolve_archive_destination, scan_repo, sync_changed_paths,
+        sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest, tree_content_paths,
+        with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
     },
-    support_maintenance, typed_requirement_contracts,
     vo::run_vo,
-    workflow_obligations,
+};
+#[cfg(feature = "advisory")]
+use crate::{
+    concurrent_change_footprints, convergence, refinement_typed_dependencies,
+    requirement_consistency, revision_classification, scoped_claim_derivations,
+    support_maintenance, typed_requirement_contracts,
 };
 
 pub(crate) const ALL_TOP_LEVEL_COMMANDS: &[&str] = &[
@@ -1402,13 +1406,23 @@ pub(crate) fn run_collab(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "vo" | "verification-obligation" => run_vo(rest),
         "release-decision" => run_release(rest),
         "policy-exception" => run_policy_exception(rest),
-        "cob" => run_cob(rest),
+        "cob" => {
+            #[cfg(feature = "collab-cob")]
+            {
+                run_cob(rest)
+            }
+            #[cfg(not(feature = "collab-cob"))]
+            {
+                let _ = rest;
+                Err("`cob` requires the `collab-cob` feature (rebuild cairn-cli with `--features collab-cob`)".into())
+            }
+        }
         "collaboration" => run_collaboration(rest),
         "import" | "status" | "checkout" | "update" | "conflicts" | "resolve" => {
             run_collaboration(args)
         }
         "review" => run_review(rest),
-        "source-review" => source_review::run(rest),
+        "source-review" => crate::source_review::run(rest),
         unknown => Err(format!(
             "unknown collab subcommand: {unknown}\n\nrun `cairn collab --help` for grouped collaboration commands"
         )
@@ -1417,59 +1431,76 @@ pub(crate) fn run_collab(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 pub(crate) fn run_advisory(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let Some(sub) = args.first().map(String::as_str) else {
-        print_advisory_help();
-        return Ok(());
-    };
-    if matches!(sub, "--help" | "-h" | "help") {
-        print_advisory_help();
-        return Ok(());
+    #[cfg(not(feature = "advisory"))]
+    {
+        let _ = args;
+        Err("`advisory` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into())
     }
-    let rest = args[1..].to_vec();
-    match sub {
-        "claim-derivation" => scoped_claim_derivations::run(rest),
-        "support-maintenance" => support_maintenance::run(rest),
-        "refinement" => refinement_typed_dependencies::run(rest),
-        "revision" => revision_classification::run(rest),
-        "requirement-analysis" => requirement_consistency::run(rest),
-        "obligation" => workflow_obligations::run(rest),
-        "footprints" => concurrent_change_footprints::run(rest),
-        "convergence" => convergence::run(rest),
-        "requirement-contract" => typed_requirement_contracts::run(rest),
-        "prose" => run_advisory_prose(rest),
-        unknown => Err(format!(
-            "unknown advisory subcommand: {unknown}\n\nrun `cairn advisory --help` for grouped advisory commands"
-        )
-        .into()),
+    #[cfg(feature = "advisory")]
+    {
+        let Some(sub) = args.first().map(String::as_str) else {
+            print_advisory_help();
+            return Ok(());
+        };
+        if matches!(sub, "--help" | "-h" | "help") {
+            print_advisory_help();
+            return Ok(());
+        }
+        let rest = args[1..].to_vec();
+        match sub {
+            "claim-derivation" => scoped_claim_derivations::run(rest),
+            "support-maintenance" => support_maintenance::run(rest),
+            "refinement" => refinement_typed_dependencies::run(rest),
+            "revision" => revision_classification::run(rest),
+            "requirement-analysis" => requirement_consistency::run(rest),
+            "obligation" => workflow_obligations::run(rest),
+            "footprints" => concurrent_change_footprints::run(rest),
+            "convergence" => convergence::run(rest),
+            "requirement-contract" => typed_requirement_contracts::run(rest),
+            "prose" => run_advisory_prose(rest),
+            unknown => Err(format!(
+                "unknown advisory subcommand: {unknown}\n\nrun `cairn advisory --help` for grouped advisory commands"
+            )
+            .into()),
+        }
     }
 }
 
+#[cfg(feature = "advisory")]
 fn run_advisory_prose(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let Some((command, options)) = args.split_first() else {
-        return Err("advisory prose requires check, verify, or profiles export --check".into());
-    };
-    match command.as_str() {
-        "check" | "verify" => prose::run(args),
-        "profiles" if options.first().is_some_and(|option| option == "export") => {
-            let export_args = &options[1..];
-            reject_unknown_options_with_flags(
-                export_args,
-                &["--source", "--output"],
-                &["--check"],
-            )?;
-            reject_positional_arguments(export_args)?;
-            if !has_flag(export_args, "--check") {
-                return Err(
-                    "`cairn advisory` is read-only; `prose profiles export` requires `--check` under `advisory` (use `cairn prose profiles export` to write)"
-                        .into(),
-                );
+    #[cfg(not(feature = "prose"))]
+    {
+        let _ = args;
+        Err("`advisory prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)".into())
+    }
+    #[cfg(feature = "prose")]
+    {
+        let Some((command, options)) = args.split_first() else {
+            return Err("advisory prose requires check, verify, or profiles export --check".into());
+        };
+        match command.as_str() {
+            "check" | "verify" => prose::run(args),
+            "profiles" if options.first().is_some_and(|option| option == "export") => {
+                let export_args = &options[1..];
+                reject_unknown_options_with_flags(
+                    export_args,
+                    &["--source", "--output"],
+                    &["--check"],
+                )?;
+                reject_positional_arguments(export_args)?;
+                if !has_flag(export_args, "--check") {
+                    return Err(
+                        "`cairn advisory` is read-only; `prose profiles export` requires `--check` under `advisory` (use `cairn prose profiles export` to write)"
+                            .into(),
+                    );
+                }
+                prose::run(args)
             }
-            prose::run(args)
+            _ => Err(
+                "`cairn advisory prose` is read-only; use `check`, `verify`, or `profiles export --check`"
+                    .into(),
+            ),
         }
-        _ => Err(
-            "`cairn advisory prose` is read-only; use `check`, `verify`, or `profiles export --check`"
-                .into(),
-        ),
     }
 }
 

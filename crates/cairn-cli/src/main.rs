@@ -42,22 +42,28 @@ mod policy_exception;
 mod preserves_corpus;
 mod probe;
 mod project_policy;
+#[cfg(feature = "prose")]
 mod prose;
+#[cfg(feature = "collab-cob")]
 mod radicle_change;
 mod readiness;
 mod receipt_preserves_diff;
 mod receipt_verify_content_hash;
+#[cfg(feature = "advisory")]
 mod refinement_typed_dependencies;
 mod release_decision;
 mod release_evidence;
 mod release_readiness;
 mod release_run;
 mod rename_classification;
+#[cfg(feature = "advisory")]
 mod requirement_consistency;
 mod requirement_id_registry;
+#[cfg(feature = "advisory")]
 mod revision_classification;
 mod rfd;
 mod runtime_evidence;
+#[cfg(feature = "advisory")]
 mod scoped_claim_derivations;
 mod selected_work;
 mod semantic_review;
@@ -66,12 +72,14 @@ mod stack_provenance;
 mod state_machine_receipt;
 mod steel_orchestration;
 mod support;
+#[cfg(feature = "advisory")]
 mod support_maintenance;
 mod targeted_context;
 mod test_harness;
 mod toolchain_profile_matrix;
 mod trace_index;
 mod tracey;
+#[cfg(feature = "advisory")]
 mod typed_requirement_contracts;
 mod verification_impact;
 mod view;
@@ -85,9 +93,11 @@ mod workspace_contract_matrix;
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules.visible_boundaries]
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules.narrow_bridges]
 mod collaboration;
+#[cfg(feature = "advisory")]
 mod concurrent_change_footprints;
 mod config_export;
 mod content_addressed_evidence;
+#[cfg(feature = "advisory")]
 mod convergence;
 
 use adoption::run_adoption;
@@ -109,6 +119,7 @@ use native::{
 };
 use policy::run_policy;
 use policy_exception::run_policy_exception;
+#[cfg(feature = "collab-cob")]
 use radicle_change::run_cob;
 use receipt_preserves_diff::run_receipt_preserves_diff;
 use receipt_verify_content_hash::run_receipt_verify_content_hash;
@@ -243,16 +254,64 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "setup" => bootstrap::run(args.collect())?,
         "change" => run_change(args.collect())?,
         "check-evidence" => check_evidence::run_check_evidence(args.collect())?,
-        "claim-derivation" => scoped_claim_derivations::run(args.collect())?,
-        "support-maintenance" => support_maintenance::run(args.collect())?,
-        "refinement" => refinement_typed_dependencies::run(args.collect())?,
+        "claim-derivation" => {
+            #[cfg(feature = "advisory")]
+            scoped_claim_derivations::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`claim-derivation` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "support-maintenance" => {
+            #[cfg(feature = "advisory")]
+            support_maintenance::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`support-maintenance` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "refinement" => {
+            #[cfg(feature = "advisory")]
+            refinement_typed_dependencies::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`refinement` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
         "source-review" => source_review::run(args.collect())?,
-        "requirement-contract" => typed_requirement_contracts::run(args.collect())?,
-        "footprints" => concurrent_change_footprints::run(args.collect())?,
-        "convergence" => convergence::run(args.collect())?,
-        "revision" => revision_classification::run(args.collect())?,
-        "requirement-analysis" => requirement_consistency::run(args.collect())?,
-        "prose" => prose::run(args.collect())?,
+        "requirement-contract" => {
+            #[cfg(feature = "advisory")]
+            typed_requirement_contracts::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`requirement-contract` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "footprints" => {
+            #[cfg(feature = "advisory")]
+            concurrent_change_footprints::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`footprints` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "convergence" => {
+            #[cfg(feature = "advisory")]
+            convergence::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`convergence` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "revision" => {
+            #[cfg(feature = "advisory")]
+            revision_classification::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`revision` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "requirement-analysis" => {
+            #[cfg(feature = "advisory")]
+            requirement_consistency::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`requirement-analysis` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "prose" => {
+            #[cfg(feature = "prose")]
+            prose::run(args.collect())?;
+            #[cfg(not(feature = "prose"))]
+            return Err(
+                "`prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)"
+                    .into(),
+            );
+        }
         "compact" => archive_compaction::run_compact(args.collect())?,
         "template" => developer_experience::run_template(args.collect())?,
         "scaffold" => developer_experience::run_scaffold(args.collect())?,
@@ -333,7 +392,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "rfd" => run_rfd(args.collect())?,
         "verification-obligation" => run_vo(args.collect())?,
         "collaboration" => run_collaboration(args.collect())?,
-        "cob" => run_cob(args.collect())?,
+        "cob" => {
+            #[cfg(feature = "collab-cob")]
+            run_cob(args.collect())?;
+            #[cfg(not(feature = "collab-cob"))]
+            return Err(
+                "`cob` requires the `collab-cob` feature (rebuild cairn-cli with `--features collab-cob`)"
+                    .into(),
+            );
+        }
         "radicle" => {
             return Err("the Radicle runtime command was removed; use `cairn cob` with an explicit Git repository".into());
         }

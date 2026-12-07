@@ -1,15 +1,16 @@
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::Command, time::SystemTime};
 
-use cairn_core::{
-    normalize_contract, ClaimContext, ClaimKind, ContentBoundRequirementRow,
-    ContentBoundSourceSpan, CorrespondenceInputs, DomainCorrespondence, FiniteDomain, FiniteExpr,
-    FiniteTerm, FiniteValue, ObservableCorrespondence, ObservableMapping, PolicyRevisionBinding,
-    PolicyRevisionRequest, Proposition, RequirementRevisionRequest, RetainedEvidence,
-    RevisionBinding, RevisionContext, RevisionMapping, ScopedClaim, SemanticContract,
-    SemanticProfile, ValueCorrespondence, ACCEPTANCE_FRAGMENT_SCHEMA_V1, CLAIM_SCHEMA_V1,
-    FINITE_INTERPRETATION_V1, FINITE_SEMANTICS_PROFILE_V1, POLICY_REVISION_REQUEST_SCHEMA_V1,
-    REQUIREMENT_REVISION_REQUEST_SCHEMA_V1, SUPPORTED_POLICY_FRAGMENT_V1,
+use cairn_advisory::{
+    normalize_contract, ClaimContext, ClaimKind, CorrespondenceInputs, DomainCorrespondence,
+    FiniteDomain, FiniteExpr, FiniteTerm, FiniteValue, ObservableCorrespondence, ObservableMapping,
+    PolicyRevisionBinding, PolicyRevisionRequest, Proposition, RequirementRevisionRequest,
+    RetainedEvidence, RevisionBinding, RevisionContext, RevisionMapping, ScopedClaim,
+    SemanticContract, SemanticProfile, ValueCorrespondence, ACCEPTANCE_FRAGMENT_SCHEMA_V1,
+    CLAIM_SCHEMA_V1, FINITE_INTERPRETATION_V1, FINITE_SEMANTICS_PROFILE_V1,
+    POLICY_REVISION_REQUEST_SCHEMA_V1, REQUIREMENT_REVISION_REQUEST_SCHEMA_V1,
+    SUPPORTED_POLICY_FRAGMENT_V1,
 };
+use cairn_core::{ContentBoundRequirementRow, ContentBoundSourceSpan};
 use serde_json::{json, Value};
 
 fn digest(character: char) -> String {
