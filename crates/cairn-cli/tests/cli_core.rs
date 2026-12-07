@@ -542,3 +542,177 @@ fn advisory_prose_rejects_mutating_profiles_export_without_check() -> Result<(),
     fs::remove_dir_all(work)?;
     Ok(())
 }
+
+#[test]
+fn merge_safety_fails_closed_on_wrong_typed_footprint_fields() -> Result<(), Box<dyn Error>> {
+    for (label, fp_json, meta_json) in [
+        ("fp-number-field", Some(r#"{"units": 123}"#), None),
+        (
+            "fp-bool-element",
+            Some(r#"{"units": ["crates/a", true]}"#),
+            None,
+        ),
+        ("fp-top-level-number", Some("42"), None),
+        ("meta-number-field", None, Some(r#"{"footprint": 99}"#)),
+    ] {
+        let work = temp_dir(&format!("wrong-typed-{label}"))?;
+        init_minimal_repo(&work)?;
+        let change_dir = work.join(".cairn/changes/bad-fp");
+        fs::create_dir_all(&change_dir)?;
+        fs::write(
+            change_dir.join("proposal.md"),
+            "## Why\nWrong-typed footprint.\n",
+        )?;
+        fs::write(change_dir.join("design.md"), "## Context\nDesign.\n")?;
+        fs::write(change_dir.join("tasks.md"), "- [ ] Task\n")?;
+        if let Some(fp) = fp_json {
+            fs::write(change_dir.join("footprint.json"), fp)?;
+        }
+        if let Some(meta) = meta_json {
+            fs::write(change_dir.join("metadata.json"), meta)?;
+        }
+
+        let out = cairn()
+            .args(["check", "--merge-safety", "--root"])
+            .arg(&work)
+            .output()?;
+        assert!(!out.status.success(), "{label} should fail closed");
+        let val: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(val["merge_safety"]["passed"], false, "{label}: {val:#}");
+        assert!(
+            val["merge_safety"]["declaration_errors"]
+                .as_array()
+                .is_some_and(|errs| !errs.is_empty()),
+            "{label}: {val:#}"
+        );
+        fs::remove_dir_all(work)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn land_execute_blocks_annotation_drift_and_rejects_substring_waiver_bypass(
+) -> Result<(), Box<dyn Error>> {
+    let work = temp_dir("land-drift-and-no-waiver")?;
+    copy_dir_all(&repo_root().join("fixtures/archive-ready"), &work)?;
+
+    fs::write(
+        work.join(".cairn/changes/ready/metadata.json"),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "workflow_profile": {"id": "spec-driven", "version": 1, "source": "change_create"}
+        }))?,
+    )?;
+    let reg_hash = "a".repeat(64);
+    fs::write(
+        work.join(".cairn/changes/ready/footprint.json"),
+        serde_json::json!({"changed_requirements": ["demo.ready"]}).to_string(),
+    )?;
+    fs::write(
+        work.join(".cairn/requirement-registry.json"),
+        serde_json::json!({
+            "registry_blake3": reg_hash,
+            "rows": [{"requirement_id": "demo.ready"}]
+        })
+        .to_string(),
+    )?;
+    fs::write(
+        work.join(".cairn/trace-index.json"),
+        serde_json::json!({
+            "requirement_registry_blake3": reg_hash,
+            "links": [{"requirement_id": "demo.ready", "source_path": "src/ready.rs"}]
+        })
+        .to_string(),
+    )?;
+    fs::create_dir_all(work.join("src"))?;
+    fs::write(work.join("src/ready.rs"), "pub fn ready() {}\n")?;
+
+    let ann_out = cairn()
+        .args([
+            "annotate",
+            "record",
+            "blocker",
+            "src/ready.rs:1",
+            "Blocked unrelated to cross_repo_dependency.waiver",
+            "--root",
+        ])
+        .arg(&work)
+        .args([
+            "--issuer",
+            "rev",
+            "--issuer-type",
+            "human",
+            "--created-at",
+            "2026-12-01T00:00:00Z",
+        ])
+        .output()?;
+    assert!(
+        ann_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ann_out.stderr)
+    );
+
+    let mut policy_val: Value = serde_json::from_slice(&fs::read(
+        repo_root().join("cairn-policy/generated/cairn-policy.json"),
+    )?)?;
+    policy_val["annotation_drift"] = serde_json::json!({
+        "version": 1,
+        "default_mode": "off",
+        "profiles": {
+            "spec-driven": {
+                "mode": "required",
+                "block_on": ["open_blocker"]
+            }
+        }
+    });
+    let policy_path = work.join("drift-policy.json");
+    fs::write(&policy_path, serde_json::to_vec_pretty(&policy_val)?)?;
+
+    // Also supply an external cross-repo evidence directory so any substring waiver for
+    // `cross_repo_dependency.` would have activated previously.
+    let ev_dir = work.join("ev-dir");
+    fs::create_dir_all(&ev_dir)?;
+    let matrix: Value = serde_json::from_slice(&fs::read(
+        repo_root().join("fixtures/cross-repo-dependencies/matrix.json"),
+    )?)?;
+    fs::write(
+        ev_dir.join("upstream.json"),
+        serde_json::to_vec_pretty(&matrix["positive"][0]["evidence"])?,
+    )?;
+
+    let accepted_path = work.join(".cairn/specs/demo/spec.md");
+    let accepted_before = fs::read_to_string(&accepted_path)?;
+
+    let land_out = cairn()
+        .args(["land", "ready", "--root"])
+        .arg(&work)
+        .arg("--policy")
+        .arg(&policy_path)
+        .arg("--cross-repo-evidence")
+        .arg(&ev_dir)
+        .args(["--date", "2026-12-06", "--execute"])
+        .output()?;
+    assert!(
+        land_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&land_out.stderr)
+    );
+    let land_val: Value = serde_json::from_slice(&land_out.stdout)?;
+    assert_eq!(land_val["blocked"], true, "{land_val:#}");
+    assert_eq!(land_val["executed"], false, "{land_val:#}");
+    assert_eq!(land_val["mutated"], false, "{land_val:#}");
+    assert!(
+        land_val["reasons"]
+            .as_array()
+            .is_some_and(|reasons| reasons.iter().any(|r| r
+                .as_str()
+                .unwrap_or_default()
+                .contains("annotation_drift.blocked"))),
+        "{land_val:#}"
+    );
+    assert_eq!(fs::read_to_string(&accepted_path)?, accepted_before);
+    assert!(work.join(".cairn/changes/ready").exists());
+    assert!(!work.join(".cairn/archive/2026-12-06-ready").exists());
+
+    fs::remove_dir_all(work)?;
+    Ok(())
+}

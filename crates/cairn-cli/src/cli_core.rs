@@ -13,8 +13,8 @@ use std::{
 use cairn_core::{
     build_archive_plan_for_effect_with_dependency_blockers, build_change_dependency_graph,
     build_sync_plan_for_effect_with_dependency_blockers, canonical_json_hash,
-    dependency_blockers_for_change, next_ready_change, GateStage, LifecycleLayout, Policy,
-    CURRENT_POLICY_SCHEMA_VERSION,
+    dependency_blockers_for_change, next_ready_change, GateSnapshot, GateStage, LifecycleLayout,
+    Policy, WorkflowArtifactState, CURRENT_POLICY_SCHEMA_VERSION,
 };
 use serde_json::{json, Value};
 
@@ -28,7 +28,6 @@ use crate::{
     developer_experience::run_scaffold_change,
     native::{create_change_with_profile, validation_with_policy},
     policy_exception::run_policy_exception,
-    probe::observe_gate_probes,
     prose,
     radicle_change::run_cob,
     readiness::readiness_value,
@@ -42,12 +41,12 @@ use crate::{
     support::{
         archive_mutation_manifest, collect_archived_change_ids, detect_layout,
         execute_archive_plan_with_date, execute_sync_snapshots, file_content_manifest, find_change,
-        has_flag, is_archive_date, load_sync_merge_snapshots, mutation_gate_blockers, path_string,
-        print_json, read_change_dependency_graph, read_existing_bounded_text_no_symlink,
-        read_gate_snapshot, reject_positional_arguments, reject_unknown_options_with_flags,
-        resolve_archive_destination, scan_repo, sync_changed_paths, sync_merge_bindings,
-        sync_merge_blockers, sync_mutation_manifest, tree_content_paths,
-        with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
+        has_flag, is_archive_date, load_sync_merge_snapshots, mutation_gate_observation,
+        path_string, print_json, read_change_dependency_graph,
+        read_existing_bounded_text_no_symlink, read_gate_snapshot, reject_positional_arguments,
+        reject_unknown_options_with_flags, resolve_archive_destination, scan_repo,
+        sync_changed_paths, sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
+        tree_content_paths, with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
     },
     support_maintenance, typed_requirement_contracts,
     vo::run_vo,
@@ -648,7 +647,15 @@ fn extract_declared_footprint_units(
     let fp_path = PathBuf::from(&base).join("footprint.json");
     match root.read_bounded(&fp_path, 256 * 1024) {
         Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(val) => collect_footprint_strings(&val, &mut units),
+            Ok(val) => {
+                if let Err(err) = collect_footprint_strings(&val, &mut units, "footprint.json") {
+                    errors.push(json!({
+                        "change": change,
+                        "path": path_string(&fp_path),
+                        "error": err,
+                    }));
+                }
+            }
             Err(err) => errors.push(json!({
                 "change": change,
                 "path": path_string(&fp_path),
@@ -668,16 +675,33 @@ fn extract_declared_footprint_units(
     match root.read_bounded(&meta_path, 256 * 1024) {
         Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
             Ok(val) => {
-                for key in [
-                    "footprints",
-                    "footprint",
-                    "claim_units",
-                    "scopes",
-                    "paths",
-                    "crates",
-                ] {
-                    if let Some(sub) = val.get(key) {
-                        collect_footprint_strings(sub, &mut units);
+                if !val.is_object() {
+                    errors.push(json!({
+                        "change": change,
+                        "path": path_string(&meta_path),
+                        "error": format!(
+                            "wrong-typed metadata declaration: expected object, got {}",
+                            json_type_name(&val)
+                        ),
+                    }));
+                } else {
+                    for key in [
+                        "footprints",
+                        "footprint",
+                        "claim_units",
+                        "scopes",
+                        "paths",
+                        "crates",
+                    ] {
+                        if let Some(sub) = val.get(key) {
+                            if let Err(err) = collect_footprint_strings(sub, &mut units, key) {
+                                errors.push(json!({
+                                    "change": change,
+                                    "path": path_string(&meta_path),
+                                    "error": err,
+                                }));
+                            }
+                        }
                     }
                 }
             }
@@ -722,19 +746,40 @@ fn extract_declared_footprint_units(
     }
 }
 
-fn collect_footprint_strings(value: &Value, out: &mut BTreeSet<String>) {
+fn json_type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn collect_footprint_strings(
+    value: &Value,
+    out: &mut BTreeSet<String>,
+    field_path: &str,
+) -> Result<(), String> {
     match value {
         Value::String(s) => {
-            if let Some(norm) = normalize_unit(s) {
-                out.insert(norm);
-            }
+            let Some(norm) = normalize_unit(s) else {
+                return Err(format!(
+                    "empty or invalid footprint string at `{field_path}`"
+                ));
+            };
+            out.insert(norm);
+            Ok(())
         }
         Value::Array(arr) => {
-            for item in arr {
-                collect_footprint_strings(item, out);
+            for (idx, item) in arr.iter().enumerate() {
+                collect_footprint_strings(item, out, &format!("{field_path}[{idx}]"))?;
             }
+            Ok(())
         }
         Value::Object(map) => {
+            let mut matched_key = false;
             for key in [
                 "units",
                 "paths",
@@ -747,11 +792,21 @@ fn collect_footprint_strings(value: &Value, out: &mut BTreeSet<String>) {
                 "scope",
             ] {
                 if let Some(v) = map.get(key) {
-                    collect_footprint_strings(v, out);
+                    matched_key = true;
+                    collect_footprint_strings(v, out, &format!("{field_path}.{key}"))?;
                 }
             }
+            if !matched_key && !map.is_empty() && field_path != "footprint.json" {
+                return Err(format!(
+                    "wrong-typed footprint object at `{field_path}`: missing recognized footprint fields"
+                ));
+            }
+            Ok(())
         }
-        _ => {}
+        other => Err(format!(
+            "wrong-typed footprint field at `{field_path}`: expected string, array, or object, got {}",
+            json_type_name(other)
+        )),
     }
 }
 
@@ -983,8 +1038,6 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         })
         .cloned()
         .collect::<Vec<_>>();
-    let has_external_cross_repo_evidence =
-        readiness_evidence_paths.len() != evidence_input_strings.len();
     if !readiness_evidence_paths.is_empty() {
         r_input["cross_repo_evidence"] = json!(readiness_evidence_paths);
     }
@@ -1011,6 +1064,14 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         profile_context.completion_blockers()
     };
 
+    let (gate_blockers, gate_binding) = mutation_gate_observation(
+        &root_path,
+        selected.layout,
+        &change_status,
+        GateStage::Tasks,
+        policy,
+    )?;
+
     let mut sync_plan = build_sync_plan_for_effect_with_dependency_blockers(
         &change_status,
         &dependency_blockers,
@@ -1024,13 +1085,7 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         .reasons
         .extend(sync_merge_blockers(&root_path, &merge_snapshots));
     if policy.sync_require_gate && base_sync_unblocked {
-        sync_plan.reasons.extend(mutation_gate_blockers(
-            &root_path,
-            selected.layout,
-            &change_status,
-            GateStage::Tasks,
-            policy,
-        )?);
+        sync_plan.reasons.extend(gate_blockers.iter().cloned());
     }
     sync_plan.reasons.sort();
     sync_plan.reasons.dedup();
@@ -1047,13 +1102,7 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let base_archive_unblocked = !archive_plan.blocked;
     archive_plan.reasons.extend(profile_blockers);
     if policy.archive_require_gate && base_archive_unblocked {
-        archive_plan.reasons.extend(mutation_gate_blockers(
-            &root_path,
-            selected.layout,
-            &change_status,
-            GateStage::Tasks,
-            policy,
-        )?);
+        archive_plan.reasons.extend(gate_blockers.iter().cloned());
     }
     let archive_destination = resolve_archive_destination(
         &root_path,
@@ -1074,19 +1123,15 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         archive_plan.actions.clear();
     }
 
-    let probe_binding =
-        observe_gate_probes(&root_path, selected.layout, &change_name, policy).binding;
-    let ignore_readiness_cross_repo = has_external_cross_repo_evidence
-        && cross_repo_report.valid
-        && loaded_evidence.issues.is_empty();
-    let readiness_blockers =
-        collect_land_readiness_blockers(&readiness, ignore_readiness_cross_repo);
+    let gate_snapshot = read_gate_snapshot(&root_path, selected.layout, change_status.clone())?;
+    let stage_blockers =
+        collect_land_stage_blockers(&profile_context, &gate_snapshot, policy, &gate_blockers);
 
-    let mut blocked = sync_plan.blocked || archive_plan.blocked || !readiness_blockers.is_empty();
+    let mut blocked = sync_plan.blocked || archive_plan.blocked || !stage_blockers.is_empty();
     let mut reasons = Vec::new();
     reasons.extend(sync_plan.reasons.iter().cloned());
     reasons.extend(archive_plan.reasons.iter().cloned());
-    reasons.extend(readiness_blockers);
+    reasons.extend(stage_blockers);
     reasons.sort();
     reasons.dedup();
 
@@ -1097,56 +1142,21 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut archived_to: Option<String> = None;
 
     if execute && !blocked {
-        let mut runtime_blocker: Option<String> = None;
-        let current_policy = crate::project_policy::load(&root_path, &policy_args)?;
-        if current_policy.selection != selected_policy.selection {
-            runtime_blocker = Some("selected project policy changed after preflight".to_string());
-        }
-        if runtime_blocker.is_none() {
-            let current_profile = crate::workflow::load_workflow_profile_context(
-                &root_path,
-                selected.layout,
-                &change_name,
-                policy,
-            )?;
-            if current_profile.profile_identity_hash != profile_context.profile_identity_hash {
-                runtime_blocker =
-                    Some("workflow profile facts changed after preflight".to_string());
-            }
-        }
-        if runtime_blocker.is_none() {
-            let current_evidence = load_cross_repo_evidence(&root_path, &evidence_inputs);
-            let current_report = evaluate_change_cross_repo_dependencies(
-                &change_status,
-                &current_evidence.summaries,
-                &policy_hash,
-            );
-            if !current_evidence.issues.is_empty()
-                || current_report.receipt_hash != cross_repo_report.receipt_hash
-                || !current_report.valid
-            {
-                runtime_blocker = Some(
-                    "cross-repo dependency evidence changed or failed after preflight".to_string(),
-                );
-            }
-        }
-        if runtime_blocker.is_none() {
-            let current_probe =
-                observe_gate_probes(&root_path, selected.layout, &change_name, policy);
-            if !current_probe.issues.is_empty() || current_probe.binding != probe_binding {
-                runtime_blocker = Some(
-                    "gate tasks: probe evidence changed or failed after preflight".to_string(),
-                );
-            }
-        }
-        if runtime_blocker.is_none()
-            && (archive_destination.exists() || archive_destination.symlink_metadata().is_ok())
-        {
-            runtime_blocker = Some(format!(
-                "archive destination already exists: {}",
-                archive_destination.display()
-            ));
-        }
+        let runtime_blocker = verify_land_execute_admission(
+            &root_path,
+            selected.layout,
+            &change_name,
+            &policy_args,
+            &selected_policy.selection,
+            &profile_context.profile_identity_hash,
+            &evidence_inputs,
+            &cross_repo_report.receipt_hash,
+            &policy_hash,
+            &change_status,
+            &gate_binding,
+            &archive_destination,
+            policy,
+        )?;
 
         if let Some(reason) = runtime_blocker {
             blocked = true;
@@ -1226,62 +1236,115 @@ pub(crate) fn run_land(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     print_json(with_portable_receipt_hash(&root_path, receipt))
 }
 
-fn collect_land_readiness_blockers(
-    readiness: &Value,
-    ignore_cross_repo_blockers: bool,
+fn collect_land_stage_blockers(
+    profile_context: &crate::workflow::WorkflowProfileContext,
+    gate_snapshot: &GateSnapshot,
+    policy: &Policy,
+    gate_blockers: &[String],
 ) -> Vec<String> {
     let mut blockers = Vec::new();
-    if readiness["valid"].as_bool() != Some(true) {
-        blockers.push("readiness validation failed".to_string());
+    if !profile_context.report.valid {
+        blockers.push("artifact: workflow status invalid".to_string());
     }
-    if let Some(diagnostics) = readiness["diagnostics"].as_array() {
-        for diagnostic in diagnostics {
-            if let Some(msg) = diagnostic.as_str() {
-                blockers.push(format!("readiness diagnostic: {msg}"));
-            }
+    blockers.extend(profile_context.report.issues.iter().cloned());
+    for artifact in &profile_context.report.artifacts {
+        if !matches!(
+            artifact.state,
+            WorkflowArtifactState::Done | WorkflowArtifactState::Skipped
+        ) {
+            blockers.push(format!(
+                "artifact {}: state is {}",
+                artifact.id,
+                artifact.state.as_str()
+            ));
         }
     }
-    if let Some(items) = readiness["blockers"].as_array() {
-        for item in items {
-            let stage = item["stage"].as_str().unwrap_or("unknown");
-            let code = item["code"].as_str().unwrap_or("unknown");
-            let message = item["message"].as_str().unwrap_or("blocked");
-            if stage == "completion" && code == "observation.unavailable" {
-                continue;
-            }
-            if ignore_cross_repo_blockers && message.contains("cross_repo_dependency.") {
-                continue;
-            }
-            blockers.push(format!("readiness {stage}: {code}: {message}"));
+    for stage in [GateStage::Proposal, GateStage::Design, GateStage::Tasks] {
+        let report = profile_context.gate_report(gate_snapshot, stage, policy);
+        for issue in report.issues {
+            blockers.push(format!(
+                "gate {}: {}: {}",
+                stage.as_str(),
+                issue.code,
+                issue.message
+            ));
         }
     }
-    if let Some(stages) = readiness["stages"].as_array() {
-        for stage in stages {
-            let stage_name = stage["stage"].as_str().unwrap_or("unknown");
-            let state = stage["state"].as_str().unwrap_or("unavailable");
-            if matches!(stage_name, "artifact" | "proposal" | "design" | "tasks")
-                && !matches!(state, "ready" | "not_applicable")
-            {
-                blockers.push(format!("readiness {stage_name}: state is {state}"));
-            }
-            if matches!(stage_name, "sync" | "archive") {
-                if let Some(stage_reasons) = stage["decision"]["reasons"].as_array() {
-                    for reason in stage_reasons {
-                        if let Some(msg) = reason.as_str() {
-                            if ignore_cross_repo_blockers && msg.contains("cross_repo_dependency.")
-                            {
-                                continue;
-                            }
-                            blockers.push(msg.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
+    blockers.extend(gate_blockers.iter().cloned());
     blockers.sort();
     blockers.dedup();
     blockers
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_land_execute_admission(
+    root_path: &Path,
+    layout: LifecycleLayout,
+    change_name: &str,
+    policy_args: &[String],
+    preflight_policy_selection: &Value,
+    preflight_profile_hash: &str,
+    evidence_inputs: &[PathBuf],
+    preflight_cross_repo_hash: &str,
+    policy_hash: &str,
+    preflight_change_status: &cairn_core::ChangeStatus,
+    preflight_gate_binding: &Value,
+    archive_destination: &Path,
+    policy: &Policy,
+) -> Result<Option<String>, Box<dyn Error>> {
+    let fresh_change_status = find_change(root_path.to_path_buf(), layout, change_name)?;
+    let current_policy = crate::project_policy::load(root_path, policy_args)?;
+    if current_policy.selection != *preflight_policy_selection {
+        return Ok(Some(
+            "selected project policy changed after preflight".to_string(),
+        ));
+    }
+    let current_profile =
+        crate::workflow::load_workflow_profile_context(root_path, layout, change_name, policy)?;
+    if current_profile.profile_identity_hash != preflight_profile_hash {
+        return Ok(Some(
+            "workflow profile facts changed after preflight".to_string(),
+        ));
+    }
+    let current_evidence = load_cross_repo_evidence(root_path, evidence_inputs);
+    let current_report = evaluate_change_cross_repo_dependencies(
+        &fresh_change_status,
+        &current_evidence.summaries,
+        policy_hash,
+    );
+    if !current_evidence.issues.is_empty()
+        || current_report.receipt_hash != preflight_cross_repo_hash
+        || !current_report.valid
+    {
+        return Ok(Some(
+            "cross-repo dependency evidence changed or failed after preflight".to_string(),
+        ));
+    }
+    let (current_gate_blockers, current_gate_binding) = mutation_gate_observation(
+        root_path,
+        layout,
+        &fresh_change_status,
+        GateStage::Tasks,
+        policy,
+    )?;
+    if !current_gate_blockers.is_empty() || current_gate_binding != *preflight_gate_binding {
+        return Ok(Some(
+            current_gate_blockers.into_iter().next().unwrap_or_else(|| {
+                "gate tasks: probe, annotation-drift, or mutation evidence changed after preflight"
+                    .to_string()
+            }),
+        ));
+    }
+    if fresh_change_status != *preflight_change_status {
+        return Ok(Some("change state modified after preflight".to_string()));
+    }
+    if archive_destination.exists() || archive_destination.symlink_metadata().is_ok() {
+        return Ok(Some(format!(
+            "archive destination already exists: {}",
+            archive_destination.display()
+        )));
+    }
+    Ok(None)
 }
 
 fn today_utc_yyyy_mm_dd() -> Result<String, Box<dyn Error>> {
@@ -1650,4 +1713,246 @@ fn set_once(target: &mut Option<String>, val: String, flag: &str) -> Result<(), 
     }
     *target = Some(val);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn copy_tree(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            let sp = entry.path();
+            let dp = dst.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_tree(&sp, &dp)?;
+            } else {
+                std::fs::copy(&sp, &dp)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn temp_root(label: &str) -> Result<PathBuf, Box<dyn Error>> {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-cli-core-unit-{label}-{}-{n}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    #[test]
+    fn verify_land_execute_admission_uses_fresh_change_status_and_annotation_drift(
+    ) -> Result<(), Box<dyn Error>> {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let work = temp_root("recheck")?;
+        copy_tree(&repo_root.join("fixtures/archive-ready"), &work)?;
+
+        std::fs::write(
+            work.join(".cairn/changes/ready/metadata.json"),
+            json!({
+                "workflow_profile": {"id": "spec-driven", "version": 1, "source": "change_create"}
+            })
+            .to_string(),
+        )?;
+        let reg_hash = "a".repeat(64);
+        std::fs::write(
+            work.join(".cairn/changes/ready/footprint.json"),
+            json!({"changed_requirements": ["demo.ready"]}).to_string(),
+        )?;
+        std::fs::write(
+            work.join(".cairn/requirement-registry.json"),
+            json!({
+                "registry_blake3": reg_hash,
+                "rows": [{"requirement_id": "demo.ready"}]
+            })
+            .to_string(),
+        )?;
+        std::fs::write(
+            work.join(".cairn/trace-index.json"),
+            json!({
+                "requirement_registry_blake3": reg_hash,
+                "links": [{"requirement_id": "demo.ready", "source_path": "src/ready.rs"}]
+            })
+            .to_string(),
+        )?;
+        std::fs::create_dir_all(work.join("src"))?;
+        std::fs::write(work.join("src/ready.rs"), "pub fn ready() {}\n")?;
+
+        let mut policy_val: Value = serde_json::from_slice(&std::fs::read(
+            repo_root.join("cairn-policy/generated/cairn-policy.json"),
+        )?)?;
+        policy_val["annotation_drift"] = json!({
+            "version": 1,
+            "default_mode": "off",
+            "profiles": {
+                "spec-driven": {
+                    "mode": "required",
+                    "block_on": ["open_blocker"]
+                }
+            }
+        });
+        let policy_path = work.join("drift-policy.json");
+        std::fs::write(&policy_path, serde_json::to_vec_pretty(&policy_val)?)?;
+        std::fs::create_dir_all(work.join("probes"))?;
+        std::fs::write(
+            work.join("probes/annotation-drift.json"),
+            json!({
+                "schema": "cairn.probe.v1",
+                "id": "annotation-drift",
+                "requirements": ["demo.ready"],
+                "coverage_class": "positive",
+                "command": {
+                    "identity": "cairn.annotation-drift.v1",
+                    "argv": ["annotate", "probe", "--change", "ready"]
+                },
+                "assertions": [
+                    {"id": "drift-passed", "path": "passed", "equals": true}
+                ],
+                "annotation_drift": {
+                    "change": "ready",
+                    "profile": "spec-driven"
+                }
+            })
+            .to_string(),
+        )?;
+        crate::annotate::run_annotation_drift_probe_receipt(
+            &work,
+            &policy_path,
+            "probes/annotation-drift.json",
+            Some("probes/annotation-drift.receipt.json"),
+            "annotate probe-receipt",
+        )?;
+        let policy_args = vec![
+            "--policy".to_string(),
+            policy_path.to_string_lossy().to_string(),
+        ];
+        let selected_policy = crate::project_policy::load(&work, &policy_args)?;
+        let policy = &selected_policy.policy;
+        let policy_hash = canonical_json_hash(&policy.raw);
+        let selected = detect_layout(&work);
+
+        let change_status = find_change(work.clone(), selected.layout, "ready")?;
+        let loaded_evidence = load_cross_repo_evidence(&work, &[]);
+        let cross_repo_report = evaluate_change_cross_repo_dependencies(
+            &change_status,
+            &loaded_evidence.summaries,
+            &policy_hash,
+        );
+        let profile_context = crate::workflow::load_workflow_profile_context(
+            &work,
+            selected.layout,
+            "ready",
+            policy,
+        )?;
+        let (gate_blockers, gate_binding) = mutation_gate_observation(
+            &work,
+            selected.layout,
+            &change_status,
+            GateStage::Tasks,
+            policy,
+        )?;
+        assert!(gate_blockers.is_empty(), "{gate_blockers:?}");
+        let archive_destination =
+            resolve_archive_destination(&work, selected.layout, "ready", Some("2026-12-06"))?;
+
+        // 1. Clean state passes execute-time admission.
+        let clean = verify_land_execute_admission(
+            &work,
+            selected.layout,
+            "ready",
+            &policy_args,
+            &selected_policy.selection,
+            &profile_context.profile_identity_hash,
+            &[],
+            &cross_repo_report.receipt_hash,
+            &policy_hash,
+            &change_status,
+            &gate_binding,
+            &archive_destination,
+            policy,
+        )?;
+        assert_eq!(clean, None);
+
+        // 2. Post-preflight annotation-drift open blocker must block execute-time admission.
+        crate::annotate::run_annotate(vec![
+            "record".to_string(),
+            "blocker".to_string(),
+            "src/ready.rs:1".to_string(),
+            "Late blocker".to_string(),
+            "--root".to_string(),
+            work.to_string_lossy().to_string(),
+            "--policy".to_string(),
+            policy_path.to_string_lossy().to_string(),
+            "--issuer".to_string(),
+            "rev".to_string(),
+            "--issuer-type".to_string(),
+            "human".to_string(),
+            "--created-at".to_string(),
+            "2026-12-01T00:00:00Z".to_string(),
+        ])?;
+        let drift_blocked = verify_land_execute_admission(
+            &work,
+            selected.layout,
+            "ready",
+            &policy_args,
+            &selected_policy.selection,
+            &profile_context.profile_identity_hash,
+            &[],
+            &cross_repo_report.receipt_hash,
+            &policy_hash,
+            &change_status,
+            &gate_binding,
+            &archive_destination,
+            policy,
+        )?;
+        assert!(
+            drift_blocked
+                .as_deref()
+                .is_some_and(|msg| msg.contains("annotation_drift.blocked")),
+            "{drift_blocked:?}"
+        );
+
+        // 3. Post-preflight addition of cross_repo_dependencies in metadata.json must be caught
+        // against fresh_change_status (even when stale `change_status` had none).
+        let matrix: Value = serde_json::from_slice(&std::fs::read(
+            repo_root.join("fixtures/cross-repo-dependencies/matrix.json"),
+        )?)?;
+        std::fs::write(
+            work.join(".cairn/changes/ready/metadata.json"),
+            serde_json::to_string_pretty(&json!({
+                "workflow_profile": {"id": "spec-driven", "version": 1, "source": "change_create"},
+                "cross_repo_dependencies": [matrix["positive"][0]["dependency"].clone()]
+            }))?,
+        )?;
+        let fresh_cross_repo_blocked = verify_land_execute_admission(
+            &work,
+            selected.layout,
+            "ready",
+            &policy_args,
+            &selected_policy.selection,
+            &profile_context.profile_identity_hash,
+            &[],
+            &cross_repo_report.receipt_hash,
+            &policy_hash,
+            &change_status,
+            &gate_binding,
+            &archive_destination,
+            policy,
+        )?;
+        assert_eq!(
+            fresh_cross_repo_blocked.as_deref(),
+            Some("cross-repo dependency evidence changed or failed after preflight")
+        );
+
+        std::fs::remove_dir_all(work)?;
+        Ok(())
+    }
 }

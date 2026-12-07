@@ -120,19 +120,138 @@ pub(crate) fn tree_content_paths(root: &Path, dir: &Path) -> std::io::Result<Vec
         .collect())
 }
 
+fn open_parent_dir_nofollow(parent: &Path) -> std::io::Result<cap_std::fs::Dir> {
+    use cap_fs_ext::DirExt;
+    use std::path::Component;
+
+    let absolute = std::path::absolute(parent)?;
+    let anchor = absolute
+        .ancestors()
+        .last()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing anchor"))?;
+    let mut directories = vec![cap_std::fs::Dir::open_ambient_dir(
+        anchor,
+        cap_std::ambient_authority(),
+    )?];
+    for component in absolute.components() {
+        match component {
+            Component::Normal(name) => {
+                let dir = directories.last().ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing parent dir")
+                })?;
+                match dir.symlink_metadata(name) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "parent component must not be a symlink",
+                        ));
+                    }
+                    Ok(_) => directories.push(dir.open_dir_nofollow(name)?),
+                    Err(error) => return Err(error),
+                }
+            }
+            Component::ParentDir if directories.len() > 1 => {
+                directories.pop();
+            }
+            Component::ParentDir
+            | Component::CurDir
+            | Component::RootDir
+            | Component::Prefix(_) => {}
+        }
+    }
+    directories
+        .pop()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing parent dir"))
+}
+
+fn is_symlink_open_error(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    if matches!(error.raw_os_error(), Some(40 | 62)) {
+        return true;
+    }
+    let lower = error.to_string().to_ascii_lowercase();
+    matches!(error.kind(), std::io::ErrorKind::InvalidInput)
+        || lower.contains("symlink")
+        || lower.contains("symbolic links")
+}
+
+fn read_bounded_text_no_symlink_inner(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+    allow_missing: bool,
+) -> Result<String, Box<dyn std::error::Error>> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
+    use std::io::Read;
+
+    let leaf = path
+        .file_name()
+        .ok_or_else(|| format!("{label} {} must name a regular file", path.display()))?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_dir = match open_parent_dir_nofollow(parent) {
+        Ok(dir) => dir,
+        Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(String::new());
+        }
+        Err(error) if is_symlink_open_error(&error) => {
+            return Err(format!("{label} {} must not be a symlink", path.display()).into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+
+    match parent_dir.symlink_metadata(leaf) {
+        Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(String::new());
+        }
+        Err(error) => return Err(error.into()),
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(format!("{label} {} must not be a symlink", path.display()).into());
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(format!("{label} {} must be a regular file", path.display()).into());
+        }
+        Ok(_) => {}
+    }
+
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No).nonblock(true);
+    let file = match parent_dir.open_with(leaf, &options) {
+        Ok(file) => file,
+        Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(String::new());
+        }
+        Err(error) if is_symlink_open_error(&error) => {
+            return Err(format!("{label} {} must not be a symlink", path.display()).into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(format!("{label} {} must be a regular file", path.display()).into());
+    }
+    if metadata.len() > max_bytes {
+        return Err(format!("{label} exceeds the reviewed byte bound").into());
+    }
+    let read_limit = max_bytes
+        .checked_add(1)
+        .ok_or_else(|| format!("{label} exceeds the reviewed byte bound"))?;
+    let mut bytes = Vec::new();
+    file.take(read_limit).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!("{label} exceeds the reviewed byte bound").into());
+    }
+    Ok(String::from_utf8(bytes)?)
+}
+
 pub(crate) fn read_bounded_text_no_symlink(
     path: &Path,
     max_bytes: u64,
     label: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() {
-        return Err(format!("{label} {} must not be a symlink", path.display()).into());
-    }
-    if metadata.len() > max_bytes {
-        return Err(format!("{label} exceeds the reviewed byte bound").into());
-    }
-    Ok(std::fs::read_to_string(path)?)
+    read_bounded_text_no_symlink_inner(path, max_bytes, label, false)
 }
 
 pub(crate) fn read_existing_bounded_text_no_symlink(
@@ -140,11 +259,7 @@ pub(crate) fn read_existing_bounded_text_no_symlink(
     max_bytes: u64,
     label: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error.into()),
-        Ok(_) => read_bounded_text_no_symlink(path, max_bytes, label),
-    }
+    read_bounded_text_no_symlink_inner(path, max_bytes, label, true)
 }
 
 pub(crate) fn read_bounded_json_no_symlink(
@@ -224,7 +339,9 @@ pub(crate) fn write_guarded_bytes(
 
 #[cfg(test)]
 mod tests {
-    use super::{read_bounded_json_no_symlink, resolve_under_root};
+    use super::{
+        read_bounded_json_no_symlink, read_existing_bounded_text_no_symlink, resolve_under_root,
+    };
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -284,5 +401,51 @@ mod tests {
         assert!(error.to_string().contains("must not be a symlink"));
         std::fs::remove_file(link).unwrap();
         std::fs::remove_file(outside).unwrap();
+    }
+
+    #[test]
+    fn existing_bounded_read_enforces_exact_cap_and_missing_empty() {
+        let missing = test_path("missing-dir/absent");
+        assert_eq!(
+            read_existing_bounded_text_no_symlink(&missing, 10, "policy").unwrap(),
+            ""
+        );
+
+        let exact = test_path("exact-cap");
+        std::fs::write(&exact, b"0123456789").unwrap();
+        assert_eq!(
+            read_existing_bounded_text_no_symlink(&exact, 10, "policy").unwrap(),
+            "0123456789"
+        );
+        let over = read_existing_bounded_text_no_symlink(&exact, 9, "policy").unwrap_err();
+        assert!(over.to_string().contains("exceeds the reviewed byte bound"));
+        std::fs::remove_file(exact).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_bounded_read_rejects_parent_and_dangling_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir =
+            std::env::temp_dir().join(format!("cairn-nofollow-parent-{}", std::process::id()));
+        let real_sub = dir.join("real");
+        let link_sub = dir.join("sym");
+        std::fs::create_dir_all(&real_sub).unwrap();
+        std::fs::write(real_sub.join("policy.json"), b"{}").unwrap();
+        symlink(&real_sub, &link_sub).unwrap();
+
+        let parent_sym_err =
+            read_existing_bounded_text_no_symlink(&link_sub.join("policy.json"), 1024, "policy")
+                .unwrap_err();
+        assert!(parent_sym_err.to_string().contains("must not be a symlink"));
+
+        let dangling = dir.join("dangling.json");
+        symlink(dir.join("absent.json"), &dangling).unwrap();
+        let dangling_err =
+            read_existing_bounded_text_no_symlink(&dangling, 1024, "policy").unwrap_err();
+        assert!(dangling_err.to_string().contains("must not be a symlink"));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

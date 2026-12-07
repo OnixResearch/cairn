@@ -208,7 +208,8 @@ pub(super) fn mcp_doctor(input: &Value) -> Result<Value, Box<dyn Error>> {
 
 pub(super) fn mcp_validate(input: &Value) -> Result<Value, Box<dyn Error>> {
     let root = mcp_root(input);
-    let policy = load_policy_file(mcp_policy(input))?;
+    let selected_policy = mcp_selected_policy(&root, input)?;
+    let policy = selected_policy.policy;
     let selected = detect_layout(&root);
     let status = scan_repo(root.clone(), selected.layout)?;
     let archived_changes = collect_archived_change_ids(&root, selected.layout)?;
@@ -300,7 +301,7 @@ pub(super) fn mcp_validate(input: &Value) -> Result<Value, Box<dyn Error>> {
     issues.extend(profile_issues.iter().cloned());
     issues.sort();
     issues.dedup();
-    let mut receipt = json!({"valid": issues.is_empty(), "findings": validation_findings_json(&issues), "issues": issues, "change_issues": change_issues, "cross_repo_dependencies": crate::cross_repo_dependencies::reports_json(&cross_repo_reports), "cross_repo_evidence_issues": loaded_evidence.issues, "spec_findings": validation_findings_json(&spec_issues), "spec_issues": spec_issues, "spec_substance": spec_substance_inventory_json(&spec_substance), "substance_findings": validation_findings_json(&substance_issues), "substance_issues": substance_issues, "substance": substance_inventory_json(&substance), "changes": status.changes.len(), "specs_validated": spec_sources.len(), "policy": policy.name, "layout": layout_name(selected.layout), "mcp": {"read_only": true, "destructive": false}});
+    let mut receipt = json!({"valid": issues.is_empty(), "findings": validation_findings_json(&issues), "issues": issues, "change_issues": change_issues, "cross_repo_dependencies": crate::cross_repo_dependencies::reports_json(&cross_repo_reports), "cross_repo_evidence_issues": loaded_evidence.issues, "spec_findings": validation_findings_json(&spec_issues), "spec_issues": spec_issues, "spec_substance": spec_substance_inventory_json(&spec_substance), "substance_findings": validation_findings_json(&substance_issues), "substance_issues": substance_issues, "substance": substance_inventory_json(&substance), "changes": status.changes.len(), "specs_validated": spec_sources.len(), "policy": policy.name, "policy_selection": selected_policy.selection, "layout": layout_name(selected.layout), "mcp": {"read_only": true, "destructive": false}});
     if !workflow_profiles.is_empty() || !profile_issues.is_empty() {
         let object = receipt
             .as_object_mut()
@@ -316,7 +317,8 @@ pub(super) fn mcp_gate(input: &Value) -> Result<Value, Box<dyn Error>> {
     let change = mcp_required_string(input, "change")?;
     reject_selector_escape(change)?;
     let stage = parse_gate_stage(mcp_required_string(input, "stage")?)?;
-    let policy = load_policy_file(mcp_policy(input))?;
+    let selected_policy = mcp_selected_policy(&root, input)?;
+    let policy = selected_policy.policy;
     let selected = detect_layout(&root);
     let snapshot = read_gate_snapshot(
         &root,
@@ -360,6 +362,7 @@ pub(super) fn mcp_gate(input: &Value) -> Result<Value, Box<dyn Error>> {
     let input_hash = portable_json_hash(&root, &gate_input);
     let mut value = gate_report_json(selected.layout, &policy, &report, &input_hash);
     value["probe_evidence"] = gate_input["probe_evidence"].clone();
+    value["policy_selection"] = selected_policy.selection;
     attach_profile_fields(&mut value, &profile_context);
     value["mcp"] = json!({"read_only": true, "destructive": false});
     Ok(with_portable_receipt_hash(&root, value))
