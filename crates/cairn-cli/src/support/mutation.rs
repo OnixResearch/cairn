@@ -169,8 +169,28 @@ pub(crate) fn execute_archive_plan(
     change: &str,
     change_path: &str,
 ) -> Result<PathBuf, Box<dyn Error>> {
+    execute_archive_plan_with_date(root, layout, change, change_path, None)
+}
+
+pub(crate) fn execute_archive_plan_with_date(
+    root: &Path,
+    layout: LifecycleLayout,
+    change: &str,
+    change_path: &str,
+    date_override: Option<&str>,
+) -> Result<PathBuf, Box<dyn Error>> {
     let source = PathBuf::from(change_path);
-    let archive_date = archive_date()?;
+    let archive_date = match date_override {
+        Some(date) => {
+            if !is_archive_date(date) {
+                return Err(
+                    format!("invalid archive date: expected YYYY-MM-DD, got {date:?}").into(),
+                );
+            }
+            date.to_string()
+        }
+        None => archive_date()?,
+    };
     let destination = root
         .join(archive_dir(layout))
         .join(format!("{archive_date}-{change}"));
@@ -208,7 +228,7 @@ fn archive_date() -> Result<String, Box<dyn Error>> {
     }
 }
 
-fn is_archive_date(date: &str) -> bool {
+pub(crate) fn is_archive_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     bytes.len() == 10
         && bytes[4] == b'-'

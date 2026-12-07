@@ -15,6 +15,10 @@
 //! r[impl cairn.supersede.doctor.boundary]
 
 pub mod verified;
+pub use verified::agents_cli;
+pub use verified::agents_cli::*;
+pub use verified::agents_cli_pointer;
+pub use verified::agents_cli_pointer::*;
 pub use verified::assurance_targets;
 pub use verified::assurance_targets::*;
 pub use verified::concurrent_change_footprints;

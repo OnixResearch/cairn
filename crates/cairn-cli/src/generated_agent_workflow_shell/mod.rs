@@ -1,6 +1,7 @@
 mod execute;
 mod observe;
 mod options;
+mod pointer;
 mod receipt;
 
 use std::{error::Error, path::Path};
@@ -38,6 +39,9 @@ pub(crate) fn run_agent(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         return Err("agent requires the workflow command family".into());
     }
     let options = parse_agent_workflow_options(&args[1..])?;
+    if options.command == AgentWorkflowCommand::Pointer {
+        return pointer::run_pointer(&options);
+    }
     let (policy, catalog, policy_hash) = load_catalog(&options.policy)?;
     match options.command {
         AgentWorkflowCommand::List => print_json(catalog_receipt(&catalog, &policy_hash)),
@@ -47,6 +51,7 @@ pub(crate) fn run_agent(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         AgentWorkflowCommand::Install => run_install(&options, &policy, &catalog, &policy_hash),
         AgentWorkflowCommand::InspectCopy => run_inspect_copy(&options, &catalog),
+        AgentWorkflowCommand::Pointer => unreachable!("handled above"),
     }
 }
 

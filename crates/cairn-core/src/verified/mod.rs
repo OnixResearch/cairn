@@ -2,6 +2,8 @@ pub mod adoption_report;
 pub mod agent_benchmark;
 pub mod agent_guidance;
 pub mod agent_receipt;
+pub mod agents_cli;
+pub mod agents_cli_pointer;
 pub mod ai_spec_draft;
 pub mod archive_compaction;
 pub mod artifact_auth;

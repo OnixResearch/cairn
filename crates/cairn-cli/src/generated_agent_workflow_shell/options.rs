@@ -12,6 +12,7 @@ pub(super) enum AgentWorkflowCommand {
     Check,
     Install,
     InspectCopy,
+    Pointer,
 }
 
 impl AgentWorkflowCommand {
@@ -23,6 +24,7 @@ impl AgentWorkflowCommand {
             Self::Check => "check",
             Self::Install => "install",
             Self::InspectCopy => "inspect-copy",
+            Self::Pointer => "pointer",
         }
     }
 
@@ -43,6 +45,7 @@ pub(super) struct AgentWorkflowOptions {
     pub(super) guide: Option<String>,
     pub(super) manifest: Option<String>,
     pub(super) manifest_identity: Option<String>,
+    pub(super) targets: Vec<String>,
     pub(super) execute: bool,
     pub(super) plan_hash: Option<String>,
 }
@@ -52,7 +55,8 @@ pub(super) fn parse_agent_workflow_options(
 ) -> Result<AgentWorkflowOptions, Box<dyn Error>> {
     let Some(command) = args.first().map(String::as_str) else {
         return Err(
-            "agent workflow requires list, show, plan, check, install, or inspect-copy".into(),
+            "agent workflow requires list, show, plan, check, install, inspect-copy, or pointer"
+                .into(),
         );
     };
     let command = match command {
@@ -62,6 +66,7 @@ pub(super) fn parse_agent_workflow_options(
         "check" => AgentWorkflowCommand::Check,
         "install" => AgentWorkflowCommand::Install,
         "inspect-copy" => AgentWorkflowCommand::InspectCopy,
+        "pointer" => AgentWorkflowCommand::Pointer,
         _ => return Err(format!("unknown agent workflow command: {command}").into()),
     };
     let mut workflow = None;
@@ -73,6 +78,7 @@ pub(super) fn parse_agent_workflow_options(
     let mut guide = None;
     let mut manifest = None;
     let mut manifest_identity = None;
+    let mut targets = Vec::new();
     let mut execute = false;
     let mut plan_hash = None;
     let mut index = 1;
@@ -94,6 +100,13 @@ pub(super) fn parse_agent_workflow_options(
             "--manifest-identity" => {
                 set_string(&mut manifest_identity, args, index, "--manifest-identity")?
             }
+            "--target" if command == AgentWorkflowCommand::Pointer => {
+                let mut target = None;
+                set_string(&mut target, args, index, "--target")?;
+                if let Some(value) = target {
+                    targets.push(value);
+                }
+            }
             "--workflow" if command == AgentWorkflowCommand::InspectCopy => {
                 set_string(&mut workflow, args, index, "--workflow")?
             }
@@ -112,6 +125,7 @@ pub(super) fn parse_agent_workflow_options(
         command,
         workflow.as_deref(),
         root.as_ref(),
+        policy.as_ref(),
         adapter.as_deref(),
         destination.as_deref(),
         profile.as_deref(),
@@ -132,6 +146,7 @@ pub(super) fn parse_agent_workflow_options(
         guide,
         manifest,
         manifest_identity,
+        targets,
         execute,
         plan_hash,
     })
@@ -142,6 +157,7 @@ fn validate_options(
     command: AgentWorkflowCommand,
     workflow: Option<&str>,
     root: Option<&PathBuf>,
+    policy: Option<&PathBuf>,
     adapter: Option<&str>,
     destination: Option<&str>,
     profile: Option<&str>,
@@ -151,6 +167,22 @@ fn validate_options(
     execute: bool,
     plan_hash: Option<&str>,
 ) -> Result<(), Box<dyn Error>> {
+    if command == AgentWorkflowCommand::Pointer {
+        if root.is_none() {
+            return Err("agent workflow pointer requires --root".into());
+        }
+        if policy.is_some()
+            || adapter.is_some()
+            || destination.is_some()
+            || profile.is_some()
+            || guide.is_some()
+            || manifest.is_some()
+            || manifest_identity.is_some()
+            || workflow.is_some()
+        {
+            return Err("pointer accepts only --root, --target, --execute, and --plan-hash".into());
+        }
+    }
     if command == AgentWorkflowCommand::Show && workflow.is_none_or(str::is_empty) {
         return Err("agent workflow show requires a workflow ID".into());
     }
@@ -222,8 +254,13 @@ fn validate_options(
         )
         .into());
     }
-    if execute && command != AgentWorkflowCommand::Install {
-        return Err("--execute is available only for install".into());
+    if execute
+        && !matches!(
+            command,
+            AgentWorkflowCommand::Install | AgentWorkflowCommand::Pointer
+        )
+    {
+        return Err("--execute is available only for install or pointer".into());
     }
     if execute && plan_hash.is_none() {
         return Err("--execute requires --plan-hash from a current preview".into());
