@@ -6,8 +6,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
     io,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -26,12 +27,15 @@ use cairn_core::verified::annotation_drift_probe::{
     ANNOTATION_DRIFT_PRODUCER_ID,
 };
 use cairn_core::verified::evidence::canonical_json;
+use cairn_core::verified::probe::is_blake3_hex;
 use cairn_core::{
-    blake3_hex, canonical_json_hash, probe_declaration_hash, probe_receipt_hash,
-    validate_probe_declaration, Policy, PROBE_RECEIPT_SCHEMA_V1,
+    all_probe_assertions_passed, blake3_hex, canonical_json_hash, evaluate_probe_assertions,
+    parse_content_bound_requirement_registry_value, probe_declaration_hash, probe_receipt_hash,
+    validate_probe_declaration, Policy, CONTENT_BOUND_REQUIREMENT_REGISTRY_SCHEMA_V1,
+    PROBE_RECEIPT_SCHEMA_V1,
 };
-use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::{ambient_authority, fs::Dir};
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::fs::Dir;
 use serde_json::{json, Value};
 
 use crate::support::{
@@ -117,22 +121,11 @@ fn lock_path_for(log_rel: &Path) -> Result<PathBuf, Box<dyn Error>> {
     )
 }
 
+static PUBLISH_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+const MAX_TEMP_PUBLISH_ATTEMPTS: usize = 64;
+
 fn open_dir_nofollow(cap: &CapabilityRoot, rel: &Path) -> Result<Dir, Box<dyn Error>> {
-    let base = Dir::open_ambient_dir(cap.path(), ambient_authority())?;
-    if rel == Path::new(".") || rel.as_os_str().is_empty() {
-        return Ok(base);
-    }
-    let mut cur = base;
-    for comp in rel.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::Normal(name) => {
-                cur = cur.open_dir_nofollow(name)?;
-            }
-            _ => return Err("unsafe path component in capability dir".into()),
-        }
-    }
-    Ok(cur)
+    cap.open_dir_nofollow(rel).map_err(Into::into)
 }
 
 fn atomic_publish_bytes(
@@ -151,11 +144,11 @@ fn atomic_publish_bytes(
     let leaf = rel
         .file_name()
         .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
         .ok_or("invalid destination filename")?;
-    let tmp_name = format!(".{leaf}.tmp.{}", std::process::id());
     let dir = open_dir_nofollow(cap, parent_rel)?;
 
-    // Reject symlink destination before overwriting.
+    // Reject symlink or non-regular destination before writing or overwriting.
     if let Ok(meta) = dir.symlink_metadata(leaf) {
         if meta.file_type().is_symlink() || !meta.is_file() {
             return Err(
@@ -164,20 +157,41 @@ fn atomic_publish_bytes(
         }
     }
 
+    let content_tag = &blake3_hex(bytes)[..16];
+    let pid = std::process::id();
     let mut opts = cap_std::fs::OpenOptions::new();
-    opts.write(true)
-        .create(true)
-        .truncate(true)
-        .follow(FollowSymlinks::No);
-    {
-        use std::io::Write;
-        let mut f = dir.open_with(&tmp_name, &opts)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
+    opts.write(true).create_new(true).follow(FollowSymlinks::No);
+
+    let mut chosen_tmp: Option<(String, cap_std::fs::File)> = None;
+    for _ in 0..MAX_TEMP_PUBLISH_ATTEMPTS {
+        let seq = PUBLISH_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = format!(".{leaf}.tmp.{pid}.{seq}.{content_tag}");
+        match dir.open_with(&candidate, &opts) {
+            Ok(file) => {
+                chosen_tmp = Some((candidate, file));
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
     }
-    dir.rename(&tmp_name, &dir, leaf)?;
-    if let Ok(d) = dir.open(".") {
-        let _ = d.sync_all();
+    let (tmp_name, mut file) = chosen_tmp
+        .ok_or("annotation.publish.temp_collision: failed to allocate unique temporary file")?;
+
+    let write_res: Result<(), Box<dyn Error>> = (|| {
+        use std::io::Write;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        dir.rename(&tmp_name, &dir, leaf)?;
+        if let Ok(d) = dir.open(".") {
+            let _ = d.sync_all();
+        }
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = dir.remove_file(&tmp_name);
+        return Err(err);
     }
     Ok(())
 }
@@ -950,16 +964,17 @@ fn collect_selected_logs(
     cap: &CapabilityRoot,
     log_opt: Option<&Path>,
     subject_opt: Option<&str>,
+    ann_policy: &AmbientAnnotationsPolicy,
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     if let Some(log) = log_opt {
         return Ok(vec![cap.relative(log)?]);
     }
     if let Some(subj) = subject_opt {
         let subj_norm = normalize_subject_path(subj)?;
-        let mut logs = Vec::new();
+        let mut logs = BTreeSet::new();
         let sidecar = default_log_for_subject(&subj_norm)?;
         if cap.metadata_nofollow(&sidecar).is_ok() {
-            logs.push(cap.relative(&sidecar)?);
+            logs.insert(cap.relative(&sidecar)?);
         }
         if let Some(parent) = Path::new(&subj_norm)
             .parent()
@@ -967,12 +982,33 @@ fn collect_selected_logs(
         {
             let dir_log = parent.join(".qual");
             if cap.metadata_nofollow(&dir_log).is_ok() {
-                logs.push(cap.relative(&dir_log)?);
+                logs.insert(cap.relative(&dir_log)?);
             }
         } else if cap.metadata_nofollow(Path::new(".qual")).is_ok() {
-            logs.push(PathBuf::from(".qual"));
+            logs.insert(PathBuf::from(".qual"));
         }
-        return Ok(logs);
+        let discovered = discover_qual_logs(
+            cap,
+            &[PathBuf::from(".")],
+            &[".git", "target", ".cairn", "node_modules"],
+        )?;
+        let selected = [subj_norm];
+        for cand in discovered {
+            if logs.contains(&cand) {
+                continue;
+            }
+            if let Ok(Some(bytes)) = read_optional_log(cap, &cand, ann_policy) {
+                if let Ok(parsed) = parse_log(&bytes, ann_policy) {
+                    if parsed
+                        .records()
+                        .any(|r| matches_exact_subject_components(&r.subject, &selected))
+                    {
+                        logs.insert(cand);
+                    }
+                }
+            }
+        }
+        return Ok(logs.into_iter().collect());
     }
     discover_qual_logs(
         cap,
@@ -1012,7 +1048,7 @@ fn run_show(args: &[String]) -> Result<(), Box<dyn Error>> {
     let id = target.ok_or("show requires an annotation ID")?;
     let (_, ann_policy) = load_annotations_policy(&policy_path)?;
     let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &root)?;
-    let logs = collect_selected_logs(&cap, log_path.as_deref(), None)?;
+    let logs = collect_selected_logs(&cap, log_path.as_deref(), None, &ann_policy)?;
 
     for log_rel in logs {
         let Some(bytes) = read_optional_log(&cap, &log_rel, &ann_policy)? else {
@@ -1087,7 +1123,7 @@ fn inspect_threads_payload(
 ) -> Result<Value, Box<dyn Error>> {
     let (_, ann_policy) = load_annotations_policy(policy_path)?;
     let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
-    let logs = collect_selected_logs(&cap, log_opt, subject_opt)?;
+    let logs = collect_selected_logs(&cap, log_opt, subject_opt, &ann_policy)?;
 
     let mut all_threads = Vec::new();
     let mut fork_conflicts = Vec::new();
@@ -1135,7 +1171,7 @@ fn inspect_review_payload(
 ) -> Result<Value, Box<dyn Error>> {
     let (_, ann_policy) = load_annotations_policy(policy_path)?;
     let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
-    let logs = collect_selected_logs(&cap, log_opt, subject_opt)?;
+    let logs = collect_selected_logs(&cap, log_opt, subject_opt, &ann_policy)?;
 
     let mut all_rows = Vec::new();
     let mut fork_conflicts = Vec::new();
@@ -1394,6 +1430,7 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut policy_path = PathBuf::from(default_policy_path());
     let mut change: Option<String> = None;
     let mut scope_paths: Vec<String> = Vec::new();
+    let mut cli_logs: Vec<PathBuf> = Vec::new();
     let mut out_path: Option<String> = None;
     let mut profile_opt: Option<String> = None;
     let mut revisit_text = false;
@@ -1405,6 +1442,7 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--policy" => policy_path = PathBuf::from(require_opt_val(args, &mut i, "--policy")?),
             "--change" => change = Some(require_opt_val(args, &mut i, "--change")?),
             "--scope" => scope_paths.push(require_opt_val(args, &mut i, "--scope")?),
+            "--log" => cli_logs.push(PathBuf::from(require_opt_val(args, &mut i, "--log")?)),
             "--out" => out_path = Some(require_opt_val(args, &mut i, "--out")?),
             "--profile" => profile_opt = Some(require_opt_val(args, &mut i, "--profile")?),
             "--revisit-text" => {
@@ -1420,8 +1458,11 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
     let profile_cfg = drift_policy.for_profile(profile_opt.as_deref());
 
     let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &root)?;
+    let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
+    explicit_logs.extend(cli_logs);
+
     let (selector, logs) = if let Some(change_name) = &change {
-        build_change_selector(&cap, &root, change_name)?
+        build_change_selector(&cap, &root, change_name, &explicit_logs, &ann_policy)?
     } else {
         let mut normalized = Vec::with_capacity(scope_paths.len());
         for p in &scope_paths {
@@ -1434,8 +1475,9 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
                 &[".git", "target", ".cairn", "node_modules"],
             )?;
             let mut subj_set = BTreeSet::new();
-            for l in &discovered_logs {
-                if let Ok(Some(bytes)) = read_optional_log(&cap, l, &ann_policy) {
+            for l in discovered_logs.iter().chain(explicit_logs.iter()) {
+                let rel = cap.relative(l)?;
+                if let Ok(Some(bytes)) = read_optional_log(&cap, &rel, &ann_policy) {
                     if let Ok(parsed) = parse_log(&bytes, &ann_policy) {
                         for r in parsed.records() {
                             subj_set.insert(r.subject.clone());
@@ -1445,7 +1487,7 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
             }
             normalized = subj_set.into_iter().collect();
         }
-        let logs = collect_logs_for_subjects(&cap, &normalized)?;
+        let logs = collect_logs_for_subjects(&cap, &normalized, &explicit_logs, &ann_policy)?;
         (
             AnnotationDriftSelector::Repository {
                 repository_label: "repository".to_string(),
@@ -1483,10 +1525,174 @@ fn run_annotate_probe(args: &[String]) -> Result<(), Box<dyn Error>> {
     print_json(out_val)
 }
 
+fn parse_footprint_requirements(fp_val: &Value) -> Result<Vec<String>, Box<dyn Error>> {
+    let Some(obj) = fp_val.as_object() else {
+        return Err(
+            "annotation_drift.scope_unavailable: footprint.json must be a JSON object".into(),
+        );
+    };
+    let mut reqs = Vec::new();
+    if obj.get("schema").and_then(Value::as_str)
+        == Some(cairn_core::concurrent_change_footprints::FOOTPRINT_SCHEMA_V1)
+    {
+        let revisions = obj.get("revisions").and_then(Value::as_array).ok_or(
+            "annotation_drift.scope_unavailable: change footprint missing `revisions` array",
+        )?;
+        for rev in revisions {
+            let id = rev
+                .get("requirement")
+                .and_then(|r| r.get("requirement_id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or("annotation_drift.scope_unavailable: malformed revision requirement_id in footprint.json")?;
+            reqs.push(id.to_string());
+        }
+    } else {
+        let has_changed = obj.contains_key("changed_requirements");
+        let has_consumed = obj.contains_key("consumed_requirements");
+        if !has_changed && !has_consumed {
+            return Err(
+                "annotation_drift.scope_unavailable: footprint.json missing required `changed_requirements` or `consumed_requirements`"
+                    .into(),
+            );
+        }
+        for key in ["changed_requirements", "consumed_requirements"] {
+            let Some(val) = obj.get(key) else {
+                continue;
+            };
+            let arr = val.as_array().ok_or_else(|| {
+                format!("annotation_drift.scope_unavailable: footprint `{key}` must be an array")
+            })?;
+            for item in arr {
+                if let Some(id) = item.as_str().filter(|s| !s.trim().is_empty()) {
+                    reqs.push(id.to_string());
+                } else if let Some(id) = item
+                    .get("requirement_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    reqs.push(id.to_string());
+                } else {
+                    return Err(format!(
+                        "annotation_drift.scope_unavailable: malformed requirement entry in `{key}`"
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    if reqs.is_empty() {
+        return Err("annotation_drift.scope_unavailable: footprint selects no requirements".into());
+    }
+    Ok(reqs)
+}
+
+fn parse_registry_requirements(
+    reg_val: &Value,
+) -> Result<(BTreeSet<String>, String), Box<dyn Error>> {
+    let Some(obj) = reg_val.as_object() else {
+        return Err(
+            "annotation_drift.scope_unavailable: requirement-registry.json must be a JSON object"
+                .into(),
+        );
+    };
+    let mut reg_reqs = BTreeSet::new();
+    let reg_blake3 = if obj.contains_key("schema_version") {
+        let parsed = parse_content_bound_requirement_registry_value(reg_val).map_err(|issue| {
+            format!(
+                "annotation_drift.scope_unavailable: invalid content-bound requirement registry ({}): {}",
+                issue.code, issue.message
+            )
+        })?;
+        if parsed.schema_version != CONTENT_BOUND_REQUIREMENT_REGISTRY_SCHEMA_V1 {
+            return Err(format!(
+                "annotation_drift.scope_unavailable: unsupported requirement registry schema_version `{}`",
+                parsed.schema_version
+            )
+            .into());
+        }
+        if parsed.receipt.registry_blake3 != parsed.registry_blake3
+            || parsed.receipt.row_count != parsed.rows.len()
+        {
+            return Err(
+                "annotation_drift.scope_unavailable: requirement registry receipt metadata mismatch"
+                    .into(),
+            );
+        }
+        for row in &parsed.rows {
+            if row.requirement_id.trim().is_empty() {
+                return Err(
+                    "annotation_drift.scope_unavailable: empty requirement_id in registry rows"
+                        .into(),
+                );
+            }
+            reg_reqs.insert(row.requirement_id.clone());
+        }
+        parsed.registry_blake3
+    } else if let Some(rows_val) = obj.get("rows") {
+        let arr = rows_val.as_array().ok_or(
+            "annotation_drift.scope_unavailable: requirement registry `rows` must be an array",
+        )?;
+        for r in arr {
+            let id = r
+                .get("requirement_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .ok_or(
+                    "annotation_drift.scope_unavailable: requirement registry row missing `requirement_id`",
+                )?;
+            reg_reqs.insert(id.to_string());
+        }
+        obj.get("registry_blake3")
+            .and_then(Value::as_str)
+            .filter(|s| is_blake3_hex(s))
+            .ok_or(
+                "annotation_drift.scope_unavailable: requirement registry missing valid `registry_blake3`",
+            )?
+            .to_string()
+    } else if let Some(reqs_val) = obj.get("requirements") {
+        let arr = reqs_val.as_array().ok_or(
+            "annotation_drift.scope_unavailable: requirement registry `requirements` must be an array",
+        )?;
+        for r in arr {
+            let id = r
+                .get("requirement_id")
+                .and_then(Value::as_str)
+                .or_else(|| r.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .ok_or(
+                    "annotation_drift.scope_unavailable: requirement registry entry missing `requirement_id`",
+                )?;
+            reg_reqs.insert(id.to_string());
+        }
+        obj.get("registry_blake3")
+            .and_then(Value::as_str)
+            .filter(|s| is_blake3_hex(s))
+            .ok_or(
+                "annotation_drift.scope_unavailable: requirement registry missing valid `registry_blake3`",
+            )?
+            .to_string()
+    } else {
+        return Err(
+            "annotation_drift.scope_unavailable: requirement registry missing `rows` array".into(),
+        );
+    };
+
+    if !is_blake3_hex(&reg_blake3) {
+        return Err(
+            "annotation_drift.scope_unavailable: requirement registry missing valid `registry_blake3`"
+                .into(),
+        );
+    }
+    Ok((reg_reqs, reg_blake3))
+}
+
 fn build_change_selector(
     cap: &CapabilityRoot,
     _root: &Path,
     change_name: &str,
+    explicit_logs: &[PathBuf],
+    ann_policy: &AmbientAnnotationsPolicy,
 ) -> Result<(AnnotationDriftSelector, Vec<PathBuf>), Box<dyn Error>> {
     cairn_core::validate_change_name(change_name)?;
     let change_dir = PathBuf::from(".cairn/changes").join(change_name);
@@ -1513,52 +1719,46 @@ fn build_change_selector(
     let reg_val: Value = serde_json::from_slice(&registry_bytes)?;
     let tr_val: Value = serde_json::from_slice(&trace_bytes)?;
 
-    let mut reqs = Vec::new();
-    for key in ["changed_requirements", "consumed_requirements"] {
-        if let Some(arr) = fp_val.get(key).and_then(Value::as_array) {
-            for item in arr {
-                if let Some(id) = item.as_str() {
-                    reqs.push(id.to_string());
-                } else if let Some(id) = item.get("requirement_id").and_then(Value::as_str) {
-                    reqs.push(id.to_string());
-                }
-            }
-        }
+    let reqs = parse_footprint_requirements(&fp_val)?;
+    let (reg_reqs, actual_reg_blake3) = parse_registry_requirements(&reg_val)?;
+
+    let Some(tr_obj) = tr_val.as_object() else {
+        return Err(
+            "annotation_drift.scope_unavailable: trace-index.json must be a JSON object".into(),
+        );
+    };
+    let arr = tr_obj
+        .get("links")
+        .and_then(Value::as_array)
+        .ok_or("annotation_drift.scope_unavailable: trace-index.json missing `links` array")?;
+    let mut trace_links = Vec::with_capacity(arr.len());
+    for l in arr {
+        let req_id = l
+            .get("requirement_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or(
+                "annotation_drift.scope_unavailable: trace-index link missing `requirement_id`",
+            )?;
+        let path = l
+            .get("source_path")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("annotation_drift.scope_unavailable: trace-index link missing `source_path`")?;
+        trace_links.push((req_id.to_string(), normalize_subject_path(path)?));
     }
 
-    let mut reg_reqs = BTreeSet::new();
-    if let Some(arr) = reg_val.get("requirements").and_then(Value::as_array) {
-        for r in arr {
-            if let Some(id) = r.get("requirement_id").and_then(Value::as_str) {
-                reg_reqs.insert(id.to_string());
-            }
-        }
-    }
-
-    let mut trace_links = Vec::new();
-    if let Some(arr) = tr_val.get("links").and_then(Value::as_array) {
-        for l in arr {
-            if let (Some(req_id), Some(path)) = (
-                l.get("requirement_id").and_then(Value::as_str),
-                l.get("source_path").and_then(Value::as_str),
-            ) {
-                trace_links.push((req_id.to_string(), normalize_subject_path(path)?));
-            }
-        }
-    }
-
-    let trace_fresh = tr_val
+    let expected_reg_blake3 = tr_obj
         .get("requirement_registry_blake3")
         .and_then(Value::as_str)
-        .is_none_or(|expected| {
-            reg_val
-                .get("registry_blake3")
-                .and_then(Value::as_str)
-                .is_none_or(|actual| expected == actual)
-        });
+        .filter(|s| is_blake3_hex(s))
+        .ok_or(
+            "annotation_drift.scope_unavailable: trace-index.json missing valid `requirement_registry_blake3`",
+        )?;
+    let trace_fresh = expected_reg_blake3 == actual_reg_blake3;
 
     let subjects = derive_change_scope_subjects(&reqs, &reg_reqs, &trace_links, trace_fresh)?;
-    let logs = collect_logs_for_subjects(cap, &subjects)?;
+    let logs = collect_logs_for_subjects(cap, &subjects, explicit_logs, ann_policy)?;
     Ok((
         AnnotationDriftSelector::Change {
             change: change_name.to_string(),
@@ -1574,6 +1774,8 @@ fn build_change_selector(
 fn collect_logs_for_subjects(
     cap: &CapabilityRoot,
     subjects: &[String],
+    explicit_logs: &[PathBuf],
+    ann_policy: &AmbientAnnotationsPolicy,
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut logs = BTreeSet::new();
     for subj in subjects {
@@ -1586,6 +1788,30 @@ fn collect_logs_for_subjects(
             logs.insert(cap.relative(&parent.join(".qual"))?);
         } else {
             logs.insert(PathBuf::from(".qual"));
+        }
+    }
+    for custom in explicit_logs {
+        logs.insert(cap.relative(custom)?);
+    }
+    let discovered = discover_qual_logs(
+        cap,
+        &[PathBuf::from(".")],
+        &[".git", "target", ".cairn", "node_modules"],
+    )?;
+    for cand in discovered {
+        if logs.contains(&cand) {
+            continue;
+        }
+        if let Ok(Some(bytes)) = read_optional_log(cap, &cand, ann_policy) {
+            if let Ok(parsed) = parse_log(&bytes, ann_policy) {
+                let matches_scope = subjects.is_empty()
+                    || parsed
+                        .records()
+                        .any(|r| matches_exact_subject_components(&r.subject, subjects));
+                if matches_scope {
+                    logs.insert(cand);
+                }
+            }
         }
     }
     Ok(logs.into_iter().collect())
@@ -1673,6 +1899,77 @@ fn run_annotate_probe_receipt(args: &[String]) -> Result<(), Box<dyn Error>> {
     )
 }
 
+fn configured_logs_from_declaration(decl: &Value) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut logs = Vec::new();
+    let Some(drift_section) = decl.get("annotation_drift") else {
+        return Ok(logs);
+    };
+    if let Some(single) = drift_section.get("log") {
+        let s = single
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("annotation_drift.log must be a non-empty string")?;
+        logs.push(PathBuf::from(s));
+    }
+    if let Some(many) = drift_section.get("logs") {
+        let arr = many
+            .as_array()
+            .ok_or("annotation_drift.logs must be an array of strings")?;
+        for item in arr {
+            let s = item
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("annotation_drift.logs entries must be non-empty strings")?;
+            logs.push(PathBuf::from(s));
+        }
+    }
+    Ok(logs)
+}
+
+fn evaluate_drift_probe_assertions(
+    cap: &CapabilityRoot,
+    projection_val: &Value,
+    assertions: &[Value],
+) -> Vec<Value> {
+    assertions
+        .iter()
+        .map(|assertion| {
+            if let Some(expected_hash) = assertion.get("file_blake3_equals").and_then(Value::as_str)
+            {
+                let id = assertion
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unnamed")
+                    .to_string();
+                let file = assertion
+                    .get("file")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let actual = cap
+                    .relative(Path::new(&file))
+                    .ok()
+                    .and_then(|rel| cap.read_bounded(&rel, MAX_SOURCE_READ_BYTES).ok())
+                    .map(|bytes| blake3_hex(&bytes));
+                let passed = actual.as_deref() == Some(expected_hash);
+                json!({
+                    "id": id,
+                    "file": file,
+                    "operator": "file_blake3_equals",
+                    "expected": expected_hash,
+                    "actual": actual,
+                    "passed": passed,
+                })
+            } else {
+                evaluate_probe_assertions(projection_val, std::slice::from_ref(assertion))
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| json!({"passed": false}))
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn run_annotation_drift_probe_receipt(
     root: &Path,
     policy_path: &Path,
@@ -1700,23 +1997,29 @@ pub(crate) fn run_annotation_drift_probe_receipt(
         .get("annotation_drift")
         .and_then(|v| v.get("change"))
         .and_then(Value::as_str);
+    let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
+    explicit_logs.extend(configured_logs_from_declaration(&decl)?);
 
     let (selector, logs) = if let Some(ch) = change_name {
-        build_change_selector(&cap, root, ch)?
+        build_change_selector(&cap, root, ch, &explicit_logs, &ann_policy)?
     } else {
-        let mut subjects = Vec::new();
-        if let Some(arr) = decl
+        let arr = decl
             .get("annotation_drift")
             .and_then(|v| v.get("scope"))
             .and_then(Value::as_array)
-        {
-            for item in arr {
-                if let Some(s) = item.as_str() {
-                    subjects.push(normalize_subject_path(s)?);
-                }
-            }
+            .ok_or("annotation_drift probe declaration missing `change` or `scope` array")?;
+        if arr.is_empty() {
+            return Err("annotation_drift.scope_unavailable: probe `scope` cannot be empty".into());
         }
-        let logs = collect_logs_for_subjects(&cap, &subjects)?;
+        let mut subjects = Vec::with_capacity(arr.len());
+        for item in arr {
+            let s = item
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("annotation_drift.scope_unavailable: probe `scope` entries must be non-empty strings")?;
+            subjects.push(normalize_subject_path(s)?);
+        }
+        let logs = collect_logs_for_subjects(&cap, &subjects, &explicit_logs, &ann_policy)?;
         (
             AnnotationDriftSelector::Repository {
                 repository_label: "repository".to_string(),
@@ -1738,7 +2041,46 @@ pub(crate) fn run_annotation_drift_probe_receipt(
         false,
     )?;
 
-    let passed = projection.passed;
+    let projection_val = serde_json::to_value(&projection)?;
+    let assertion_values = decl["assertions"].as_array().cloned().unwrap_or_default();
+    let assertion_results =
+        evaluate_drift_probe_assertions(&cap, &projection_val, &assertion_values);
+    let assertions_passed =
+        !assertion_results.is_empty() && all_probe_assertions_passed(&assertion_results);
+    let expected_status = decl
+        .get("expected_status_class")
+        .and_then(Value::as_str)
+        .unwrap_or("success");
+    let actual_status = if projection.passed {
+        "success"
+    } else {
+        "failure"
+    };
+    let status_matches = actual_status == expected_status;
+    let valid = status_matches && assertions_passed;
+
+    let mut receipt_issues = Vec::new();
+    if !projection.passed {
+        receipt_issues.push(json!({
+            "code": "annotation_drift.blocked",
+            "message": "annotation drift blocking predicate matched",
+        }));
+    }
+    if !assertions_passed {
+        receipt_issues.push(json!({
+            "code": "probe.assertions.failed",
+            "message": "one or more probe assertions failed",
+            "field_path": "assertions",
+        }));
+    }
+    if !status_matches {
+        receipt_issues.push(json!({
+            "code": "probe.status_class.mismatch",
+            "message": "probe status class did not match expected_status_class",
+            "field_path": "status_class",
+        }));
+    }
+
     let mut receipt = json!({
         "schema": PROBE_RECEIPT_SCHEMA_V1,
         "command": command_label,
@@ -1747,22 +2089,19 @@ pub(crate) fn run_annotation_drift_probe_receipt(
         "coverage_class": decl["coverage_class"],
         "command_identity": ANNOTATION_DRIFT_PRODUCER_ID,
         "argv": decl["command"]["argv"],
-        "status_class": if passed { "success" } else { "failure" },
-        "expected_status_class": "success",
-        "status_matches": passed,
-        "assertions": [{
-            "id": "annotation_drift",
-            "passed": passed,
-        }],
+        "status_class": actual_status,
+        "expected_status_class": expected_status,
+        "status_matches": status_matches,
+        "assertions": assertion_results,
         "root": ".",
         "probe_file": probe_file,
         "lifecycle_bundle_hash": probe_declaration_hash(&decl),
         "policy": policy.name,
         "policy_hash": canonical_json_hash(&policy.raw),
         "annotation_drift": projection,
-        "issues": if passed { json!([]) } else { json!([{"code": "annotation_drift.blocked", "message": "annotation drift blocking predicate matched"}]) },
-        "valid": passed,
-        "verdict": if passed { "PASS" } else { "FAIL" },
+        "issues": receipt_issues,
+        "valid": valid,
+        "verdict": if valid { "PASS" } else { "FAIL" },
     });
     receipt["receipt_hash"] = json!(probe_receipt_hash(&receipt));
 
@@ -1775,7 +2114,7 @@ pub(crate) fn run_annotation_drift_probe_receipt(
         )?;
     }
     print_json(receipt)?;
-    if passed {
+    if valid {
         Ok(())
     } else {
         Err("annotation drift probe failed".into())
@@ -1851,17 +2190,31 @@ pub(crate) fn observe_annotation_drift_for_change(
         .and_then(|rel| cap.read_bounded(&rel, MAX_PROBE_DECL_BYTES).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
 
-    let proj_res = build_change_selector(&cap, root, change).and_then(|(selector, logs)| {
-        execute_drift_projection(
-            &cap,
-            root,
-            &selector,
-            &profile_cfg,
-            &logs,
-            &ann_policy,
-            false,
-        )
-    });
+    let mut explicit_logs: Vec<PathBuf> = drift_policy.logs.iter().map(PathBuf::from).collect();
+    if let Some(decl_val) = cap
+        .relative(Path::new(decl_path))
+        .ok()
+        .and_then(|rel| cap.read_bounded(&rel, MAX_PROBE_DECL_BYTES).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    {
+        if let Ok(decl_logs) = configured_logs_from_declaration(&decl_val) {
+            explicit_logs.extend(decl_logs);
+        }
+    }
+
+    let proj_res = build_change_selector(&cap, root, change, &explicit_logs, &ann_policy).and_then(
+        |(selector, logs)| {
+            execute_drift_projection(
+                &cap,
+                root,
+                &selector,
+                &profile_cfg,
+                &logs,
+                &ann_policy,
+                false,
+            )
+        },
+    );
 
     match proj_res {
         Ok(proj) => verify_saved_annotation_drift_receipt(
@@ -1930,4 +2283,121 @@ pub(crate) fn mcp_annotate_review(input: &Value) -> Result<Value, Box<dyn Error>
     let mut payload = inspect_review_payload(&root, &policy_path, log_path, subject, open_only)?;
     payload["mcp"] = json!({"read_only": true, "destructive": false});
     Ok(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cairn_core::{
+        evaluate_content_bound_requirement_registry, ContentBoundRevision,
+        ContentBoundSpecificationInput,
+    };
+
+    #[test]
+    fn atomic_publish_does_not_truncate_preexisting_sibling_files() -> Result<(), Box<dyn Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-annotate-atomic-publish-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+
+        let payload = b"published-annotation-line\n";
+        let content_tag = &blake3_hex(payload)[..16];
+        let pid = std::process::id();
+        let next_seq = PUBLISH_TEMP_SEQ.load(Ordering::Relaxed);
+
+        let legacy_tmp = dir.join(format!(".target.qual.tmp.{pid}"));
+        let colliding_seq_tmp =
+            dir.join(format!(".target.qual.tmp.{pid}.{next_seq}.{content_tag}"));
+        std::fs::write(&legacy_tmp, b"SENTINEL_LEGACY")?;
+        std::fs::write(&colliding_seq_tmp, b"SENTINEL_COLLISION")?;
+
+        let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &dir)?;
+        atomic_publish_bytes(&cap, Path::new("target.qual"), payload)?;
+
+        assert_eq!(std::fs::read(dir.join("target.qual"))?, payload);
+        assert_eq!(std::fs::read(&legacy_tmp)?, b"SENTINEL_LEGACY");
+        assert_eq!(std::fs::read(&colliding_seq_tmp)?, b"SENTINEL_COLLISION");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn scope_parsers_fail_closed_and_ingest_content_bound_registry_rows(
+    ) -> Result<(), Box<dyn Error>> {
+        // Missing footprint fields fail closed:
+        assert!(parse_footprint_requirements(&json!({})).is_err());
+        assert!(parse_footprint_requirements(&json!({"changed_requirements": "bad"})).is_err());
+        assert!(parse_footprint_requirements(&json!({"changed_requirements": []})).is_err());
+        assert!(parse_footprint_requirements(&json!({"changed_requirements": [123]})).is_err());
+
+        // Real exported ContentBoundRequirementRegistry (`rows` schema) is accepted:
+        let policy_bytes = include_bytes!("../../../cairn-policy/generated/cairn-policy.json");
+        let eval = evaluate_content_bound_requirement_registry(
+            vec![ContentBoundSpecificationInput {
+                path: ".cairn/specs/demo/spec.md".to_string(),
+                markdown:
+                    "## ADDED Requirements\n\n### Requirement: Demo\nr[demo.req.1] The system MUST work.\n"
+                        .to_string(),
+            }],
+            policy_bytes,
+            "demo-repo",
+            ContentBoundRevision {
+                kind: "opaque".to_string(),
+                value: "rev-1".to_string(),
+            },
+        );
+        let registry = eval.registry.expect("valid content-bound registry");
+        let reg_val = serde_json::to_value(&registry)?;
+        let (parsed_reqs, parsed_hash) = parse_registry_requirements(&reg_val)?;
+        assert!(parsed_reqs.contains("demo.req.1"));
+        assert_eq!(parsed_hash, registry.registry_blake3);
+
+        // Missing registry rows or invalid registry hash rejected:
+        assert!(parse_registry_requirements(&json!({"registry_blake3": "a".repeat(64)})).is_err());
+        assert!(
+            parse_registry_requirements(&json!({"rows": [{"requirement_id": "demo.req.1"}]}))
+                .is_err()
+        );
+
+        // Missing freshness hashes in trace-index.json fail closed:
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-annotate-scope-freshness-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".cairn/changes/demo"))?;
+        std::fs::write(
+            dir.join(".cairn/changes/demo/footprint.json"),
+            serde_json::to_vec(&json!({"changed_requirements": ["demo.req.1"]}))?,
+        )?;
+        std::fs::write(
+            dir.join(".cairn/requirement-registry.json"),
+            serde_json::to_vec(&reg_val)?,
+        )?;
+        std::fs::write(
+            dir.join(".cairn/trace-index.json"),
+            serde_json::to_vec(&json!({
+                "links": [{"requirement_id": "demo.req.1", "source_path": "src/lib.rs"}]
+            }))?,
+        )?;
+        let cap = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &dir)?;
+        let err = build_change_selector(
+            &cap,
+            &dir,
+            "demo",
+            &[],
+            &AmbientAnnotationsPolicy::default_local(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("requirement_registry_blake3"),
+            "err={err}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
 }

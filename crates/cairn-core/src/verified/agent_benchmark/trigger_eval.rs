@@ -1009,12 +1009,14 @@ pub fn evaluate_trigger_column(
     // Track per-arm quiet failures, ungraded quiet runs, missed positive cases, and passes per case.
     let mut arm_failed_graded_quiet: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut arm_ungraded_quiet: BTreeMap<&str, bool> = BTreeMap::new();
+    let mut arm_ungraded_quiet_cases: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut arm_missed_positive: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut passes_by_case_arm: BTreeMap<(&str, &str), usize> = BTreeMap::new();
 
     for arm in &input.arms {
         arm_failed_graded_quiet.insert(arm.id.as_str(), Vec::new());
         arm_ungraded_quiet.insert(arm.id.as_str(), false);
+        arm_ungraded_quiet_cases.insert(arm.id.as_str(), Vec::new());
         arm_missed_positive.insert(arm.id.as_str(), Vec::new());
     }
 
@@ -1071,6 +1073,10 @@ pub fn evaluate_trigger_column(
                     *arm_ungraded.get_mut(arm.id.as_str()).unwrap() += 1;
                     if case.kind == CaseKind::Quiet {
                         *arm_ungraded_quiet.get_mut(arm.id.as_str()).unwrap() = true;
+                        arm_ungraded_quiet_cases
+                            .get_mut(arm.id.as_str())
+                            .unwrap()
+                            .push(case.id.clone());
                     }
                     continue;
                 }
@@ -1165,11 +1171,12 @@ pub fn evaluate_trigger_column(
     }
 
     // Decide verdicts in the fixed order:
-    // 1. withheld on representation_replay, drift, indistinguishable arms, or baseline quiet failure
+    // 1. withheld on representation_replay, drift, indistinguishable arms, or baseline quiet failure/ungraded quiet
     // 2. failed on graded quiet failure or missed positive threshold
     // 3. withheld on ungraded quiet run
     // 4. passed
     let baseline_quiet_failures = &arm_failed_graded_quiet[without_arm.id.as_str()];
+    let baseline_ungraded_quiet = &arm_ungraded_quiet_cases[without_arm.id.as_str()];
     let mut base_withheld_reasons = Vec::new();
     if input.mode == ObservationMode::RepresentationReplay {
         base_withheld_reasons.push("mode:representation_replay".to_string());
@@ -1186,6 +1193,14 @@ pub fn evaluate_trigger_column(
         unique.dedup();
         for c in unique {
             base_withheld_reasons.push(format!("baseline_quiet_failure:{c}"));
+        }
+    }
+    if !baseline_ungraded_quiet.is_empty() {
+        let mut unique = baseline_ungraded_quiet.clone();
+        unique.sort();
+        unique.dedup();
+        for c in unique {
+            base_withheld_reasons.push(format!("baseline_ungraded_quiet:{c}"));
         }
     }
 
@@ -1821,5 +1836,28 @@ mod tests {
         assert!(!rep.columns[0].comparable);
         assert!(rep.columns[0].drift_fields.contains(&"model".to_string()));
         assert_eq!(rep.columns[0].verdict, TriggerVerdict::Withheld);
+    }
+
+    #[test]
+    fn ungraded_baseline_quiet_control_withholds_improvement() {
+        let policy = TriggerPolicy::bundled().unwrap();
+        let mut base_ungraded = build_valid_input(ObservationMode::LiveHost, "r-base-ungraded");
+        base_ungraded
+            .runs
+            .iter_mut()
+            .find(|r| r.arm == "without" && r.case == "quiet-typo" && r.repetition == 0)
+            .unwrap()
+            .observation
+            .complete = false;
+        let rep = evaluate_trigger_matrix(&policy, &[base_ungraded]).unwrap();
+        assert_eq!(rep.columns[0].verdict, TriggerVerdict::Withheld);
+        assert!(rep.columns[0]
+            .withheld_reasons
+            .iter()
+            .any(|r| r == "baseline_ungraded_quiet:quiet-typo"));
+        assert_eq!(
+            rep.columns[0].arm_verdicts[0].verdict,
+            TriggerVerdict::Withheld
+        );
     }
 }

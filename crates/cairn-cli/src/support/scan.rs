@@ -611,7 +611,7 @@ pub(crate) fn mutation_gate_observation_with_budget(
             root,
             &change_status.name,
             policy,
-            Some(&policy.name),
+            Some(&profile_context.selection.profile_id),
             None,
             None,
         )

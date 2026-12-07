@@ -92,6 +92,8 @@ pub struct AnnotationDriftPolicy {
     pub default_block_on: Vec<AnnotationDriftBlockPredicate>,
     #[serde(default)]
     pub profiles: BTreeMap<String, AnnotationDriftProfileConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<String>,
 }
 
 impl AnnotationDriftPolicy {
@@ -101,6 +103,7 @@ impl AnnotationDriftPolicy {
             default_mode: AnnotationDriftMode::Off,
             default_block_on: Vec::new(),
             profiles: BTreeMap::new(),
+            logs: Vec::new(),
         }
     }
 
@@ -133,11 +136,23 @@ impl AnnotationDriftPolicy {
         for cfg in self.profiles.values() {
             cfg.validate()?;
         }
+        for log in &self.logs {
+            if log.trim().is_empty()
+                || log.starts_with('/')
+                || log.split('/').any(|seg| seg == "..")
+            {
+                return Err(AnnotationError::new(
+                    "annotation_drift.policy.invalid_log_path",
+                    format!("invalid configured annotation_drift log path `{log}`"),
+                ));
+            }
+        }
         Ok(())
     }
 
+    /// Look up drift configuration by workflow profile ID (not policy name).
     pub fn for_profile(&self, profile: Option<&str>) -> AnnotationDriftProfileConfig {
-        if let Some(name) = profile {
+        if let Some(name) = profile.filter(|name| !name.is_empty()) {
             if let Some(cfg) = self.profiles.get(name) {
                 return cfg.clone();
             }
@@ -212,8 +227,20 @@ pub fn derive_change_scope_subjects(
             "trace index is stale or unavailable for selected change",
         ));
     }
+    if selected_requirements.is_empty() {
+        return Err(AnnotationError::new(
+            "annotation_drift.scope_unavailable",
+            "change footprint selects no requirements",
+        ));
+    }
     let mut subjects = BTreeSet::new();
     for req in selected_requirements {
+        if req.trim().is_empty() {
+            return Err(AnnotationError::new(
+                "annotation_drift.scope_unavailable",
+                "change footprint contains empty requirement ID",
+            ));
+        }
         if !registry_requirements.contains(req) {
             return Err(AnnotationError::new(
                 "annotation_drift.scope_unavailable",
@@ -968,5 +995,23 @@ mod tests {
         );
         assert!(!verif.passed);
         assert_eq!(verif.status, "blocked");
+    }
+
+    #[test]
+    fn derive_change_scope_rejects_empty_requirements_and_stale_trace_index() {
+        let mut reg = BTreeSet::new();
+        reg.insert("req.1".to_string());
+        let links = vec![("req.1".to_string(), "src/lib.rs".to_string())];
+
+        let empty_err = derive_change_scope_subjects(&[], &reg, &links, true).unwrap_err();
+        assert_eq!(empty_err.class, "annotation_drift.scope_unavailable");
+
+        let blank_err =
+            derive_change_scope_subjects(&["  ".to_string()], &reg, &links, true).unwrap_err();
+        assert_eq!(blank_err.class, "annotation_drift.scope_unavailable");
+
+        let stale_err =
+            derive_change_scope_subjects(&["req.1".to_string()], &reg, &links, false).unwrap_err();
+        assert_eq!(stale_err.class, "annotation_drift.scope_unavailable");
     }
 }

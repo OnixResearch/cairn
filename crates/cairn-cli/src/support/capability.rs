@@ -190,6 +190,15 @@ impl CapabilityRoot {
         Ok(bytes)
     }
 
+    pub(crate) fn open_dir_nofollow(&self, relative: &Path) -> io::Result<Dir> {
+        let relative = self.relative(relative)?;
+        if relative == Path::new(".") {
+            return self.dir.try_clone();
+        }
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        parent.open_dir_nofollow(leaf)
+    }
+
     fn nofollow_parent(&self, relative: &Path) -> io::Result<(Dir, PathBuf)> {
         let mut directory = self.dir.try_clone()?;
         let mut components = relative.components().peekable();
