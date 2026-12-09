@@ -78,14 +78,14 @@ pub(crate) fn substance_inventory_json(inventories: &[ArtifactSubstanceInventory
 }
 
 pub(crate) use args::{
-    admit_arguments, has_flag, read_option, read_repeated_path_options, read_string_option,
-    reject_positional_arguments, reject_unknown_options, reject_unknown_options_with_flags,
-    reject_unknown_options_with_repeats,
+    admit_arguments, has_flag, parse_actor_set, read_option, read_repeated_path_options,
+    read_string_option, reject_positional_arguments, reject_unknown_options,
+    reject_unknown_options_with_flags, reject_unknown_options_with_repeats, require_string_option,
 };
 pub(crate) use capability::{CapabilityDirEntry, CapabilityRoot, CapabilityRootKind};
 pub(crate) use layout::{
     default_policy_path, detect_layout, load_policy_file, load_policy_file_with_budget,
-    reject_legacy_only_lifecycle_root,
+    load_policy_hash, reject_legacy_only_lifecycle_root,
 };
 pub(crate) use mutation::{
     archive_mutation_manifest, execute_archive_plan, execute_sync_snapshots,
@@ -95,8 +95,9 @@ pub(crate) use mutation::{
 pub(crate) use paths::{
     collect_files, file_content_manifest, is_safe_relative_reference, path_string,
     portable_json_hash, portable_text, read_bounded_json_no_symlink, read_bounded_text_no_symlink,
-    read_existing_bounded_text_no_symlink, read_guarded_bytes, resolve_under_root,
-    safe_relative_path, tree_content_paths, write_guarded_bytes,
+    read_evidence_bounded_file, read_existing_bounded_text_no_symlink, read_guarded_bytes,
+    read_optional_regular_utf8, read_portable_json, resolve_under_root, safe_relative_path,
+    tree_content_paths, write_guarded_bytes, write_portable_json,
 };
 pub(crate) use receipts::{
     print_json, with_portable_content_hash_receipt, with_portable_receipt_hash, with_receipt_hash,

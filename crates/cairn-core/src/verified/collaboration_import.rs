@@ -97,15 +97,7 @@ pub fn operation_id(
     Ok(operation.as_str().to_owned())
 }
 
-fn insert_present_artifact(
-    artifacts: &mut std::collections::BTreeMap<super::radicle_change::ChangeArtifactId, String>,
-    artifact: super::radicle_change::ChangeArtifactId,
-    content: Option<String>,
-) {
-    if let Some(content) = content {
-        artifacts.insert(artifact, content);
-    }
-}
+use super::collaboration_update::insert_present_artifact;
 
 #[derive(serde::Serialize)]
 struct OperationIdentity<'a> {

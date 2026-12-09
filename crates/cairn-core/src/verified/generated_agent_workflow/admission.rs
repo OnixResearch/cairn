@@ -757,21 +757,7 @@ fn safe_path_fragment(value: &str) -> bool {
         })
 }
 
-fn unique_nonempty(values: &[String]) -> bool {
-    !values.is_empty()
-        && values.iter().all(|value| !value.is_empty())
-        && values
-            .iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-            == values.len()
-}
-
-fn contains_required(values: &[String], required: &[&str]) -> bool {
-    required
-        .iter()
-        .all(|required| values.iter().any(|value| value == required))
-}
+use crate::verified::agent_guidance::{contains_required, unique_nonempty};
 
 fn contains_all(values: &[String], required: &[String]) -> bool {
     required.iter().all(|required| values.contains(required))

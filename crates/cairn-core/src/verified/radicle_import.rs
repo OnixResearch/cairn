@@ -79,15 +79,7 @@ pub fn change_cob_import_content_root(
     super::radicle_change::change_cob_content_root(&state)
 }
 
-fn insert_present_artifact(
-    artifacts: &mut std::collections::BTreeMap<super::radicle_change::ChangeArtifactId, String>,
-    artifact: super::radicle_change::ChangeArtifactId,
-    content: Option<String>,
-) {
-    if let Some(content) = content {
-        artifacts.insert(artifact, content);
-    }
-}
+use super::collaboration_update::insert_present_artifact;
 
 #[cfg(test)]
 mod tests {

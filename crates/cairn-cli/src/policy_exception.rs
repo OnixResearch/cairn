@@ -1,11 +1,10 @@
 use std::{
-    collections::BTreeSet,
     error::Error,
     path::{Path, PathBuf},
 };
 
 use cairn_core::{
-    apply_exception_operation, canonical_json_hash, classify_applicability, exception_content_root,
+    apply_exception_operation, classify_applicability, exception_content_root,
     exception_request_root, exception_state_hash, initialize_exception, parse_exception_portable,
     serialize_exception_portable, validate_exception_init, validate_scope, ExceptionRequest,
     PolicyExceptionAction, PolicyExceptionInit, PolicyExceptionState, PolicyScope,
@@ -14,8 +13,9 @@ use cairn_core::{
 use serde_json::json;
 
 use crate::support::{
-    admit_arguments, default_policy_path, load_policy_file, print_json, read_string_option,
-    with_receipt_hash, CapabilityRoot, CapabilityRootKind,
+    admit_arguments, has_flag, load_policy_hash as policy_hash, parse_actor_set as actor_set,
+    print_json, read_portable_json, read_string_option, require_string_option, with_receipt_hash,
+    write_portable_json,
 };
 
 const PORTABLE_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -51,60 +51,30 @@ pub(crate) fn run_policy_exception(args: Vec<String>) -> Result<(), Box<dyn Erro
     }
 }
 
-fn policy_hash(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let path = PathBuf::from(
-        read_string_option(args, "--policy").unwrap_or_else(|| default_policy_path().to_string()),
-    );
-    let policy = load_policy_file(path)?;
-    Ok(canonical_json_hash(&policy.raw))
-}
-
 fn store_path(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
-    Ok(PathBuf::from(
-        read_string_option(args, "--store").ok_or("policy-exception requires --store DIR")?,
-    ))
+    require_string_option(args, "--store", "policy-exception requires --store DIR")
+        .map(PathBuf::from)
 }
 
 fn exc_id(args: &[String]) -> Result<String, Box<dyn Error>> {
-    read_string_option(args, "--exception-id")
-        .ok_or_else(|| "policy-exception requires --exception-id ID".to_string())
-        .map_err(Into::into)
+    require_string_option(
+        args,
+        "--exception-id",
+        "policy-exception requires --exception-id ID",
+    )
 }
 
 fn read_portable(store: &Path, id: &str) -> Result<PolicyExceptionState, Box<dyn Error>> {
-    let root = CapabilityRoot::open(CapabilityRootKind::LocalState, store)?;
-    let relative = PathBuf::from(format!("{id}.portable.json"));
-    let bytes = root.read_bounded(&relative, PORTABLE_MAX_BYTES)?;
-    let text = String::from_utf8(bytes)?;
-    parse_exception_portable(&text).map_err(|e| e.to_string().into())
+    read_portable_json(store, id, PORTABLE_MAX_BYTES, parse_exception_portable)
 }
 
 fn write_portable(store: &Path, state: &PolicyExceptionState) -> Result<(), Box<dyn Error>> {
-    let root = CapabilityRoot::open_or_create(CapabilityRootKind::LocalState, store)?;
-    let id = &state.exception_id;
-    let portable = serialize_exception_portable(state).map_err(|e| e.to_string())?;
-    root.write(
-        &PathBuf::from(format!("{id}.portable.json")),
-        portable.as_bytes(),
-    )?;
-    Ok(())
-}
-
-fn actor_set(value: Option<String>) -> BTreeSet<String> {
-    value
-        .map(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|arg| arg == flag)
+    write_portable_json(
+        store,
+        &state.exception_id,
+        state,
+        serialize_exception_portable,
+    )
 }
 
 // r[impl cairn.policy_exception_cob.cli.preview]

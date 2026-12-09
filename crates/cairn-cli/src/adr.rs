@@ -5,17 +5,18 @@ use std::{
 };
 
 use cairn_core::{
-    canonical_json_hash, decode_base_revision, document_conflict_view, document_conflicted,
-    document_content_root, document_state_hash, parse_document_portable,
-    plan_document_materialization, plan_publication_number, serialize_document_portable,
-    validate_document_init, DocumentAction, DocumentInit, DocumentKind, DocumentLifecycleStatus,
-    DocumentOperation, DocumentState, ADR_SCHEMA_V1, BASE_REVISION_KIND_GIT_OID,
+    decode_base_revision, document_conflict_view, document_conflicted, document_content_root,
+    document_state_hash, parse_document_portable, plan_document_materialization,
+    plan_publication_number, serialize_document_portable, validate_document_init, DocumentAction,
+    DocumentInit, DocumentKind, DocumentLifecycleStatus, DocumentOperation, DocumentState,
+    ADR_SCHEMA_V1, BASE_REVISION_KIND_GIT_OID,
 };
 use serde_json::json;
 
 use crate::support::{
-    admit_arguments, default_policy_path, load_policy_file, print_json, read_string_option,
-    with_receipt_hash, CapabilityRoot, CapabilityRootKind,
+    admit_arguments, load_policy_hash as policy_hash, parse_actor_set as actor_set, print_json,
+    read_portable_json, read_string_option, require_string_option, with_receipt_hash,
+    write_portable_json,
 };
 
 const PORTABLE_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -48,56 +49,25 @@ pub(crate) fn run_adr(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn policy_hash(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let path = PathBuf::from(
-        read_string_option(args, "--policy").unwrap_or_else(|| default_policy_path().to_string()),
-    );
-    let policy = load_policy_file(path)?;
-    Ok(canonical_json_hash(&policy.raw))
-}
-
 fn store_path(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
-    Ok(PathBuf::from(
-        read_string_option(args, "--store").ok_or("adr requires --store DIR")?,
-    ))
+    require_string_option(args, "--store", "adr requires --store DIR").map(PathBuf::from)
 }
 
 fn doc_id(args: &[String]) -> Result<String, Box<dyn Error>> {
-    read_string_option(args, "--document-id")
-        .ok_or_else(|| "adr requires --document-id ID".to_string())
-        .map_err(Into::into)
+    require_string_option(args, "--document-id", "adr requires --document-id ID")
 }
 
 fn read_portable(store: &Path, id: &str) -> Result<DocumentState, Box<dyn Error>> {
-    let root = CapabilityRoot::open(CapabilityRootKind::LocalState, store)?;
-    let relative = PathBuf::from(format!("{id}.portable.json"));
-    let bytes = root.read_bounded(&relative, PORTABLE_MAX_BYTES)?;
-    let text = String::from_utf8(bytes)?;
-    parse_document_portable(&text).map_err(|e| e.to_string().into())
+    read_portable_json(store, id, PORTABLE_MAX_BYTES, parse_document_portable)
 }
 
 fn write_portable(store: &Path, state: &DocumentState) -> Result<(), Box<dyn Error>> {
-    let root = CapabilityRoot::open_or_create(CapabilityRootKind::LocalState, store)?;
-    let id = &state.document_id;
-    let portable = serialize_document_portable(state).map_err(|e| e.to_string())?;
-    root.write(
-        &PathBuf::from(format!("{id}.portable.json")),
-        portable.as_bytes(),
-    )?;
-    Ok(())
-}
-
-fn actor_set(value: Option<String>) -> BTreeSet<String> {
-    value
-        .map(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    write_portable_json(
+        store,
+        &state.document_id,
+        state,
+        serialize_document_portable,
+    )
 }
 
 // r[impl cairn.adr_cob.profile]

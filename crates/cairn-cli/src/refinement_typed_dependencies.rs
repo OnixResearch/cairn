@@ -1,5 +1,5 @@
 //! Read-only advisory refinement inspection. No lifecycle mutation.
-use std::{error::Error, path::Path};
+use std::error::Error;
 
 use cairn_core::{
     admit_refinement_policy, evaluate_refinement, RefinementError, RefinementPolicy,
@@ -8,8 +8,8 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    print_json, read_string_option, reject_positional_arguments, reject_unknown_options,
-    CapabilityRoot, CapabilityRootKind,
+    print_json, read_evidence_bounded_file as read_bounded_file, read_string_option,
+    reject_positional_arguments, reject_unknown_options,
 };
 
 const EXPLANATION_SCHEMA: &str = "cairn.refinement.explanation.v1";
@@ -17,15 +17,6 @@ const MAX_CASE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
 const DEFAULT_POLICY: &str =
     include_str!("../../../cairn-policy/generated/refinement-typed-dependencies.json");
-
-fn read_bounded_file(path: &str, maximum: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (root, relative) = CapabilityRoot::open_file_parent(
-        CapabilityRootKind::EvidenceBundle,
-        Path::new(path),
-        false,
-    )?;
-    Ok(root.read_bounded(&relative, maximum)?)
-}
 
 fn rejection(outcome: &str, detail: String) -> Value {
     json!({

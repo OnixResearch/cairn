@@ -10,12 +10,8 @@ let MaximumPathBytes = 4096 in
 let MaximumTextBytes = 512 in
 let MaximumPriorEvidence = 128 in
 let MaximumDependencies = 64 in
-let Digest = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
-) in
-let Label = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[a-z][a-z0-9._-]{0,127}$" value
-) in
+let Digest = (import "./vein_shared.ncl").Digest in
+let Label = (import "./vein_shared.ncl").Label in
 let RequirementId = std.contract.from_predicate (fun value =>
   std.is_string value
   && std.string.length value > 0

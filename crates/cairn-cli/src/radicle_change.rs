@@ -364,26 +364,12 @@ fn read_optional_import_artifact(
     capability: &CapabilityRoot,
     relative: &Path,
 ) -> Result<Option<String>, Box<dyn Error>> {
-    let metadata = match capability.symlink_metadata(relative) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!(
-            "import artifact is not a safe regular file: {}",
-            relative.display()
-        )
-        .into());
-    }
-    let max_bytes = u64::try_from(MAX_ARTIFACT_BYTES)?;
-    let bytes = capability.read_bounded(relative, max_bytes)?;
-    Ok(Some(String::from_utf8(bytes).map_err(|error| {
-        format!(
-            "import artifact is not UTF-8 at {}: {error}",
-            relative.display()
-        )
-    })?))
+    crate::support::read_optional_regular_utf8(
+        capability,
+        relative,
+        MAX_ARTIFACT_BYTES,
+        "import artifact",
+    )
 }
 
 fn read_delta_specs(

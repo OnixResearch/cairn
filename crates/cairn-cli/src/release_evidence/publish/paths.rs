@@ -19,14 +19,7 @@ pub(super) fn evidence_publish_source_bundle_dir(
     artifact_dir.join("republished")
 }
 
-pub(super) fn safe_relative_path_text(relative: &str) -> bool {
-    let path = PathBuf::from(relative);
-    !relative.is_empty()
-        && !path.is_absolute()
-        && !path
-            .components()
-            .any(|component| matches!(component, std::path::Component::ParentDir))
-}
+pub(super) use super::super::common::safe_relative_path_text;
 
 pub(super) fn publish_relative_path(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)

@@ -2,12 +2,8 @@
 let MaximumDeadlineMs = 3600000 in
 let MaximumTeardownMs = 60000 in
 let MaximumStreamBytes = 1048576 in
-let Digest = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
-) in
-let Label = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[a-z][a-z0-9._-]{0,127}$" value
-) in
+let Digest = (import "./vein_shared.ncl").Digest in
+let Label = (import "./vein_shared.ncl").Label in
 let PositiveBound = fun maximum => std.contract.from_predicate (fun value =>
   std.is_number value && value == std.number.floor value && value > 0 && value <= maximum
 ) in

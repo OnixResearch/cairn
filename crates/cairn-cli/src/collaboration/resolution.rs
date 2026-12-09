@@ -442,7 +442,9 @@ pub(super) fn parse_options(
     })
 }
 
-fn parse_head_selection(value: &str) -> Result<ChangeArtifactHeadSelection, Box<dyn Error>> {
+pub(crate) fn parse_head_selection(
+    value: &str,
+) -> Result<ChangeArtifactHeadSelection, Box<dyn Error>> {
     let Some((artifact, revision_id)) = value.split_once('=') else {
         return Err("head selector must use ARTIFACT=REVISION".into());
     };
@@ -460,14 +462,16 @@ fn parse_head_selection(value: &str) -> Result<ChangeArtifactHeadSelection, Box<
     })
 }
 
-fn parse_lifecycle_status(value: &str) -> Result<ChangeLifecycleStatus, Box<dyn Error>> {
+pub(crate) fn parse_lifecycle_status(
+    value: &str,
+) -> Result<ChangeLifecycleStatus, Box<dyn Error>> {
     match value {
         "open" => Ok(ChangeLifecycleStatus::Open),
         _ => Err("conflict resolution supports only --lifecycle open".into()),
     }
 }
 
-fn lifecycle_status_name(status: ChangeLifecycleStatus) -> &'static str {
+pub(crate) fn lifecycle_status_name(status: ChangeLifecycleStatus) -> &'static str {
     match status {
         ChangeLifecycleStatus::Open => "open",
         ChangeLifecycleStatus::ReviewRequested => "review_requested",

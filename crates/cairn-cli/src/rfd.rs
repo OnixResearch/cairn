@@ -14,8 +14,8 @@ use cairn_core::{
 use serde_json::json;
 
 use crate::support::{
-    admit_arguments, default_policy_path, load_policy_file, print_json, read_string_option,
-    with_receipt_hash, CapabilityRoot, CapabilityRootKind,
+    admit_arguments, default_policy_path, load_policy_file, parse_actor_set, print_json,
+    read_string_option, with_receipt_hash, CapabilityRoot, CapabilityRootKind,
 };
 
 const PORTABLE_MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -436,19 +436,6 @@ fn role_for(actions: &[DocumentAction]) -> Option<DocumentRole> {
         DocumentAction::AddDiscussion { .. } => Some(DocumentRole::Participant),
         _ => None,
     })
-}
-
-fn parse_actor_set(value: Option<String>) -> BTreeSet<String> {
-    value
-        .map(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn read_number(args: &[String], flag: &str) -> Result<u64, Box<dyn Error>> {

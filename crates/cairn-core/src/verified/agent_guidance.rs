@@ -1076,7 +1076,7 @@ fn contains_forbidden_portable_field(value: &serde_json::Value) -> bool {
     }
 }
 
-fn unique_nonempty(values: &[String]) -> bool {
+pub(crate) fn unique_nonempty(values: &[String]) -> bool {
     !values.is_empty()
         && values.iter().all(|value| !value.is_empty())
         && values
@@ -1086,7 +1086,7 @@ fn unique_nonempty(values: &[String]) -> bool {
             == values.len()
 }
 
-fn contains_required(values: &[String], required: &[&str]) -> bool {
+pub(crate) fn contains_required(values: &[String], required: &[&str]) -> bool {
     required
         .iter()
         .all(|required| values.iter().any(|value| value == required))

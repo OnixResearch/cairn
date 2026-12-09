@@ -676,7 +676,9 @@ fn registry_export_arguments(repository: &Path, revision: &str, registry: &Path)
     ]
 }
 
-fn index_export_arguments(
+fn index_command_arguments(
+    subcommand: &str,
+    index_flag: &str,
     repository: &Path,
     policy: &Path,
     registry: &Path,
@@ -684,16 +686,25 @@ fn index_export_arguments(
 ) -> Vec<String> {
     vec![
         "traceability".to_string(),
-        "export".to_string(),
+        subcommand.to_string(),
         "--root".to_string(),
         path_string(repository),
         "--policy".to_string(),
         path_string(policy),
         "--registry".to_string(),
         path_string(registry),
-        "--out".to_string(),
+        index_flag.to_string(),
         path_string(index),
     ]
+}
+
+fn index_export_arguments(
+    repository: &Path,
+    policy: &Path,
+    registry: &Path,
+    index: &Path,
+) -> Vec<String> {
+    index_command_arguments("export", "--out", repository, policy, registry, index)
 }
 
 fn index_verify_arguments(
@@ -702,18 +713,7 @@ fn index_verify_arguments(
     registry: &Path,
     index: &Path,
 ) -> Vec<String> {
-    vec![
-        "traceability".to_string(),
-        "verify".to_string(),
-        "--root".to_string(),
-        path_string(repository),
-        "--policy".to_string(),
-        path_string(policy),
-        "--registry".to_string(),
-        path_string(registry),
-        "--index".to_string(),
-        path_string(index),
-    ]
+    index_command_arguments("verify", "--index", repository, policy, registry, index)
 }
 
 fn mutate_comparison_index_schema(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {

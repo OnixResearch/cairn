@@ -87,6 +87,15 @@ pub(crate) fn default_policy_path() -> &'static str {
     DEFAULT_POLICY_PATH.as_str()
 }
 
+pub(crate) fn load_policy_hash(args: &[String]) -> Result<String, Box<dyn Error>> {
+    let path = PathBuf::from(
+        super::read_string_option(args, "--policy")
+            .unwrap_or_else(|| default_policy_path().to_string()),
+    );
+    let policy = load_policy_file(path)?;
+    Ok(cairn_core::canonical_json_hash(&policy.raw))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

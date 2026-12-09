@@ -124,6 +124,29 @@ pub(crate) fn reject_positional_arguments(args: &[String]) -> Result<(), Box<dyn
     Ok(())
 }
 
+pub(crate) fn parse_actor_set(value: Option<String>) -> std::collections::BTreeSet<String> {
+    value
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn require_string_option(
+    args: &[String],
+    flag: &str,
+    missing_error: &str,
+) -> Result<String, Box<dyn Error>> {
+    read_string_option(args, flag)
+        .ok_or_else(|| missing_error.to_string())
+        .map_err(Into::into)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{reject_positional_arguments, reject_unknown_options_with_flags};

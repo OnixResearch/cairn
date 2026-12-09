@@ -179,8 +179,9 @@ pub fn cob_plan_hash(plan: &CobPlan) -> Result<String, super::radicle_change::Ch
     hash_plan(plan)
 }
 
-fn hash_plan<T: serde::Serialize>(
+pub(crate) fn hash_collaboration_plan<T: serde::Serialize>(
     plan: &T,
+    field: &'static str,
 ) -> Result<String, super::radicle_change::ChangeCobError> {
     let value = serde_json::to_value(plan).map_err(|error| {
         super::radicle_change::ChangeCobError::Serialization {
@@ -191,10 +192,16 @@ fn hash_plan<T: serde::Serialize>(
     let digest = super::nominal_identity::PlanDigest::parse(
         &hash,
         super::nominal_identity::RAW_BLAKE3_PROFILE,
-        "update.plan_hash",
+        field,
     )
     .map_err(nominal_error)?;
     Ok(digest.as_hex().to_owned())
+}
+
+fn hash_plan<T: serde::Serialize>(
+    plan: &T,
+) -> Result<String, super::radicle_change::ChangeCobError> {
+    hash_collaboration_plan(plan, "update.plan_hash")
 }
 
 fn validate_snapshot_context(
@@ -310,7 +317,7 @@ fn desired_artifacts(
     Ok(artifacts)
 }
 
-fn insert_present_artifact(
+pub(crate) fn insert_present_artifact(
     artifacts: &mut std::collections::BTreeMap<super::radicle_change::ChangeArtifactId, String>,
     artifact: super::radicle_change::ChangeArtifactId,
     content: Option<String>,
@@ -378,7 +385,7 @@ fn same_digest<Role: super::nominal_identity::DigestRoleMarker>(left: &str, righ
     )
 }
 
-fn nominal_error(
+pub(crate) fn nominal_error(
     issue: super::nominal_identity::IdentityIssue,
 ) -> super::radicle_change::ChangeCobError {
     super::radicle_change::ChangeCobError::InvalidField {

@@ -3,15 +3,11 @@
 # owns cross-field registry binding, bounds, stable issue codes and verification that
 # a checked-in Octet contract equals this projection. Runtime commands read the
 # checked-in JSON exports and never start the Nickel evaluator.
-let Digest = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
-) in
+let Digest = (import "./vein_shared.ncl").Digest in
 let NonEmpty = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.length value > 0
 ) in
-let Natural = std.contract.from_predicate (fun value =>
-  std.is_number value && value == std.number.floor value && value >= 0
-) in
+let Natural = (import "./vein_shared.ncl").Natural in
 let OneOf = fun alternatives => std.contract.from_predicate (fun value =>
   std.is_string value && std.array.elem value alternatives
 ) in

@@ -222,6 +222,67 @@ pub(crate) fn write_guarded_bytes(
     Ok(())
 }
 
+pub(crate) fn read_evidence_bounded_file(
+    path: &str,
+    maximum: u64,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let (root, relative) = CapabilityRoot::open_file_parent(
+        CapabilityRootKind::EvidenceBundle,
+        Path::new(path),
+        false,
+    )?;
+    Ok(root.read_bounded(&relative, maximum)?)
+}
+
+pub(crate) fn read_optional_regular_utf8(
+    root: &CapabilityRoot,
+    relative: &Path,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Option<String>, Box<dyn Error>> {
+    let metadata = match root.symlink_metadata(relative) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(format!("{label} is not a safe regular file: {}", relative.display()).into());
+    }
+    let max_bytes = u64::try_from(max_bytes)?;
+    let bytes = root.read_bounded(relative, max_bytes)?;
+    Ok(Some(String::from_utf8(bytes).map_err(|error| {
+        format!("{label} is not UTF-8 at {}: {error}", relative.display())
+    })?))
+}
+
+pub(crate) fn read_portable_json<T, E: std::fmt::Display>(
+    store: &Path,
+    id: &str,
+    max_bytes: u64,
+    parse: impl FnOnce(&str) -> Result<T, E>,
+) -> Result<T, Box<dyn Error>> {
+    let root = CapabilityRoot::open(CapabilityRootKind::LocalState, store)?;
+    let relative = PathBuf::from(format!("{id}.portable.json"));
+    let bytes = root.read_bounded(&relative, max_bytes)?;
+    let text = String::from_utf8(bytes)?;
+    parse(&text).map_err(|e| e.to_string().into())
+}
+
+pub(crate) fn write_portable_json<T, E: std::fmt::Display>(
+    store: &Path,
+    id: &str,
+    state: &T,
+    serialize: impl FnOnce(&T) -> Result<String, E>,
+) -> Result<(), Box<dyn Error>> {
+    let root = CapabilityRoot::open_or_create(CapabilityRootKind::LocalState, store)?;
+    let portable = serialize(state).map_err(|e| e.to_string())?;
+    root.write(
+        &PathBuf::from(format!("{id}.portable.json")),
+        portable.as_bytes(),
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{read_bounded_json_no_symlink, resolve_under_root};

@@ -494,40 +494,9 @@ fn resolution_actor(options: &CobResolutionOptions) -> Result<String, Box<dyn Er
     Ok(signer_actor(required_keystore(options)?)?)
 }
 
-fn parse_head_selection(value: &str) -> Result<ChangeArtifactHeadSelection, Box<dyn Error>> {
-    let Some((artifact, revision_id)) = value.split_once('=') else {
-        return Err("head selector must use ARTIFACT=REVISION".into());
-    };
-    if revision_id.is_empty() {
-        return Err("head selector revision must not be empty".into());
-    }
-    if revision_id.len() > MAX_OPERATION_ID_BYTES {
-        return Err(
-            format!("head selector revision exceeds {MAX_OPERATION_ID_BYTES} bytes").into(),
-        );
-    }
-    Ok(ChangeArtifactHeadSelection {
-        artifact: ChangeArtifactId::parse(artifact.to_string())?,
-        revision_id: revision_id.to_string(),
-    })
-}
-
-fn parse_lifecycle_status(value: &str) -> Result<ChangeLifecycleStatus, Box<dyn Error>> {
-    match value {
-        "open" => Ok(ChangeLifecycleStatus::Open),
-        _ => Err("conflict resolution supports only --lifecycle open".into()),
-    }
-}
-
-fn lifecycle_status_name(status: ChangeLifecycleStatus) -> &'static str {
-    match status {
-        ChangeLifecycleStatus::Open => "open",
-        ChangeLifecycleStatus::ReviewRequested => "review_requested",
-        ChangeLifecycleStatus::Approved => "approved",
-        ChangeLifecycleStatus::ArchiveRequested => "archive_requested",
-        ChangeLifecycleStatus::Archived => "archived",
-    }
-}
+use crate::collaboration::resolution::{
+    lifecycle_status_name, parse_head_selection, parse_lifecycle_status,
+};
 
 fn non_claims() -> [&'static str; NON_CLAIM_COUNT] {
     [

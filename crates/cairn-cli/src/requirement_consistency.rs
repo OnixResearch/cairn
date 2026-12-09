@@ -2,8 +2,9 @@
 use crate::{
     requirement_id_registry::read_accepted_specifications,
     support::{
-        default_policy_path, print_json, read_option, read_string_option,
-        reject_positional_arguments, reject_unknown_options, CapabilityRoot, CapabilityRootKind,
+        default_policy_path, print_json, read_evidence_bounded_file as read_bounded, read_option,
+        read_string_option, reject_positional_arguments, reject_unknown_options, CapabilityRoot,
+        CapabilityRootKind,
     },
 };
 use cairn_core::{
@@ -18,15 +19,6 @@ const INSPECTION_SCHEMA: &str = "cairn.requirement-analysis.inspection.v1";
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
 const DEFAULT_ANALYSIS_POLICY: &str = "cairn-policy/generated/consistency-analysis.json";
-
-fn read_bounded(path: &str, maximum: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (root, relative) = CapabilityRoot::open_file_parent(
-        CapabilityRootKind::EvidenceBundle,
-        Path::new(path),
-        false,
-    )?;
-    Ok(root.read_bounded(&relative, maximum)?)
-}
 
 fn rejection(outcome: &str, detail: String) -> serde_json::Value {
     json!({

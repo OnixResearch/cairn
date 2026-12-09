@@ -17,8 +17,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::support::{
-    default_policy_path, load_policy_file, print_json, read_string_option,
-    reject_positional_arguments, reject_unknown_options, CapabilityRoot, CapabilityRootKind,
+    default_policy_path, load_policy_file, print_json,
+    read_evidence_bounded_file as read_bounded_file, read_string_option,
+    reject_positional_arguments, reject_unknown_options,
 };
 
 const EXPLANATION_SCHEMA: &str = "cairn.workflow-obligation.inspection.v1";
@@ -48,15 +49,6 @@ struct ObligationCase {
     temporal: Option<TemporalObservation>,
     #[serde(default)]
     terminal: Option<TerminalObservation>,
-}
-
-fn read_bounded_file(path: &str, maximum: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (root, relative) = CapabilityRoot::open_file_parent(
-        CapabilityRootKind::EvidenceBundle,
-        Path::new(path),
-        false,
-    )?;
-    Ok(root.read_bounded(&relative, maximum)?)
 }
 
 fn rejection(outcome: &str, detail: String) -> Value {

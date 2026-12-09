@@ -2,12 +2,8 @@
 # The Rust DTOs in cairn_core::verified::selected_work deny unknown fields and
 # are authoritative for decoding; these contracts give the same closed shape to
 # Nickel-authored fixtures and consumer review.
-let Digest = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
-) in
-let Nullable = fun Contract => std.contract.custom (fun label value =>
-  if value == null then 'Ok value else std.contract.check Contract label value
-) in
+let Digest = (import "./vein_shared.ncl").Digest in
+let Nullable = (import "./vein_shared.ncl").Nullable in
 let Exactly = fun expected => std.contract.from_predicate (fun value => value == expected) in
 let Selector = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.is_match "^[A-Za-z0-9._-]{1,256}$" value

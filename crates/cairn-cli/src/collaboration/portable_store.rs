@@ -230,26 +230,12 @@ fn read_optional_artifact(
     repository: &CapabilityRoot,
     relative: &Path,
 ) -> Result<Option<String>, Box<dyn Error>> {
-    let metadata = match repository.symlink_metadata(relative) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!(
-            "collaboration artifact is not a safe regular file: {}",
-            relative.display()
-        )
-        .into());
-    }
-    let max_bytes = u64::try_from(MAX_ARTIFACT_BYTES)?;
-    let bytes = repository.read_bounded(relative, max_bytes)?;
-    Ok(Some(String::from_utf8(bytes).map_err(|error| {
-        format!(
-            "collaboration artifact is not UTF-8 at {}: {error}",
-            relative.display()
-        )
-    })?))
+    crate::support::read_optional_regular_utf8(
+        repository,
+        relative,
+        MAX_ARTIFACT_BYTES,
+        "collaboration artifact",
+    )
 }
 
 fn read_delta_specs(

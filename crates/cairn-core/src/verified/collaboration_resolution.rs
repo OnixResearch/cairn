@@ -393,19 +393,7 @@ pub fn hash_cob_plan(plan: &CobPlan) -> Result<String, super::radicle_change::Ch
 fn plan_hash<T: serde::Serialize>(
     plan: &T,
 ) -> Result<String, super::radicle_change::ChangeCobError> {
-    let value = serde_json::to_value(plan).map_err(|error| {
-        super::radicle_change::ChangeCobError::Serialization {
-            reason: error.to_string(),
-        }
-    })?;
-    let hash = super::evidence::canonical_json_hash(&value);
-    let digest = super::nominal_identity::PlanDigest::parse(
-        &hash,
-        super::nominal_identity::RAW_BLAKE3_PROFILE,
-        "resolution.plan_hash",
-    )
-    .map_err(nominal_error)?;
-    Ok(digest.as_hex().to_owned())
+    super::collaboration_update::hash_collaboration_plan(plan, "resolution.plan_hash")
 }
 
 fn validate_resolution_context(
@@ -627,14 +615,7 @@ fn same_digest<Role: super::nominal_identity::DigestRoleMarker>(left: &str, righ
     )
 }
 
-fn nominal_error(
-    issue: super::nominal_identity::IdentityIssue,
-) -> super::radicle_change::ChangeCobError {
-    super::radicle_change::ChangeCobError::InvalidField {
-        field: issue.field.to_owned(),
-        reason: issue.code.to_owned(),
-    }
-}
+use super::collaboration_update::nominal_error;
 
 fn operation_id(
     input_state_hash: &str,

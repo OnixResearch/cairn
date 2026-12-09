@@ -90,12 +90,17 @@ fn evidence_registry_match_string(entry: &Value, key: &str, selector: Option<&st
     }
 }
 
-fn evidence_registry_match_label(entry: &Value, key: &str, selector: Option<&str>) -> bool {
+fn evidence_registry_match_nested(
+    entry: &Value,
+    section: &str,
+    key: &str,
+    selector: Option<&str>,
+) -> bool {
     match selector {
         Some(expected) => {
             entry
-                .get("labels")
-                .and_then(|labels| labels.get(key))
+                .get(section)
+                .and_then(|object| object.get(key))
                 .and_then(Value::as_str)
                 == Some(expected)
         }
@@ -103,17 +108,12 @@ fn evidence_registry_match_label(entry: &Value, key: &str, selector: Option<&str
     }
 }
 
+fn evidence_registry_match_label(entry: &Value, key: &str, selector: Option<&str>) -> bool {
+    evidence_registry_match_nested(entry, "labels", key, selector)
+}
+
 fn evidence_registry_match_receipt_chain(entry: &Value, key: &str, selector: Option<&str>) -> bool {
-    match selector {
-        Some(expected) => {
-            entry
-                .get("receipt_chain")
-                .and_then(|chain| chain.get(key))
-                .and_then(Value::as_str)
-                == Some(expected)
-        }
-        None => true,
-    }
+    evidence_registry_match_nested(entry, "receipt_chain", key, selector)
 }
 
 fn evidence_registry_match_artifact(

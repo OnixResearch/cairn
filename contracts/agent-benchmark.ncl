@@ -1,23 +1,17 @@
 # Typed authoring shapes for saved observations. Rust admission owns cross-field rules,
 # trace completeness, uniqueness, cohort compatibility and checked arithmetic.
-let Digest = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
-) in
+let Digest = (import "./vein_shared.ncl").Digest in
 let Scope = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.is_match "^[a-z][a-z0-9._-]{0,95}$" value
 ) in
-let Natural = std.contract.from_predicate (fun value =>
-  std.is_number value && value == std.number.floor value && value >= 0
-) in
+let Natural = (import "./vein_shared.ncl").Natural in
 let Bounded = fun maximum => std.contract.from_predicate (fun value =>
   std.is_number value && value == std.number.floor value && value > 0 && value <= maximum
 ) in
 let OneOf = fun alternatives => std.contract.from_predicate (fun value =>
   std.is_string value && std.array.any (fun alternative => alternative == value) alternatives
 ) in
-let Nullable = fun Contract => std.contract.custom (fun label value =>
-  if value == null then 'Ok value else std.contract.check Contract label value
-) in
+let Nullable = (import "./vein_shared.ncl").Nullable in
 {
   Bounds = {
     max_repetitions | Bounded 32,

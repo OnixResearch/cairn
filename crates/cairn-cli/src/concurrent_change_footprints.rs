@@ -8,23 +8,14 @@ use cairn_core::{
 use serde_json::json;
 
 use crate::support::{
-    print_json, read_option, read_string_option, reject_positional_arguments,
-    reject_unknown_options, CapabilityRoot, CapabilityRootKind,
+    print_json, read_evidence_bounded_file as read_bounded_file, read_option, read_string_option,
+    reject_positional_arguments, reject_unknown_options, CapabilityRoot, CapabilityRootKind,
 };
 
 const INSPECTION_SCHEMA: &str = "cairn.concurrent-change-footprints.inspection.v1";
 const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
 const DEFAULT_POLICY: &str = "cairn-policy/generated/concurrent-change-footprints.json";
-
-fn read_bounded_file(path: &str, maximum: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (root, relative) = CapabilityRoot::open_file_parent(
-        CapabilityRootKind::EvidenceBundle,
-        Path::new(path),
-        false,
-    )?;
-    Ok(root.read_bounded(&relative, maximum)?)
-}
 
 fn rejection(error: FootprintError) -> serde_json::Value {
     json!({

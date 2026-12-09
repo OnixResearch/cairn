@@ -1,5 +1,5 @@
 //! Read-only advisory revision classification. No lifecycle mutation.
-use std::{error::Error, path::Path};
+use std::error::Error;
 
 use cairn_core::{
     compare_policy_revisions, compare_requirement_revisions, PolicyComparisonReport,
@@ -9,8 +9,8 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    print_json, read_string_option, reject_positional_arguments, reject_unknown_options,
-    CapabilityRoot, CapabilityRootKind,
+    print_json, read_evidence_bounded_file as read_bounded_file, read_string_option,
+    reject_positional_arguments, reject_unknown_options,
 };
 
 const INSPECTION_SCHEMA: &str = "cairn.revision-classification.inspection.v1";
@@ -18,15 +18,6 @@ const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
 const DEFAULT_POLICY: &str =
     include_str!("../../../cairn-policy/generated/revision-classification.json");
-
-fn read_bounded_file(path: &str, maximum: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (root, relative) = CapabilityRoot::open_file_parent(
-        CapabilityRootKind::EvidenceBundle,
-        Path::new(path),
-        false,
-    )?;
-    Ok(root.read_bounded(&relative, maximum)?)
-}
 
 fn rejection(error: RevisionClassificationError) -> Value {
     json!({
