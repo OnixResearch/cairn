@@ -27,6 +27,7 @@ cairn-core = { path = "../cairn-core" }
 cap-fs-ext.workspace = true
 cap-root-core.workspace = true
 cap-std.workspace = true
+content-identity-core.workspace = true
 crossterm.workspace = true
 durable-file-publication.workspace = true
 ed25519-dalek.workspace = true

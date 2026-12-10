@@ -23,7 +23,6 @@ pub const FUNCTION_ADDRESS_ISSUE_INPUT_SCHEMA_UNSUPPORTED: &str =
 pub const FUNCTION_ADDRESS_ISSUE_INPUT_DISPOSITION_UNSUPPORTED: &str =
     "function_address.input_disposition_unsupported";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const B3_DIGEST_PREFIX: &str = "b3:";
 const DISPOSITION_DISABLED: &str = "disabled";
 const DISPOSITION_ABSENT: &str = "absent";
@@ -1247,10 +1246,7 @@ pub fn is_function_address_mode(mode: &str) -> bool {
 
 #[must_use]
 pub fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    content_identity_core::is_blake3_hex(value)
 }
 
 #[cfg(test)]

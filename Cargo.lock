@@ -339,6 +339,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-root-core",
  "cap-std",
+ "content-identity-core",
  "crossterm 0.28.1",
  "durable-file-publication",
  "ed25519-dalek",
@@ -364,6 +365,7 @@ dependencies = [
  "artifact-auth-core",
  "artifact-auth-ed25519",
  "blake3",
+ "content-identity-core",
  "ed25519-dalek",
  "iddqd",
  "kiln-core",
@@ -523,6 +525,15 @@ name = "constant_time_eq"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
+
+[[package]]
+name = "content-identity-core"
+version = "0.1.0"
+source = "git+https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git?rev=17a083188d360e09d0eb03b170b72a27a0977d88#17a083188d360e09d0eb03b170b72a27a0977d88"
+dependencies = [
+ "blake3",
+ "serde",
+]
 
 [[package]]
 name = "convert_case"

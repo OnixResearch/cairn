@@ -37,7 +37,6 @@ pub const PRESERVES_EVIDENCE_ISSUE_OVERCLAIM: &str = "preserves_evidence_ingest.
 pub const PRESERVES_EVIDENCE_ISSUE_MEASUREMENT_ERROR: &str =
     "preserves_evidence_ingest.measurement_error";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const EMPTY_ADAPTER_ID: &str = "";
 const FIELD_ADAPTER_ID: &str = "adapter_id";
 const FIELD_CANONICAL_DIGEST: &str = "canonical_digest";
@@ -439,10 +438,7 @@ fn normalized_adapter_id(adapter_id: &Option<String>) -> Option<String> {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn preserves_evidence_issue(

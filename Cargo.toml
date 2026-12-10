@@ -23,6 +23,7 @@ bounded-tree-cap = { path = "vendor/bounded-tree-cap" }
 cap-root-core = { git = "https://github.com/OnixResearch/cap-root.git", rev = "b1911e42295887c399e17cad29ce298c2847f59d" }
 cap-fs-ext = "=4.0.2"
 cap-std = "4.0.2"
+content-identity-core = { git = "https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git", rev = "17a083188d360e09d0eb03b170b72a27a0977d88" }
 crossterm = "0.28"
 durable-file-publication = { git = "https://github.com/OnixResearch/durable-file-publication.git", rev = "6d5510ddb33860bf47a49b63085105c7ff88f4d5" }
 ed25519-dalek = "2.2"

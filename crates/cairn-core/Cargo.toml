@@ -12,6 +12,7 @@ unexpected_cfgs = { level = "deny", check-cfg = ['cfg(dylint_lib, values("octet"
 artifact-auth-core = { workspace = true, features = ["serde"] }
 artifact-auth-ed25519.workspace = true
 blake3.workspace = true
+content-identity-core.workspace = true
 iddqd.workspace = true
 kiln-core.workspace = true
 preserves.workspace = true

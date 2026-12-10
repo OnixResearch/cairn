@@ -25,7 +25,6 @@ const NULL_STDIN_LIMIT: usize = 1;
 const POLL_INTERVAL_MS: u64 = 10;
 const TEARDOWN_TIMEOUT_MS: u64 = 10_000;
 const MILLIS_PER_SECOND: u128 = 1_000;
-const DIGEST_HEX_BYTES: usize = 64;
 const FMT_ARGV: &[&str] = &["cargo", "fmt", "--all", "--", "--check"];
 const VALIDATE_ARGV: &[&str] = &["cairn", "validate", "--root", "."];
 const TRACEABILITY_ARGV: &[&str] = &["cairn", "traceability", "coverage", "--root", "."];
@@ -284,8 +283,5 @@ fn facts_for_output(
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == DIGEST_HEX_BYTES
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    content_identity_core::is_blake3_hex(value)
 }

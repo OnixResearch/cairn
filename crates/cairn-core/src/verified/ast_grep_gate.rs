@@ -17,6 +17,7 @@ pub const AST_GREP_GATE_ISSUE_CODEMOD_REVIEW: &str = "ast_grep_gate.codemod_revi
 pub const AST_GREP_GATE_ISSUE_MALFORMED_FINDING: &str = "ast_grep_gate.malformed_finding";
 
 const AST_GREP_TOOL_NAME: &str = "ast-grep";
+#[cfg(test)]
 const BLAKE3_HEX_LENGTH: usize = 64;
 const OUTPUT_FORMAT_JSON: &str = "json";
 const OUTPUT_FORMAT_JSONL: &str = "jsonl";
@@ -616,10 +617,7 @@ pub fn is_ast_grep_gate_mode(mode: &str) -> bool {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    content_identity_core::is_blake3_hex(value)
 }
 
 #[cfg(test)]
