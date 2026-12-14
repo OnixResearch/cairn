@@ -45,7 +45,6 @@ const STACK_DEPS_CLAIM_OBSERVED: &str = "observed-dependency-state";
 const STACK_DOCTOR_CLAIM_OBSERVED: &str = "observed-stack-reference-state";
 const STACK_DOCTOR_CLAIM_CONFORMANCE: &str = "ran-declared-conformance-checks";
 const STACK_DOCTOR_CHECKED_SCOPE_COUNT: usize = 5;
-const HASH_HEX_LENGTH: usize = 64;
 const GIT_SHA1_HEX_LENGTH: usize = 40;
 const GIT_SHA256_HEX_LENGTH: usize = 64;
 const STACK_DEPS_NON_CLAIMS: [&str; 4] = [
@@ -1156,7 +1155,7 @@ fn hash_field_is_blake3(value: &Value, field: &str) -> bool {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == HASH_HEX_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn is_exact_revision(value: &str) -> bool {
@@ -2015,6 +2014,12 @@ mod tests {
             .diagnostics
             .contains(&"adoption.valence.role_missing".to_string()));
         assert!(admission.observations.is_empty());
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 
     #[test]

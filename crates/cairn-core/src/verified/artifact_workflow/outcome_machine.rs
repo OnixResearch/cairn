@@ -4,7 +4,6 @@ const COMPLETION_AUTHORITY_REPOSITORY: &str = "repository";
 const OUTCOME_MACHINE_MAX_TEXT_BYTES: usize = 4096;
 const OUTCOME_MACHINE_MAX_LIST_ITEMS: usize = 64;
 const OUTCOME_MACHINE_MAX_EVIDENCE_ITEMS: usize = 64;
-const OUTCOME_MACHINE_BLAKE3_HEX_LENGTH: usize = 64;
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -482,8 +481,7 @@ fn evidence_path_is_valid(value: &str) -> bool {
 }
 
 fn blake3_is_valid(value: &str) -> bool {
-    value.len() == OUTCOME_MACHINE_BLAKE3_HEX_LENGTH
-        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn validate_text_list(
@@ -954,5 +952,11 @@ mod tests {
             .iter()
             .any(|issue| issue.code
                 == super::super::model::WORKFLOW_ISSUE_OUTCOME_MACHINE_FRESH_STATE));
+    }
+
+    #[test]
+    fn blake3_is_valid_rejects_uppercase_digests() {
+        assert!(blake3_is_valid(&"a".repeat(64)));
+        assert!(!blake3_is_valid(&"A".repeat(64)));
     }
 }

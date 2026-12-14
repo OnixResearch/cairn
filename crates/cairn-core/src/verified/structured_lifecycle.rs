@@ -469,9 +469,10 @@ fn require_stable_id(
 }
 
 fn is_stable_id(value: &str) -> bool {
-    value
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
 fn require_non_empty_text_array(
@@ -605,6 +606,12 @@ mod tests {
             .issues
             .iter()
             .any(|issue| issue.code == "structured_lifecycle.requirement_ref.unknown"));
+    }
+
+    #[test]
+    fn empty_string_is_not_a_stable_id() {
+        assert!(!is_stable_id(""));
+        assert!(is_stable_id("valid_id.1-a"));
     }
 
     #[test]

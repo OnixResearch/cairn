@@ -15,6 +15,7 @@ const SCOPE: &str = "identity-linkage-sidecar";
 const CHAIN_SCHEMA: &str = "valence.provenance-chain.v1";
 const STACK_BOUNDARY: &str = "stack provenance proves identity and linkage only; it does not prove behavioral correctness, semantic equivalence, whole-program safety, or requirement satisfaction";
 const CHAIN_BOUNDARY: &str = "provenance chain proves identity and linkage only; it does not prove behavioral correctness, semantic equivalence, or that the binary satisfies the requirement";
+#[cfg(test)]
 const DIGEST_DIGITS: usize = 64;
 const OVERCLAIMS: [&str; 8] = [
     "proves behavioral correctness",
@@ -148,7 +149,7 @@ fn rows<T>(values: &[T]) -> bool {
 }
 fn digest(value: &str) -> bool {
     let hex = value.strip_prefix("b3:").unwrap_or(value);
-    hex.len() == DIGEST_DIGITS && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(hex)
 }
 
 #[cfg(test)]
@@ -215,5 +216,13 @@ mod tests {
         let mut unknown = fixture();
         unknown["status"] = json!("passed");
         assert!(admit_valence_json(&unknown).is_err());
+    }
+
+    #[test]
+    fn digest_rejects_uppercase_hex_with_or_without_prefix() {
+        assert!(digest(&"a".repeat(DIGEST_DIGITS)));
+        assert!(digest(&format!("b3:{}", "a".repeat(DIGEST_DIGITS))));
+        assert!(!digest(&"A".repeat(DIGEST_DIGITS)));
+        assert!(!digest(&format!("b3:{}", "A".repeat(DIGEST_DIGITS))));
     }
 }

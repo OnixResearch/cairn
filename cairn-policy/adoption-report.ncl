@@ -8,7 +8,7 @@ let NonEmptyString = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.length value > 0
 ) in
 let Blake3Hex = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.is_match "^[0-9a-fA-F]{64}$" value
+  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
 ) in
 let OptionalNonEmptyString = std.contract.from_predicate (fun value =>
   value == null || (std.is_string value && std.string.length value > 0)
