@@ -175,14 +175,14 @@ fn validate_pinned_cohort(
     let exporter_revision_is_hex = exporter_revision.len() == GIT_SHA_HEX_LENGTH
         && exporter_revision
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit());
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase());
     if !exporter_revision_is_hex {
         return Err("standalone Nickel export source must use an exact Git revision".into());
     }
     let evaluator_revision_is_hex = evaluator_revision.len() == GIT_SHA_HEX_LENGTH
         && evaluator_revision
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit());
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase());
     if !evaluator_revision_is_hex
         || evaluator_revision != NICKEL_EVALUATOR_SOURCE_REVISION
         || evaluator_identity != NICKEL_EVALUATOR_IDENTITY
@@ -519,6 +519,13 @@ mod tests {
             NICKEL_EVALUATOR_SOURCE_REVISION,
             NICKEL_EVALUATOR_IDENTITY,
             "nickel-floating",
+        )
+        .is_err());
+        assert!(validate_pinned_cohort(
+            &STANDALONE_SOURCE_REVISION.to_ascii_uppercase(),
+            NICKEL_EVALUATOR_SOURCE_REVISION,
+            NICKEL_EVALUATOR_IDENTITY,
+            NICKEL_EVALUATOR_VERSION,
         )
         .is_err());
     }

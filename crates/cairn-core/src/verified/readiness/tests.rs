@@ -855,3 +855,12 @@ fn agent_projection_keeps_identity_conflicts_and_unsafe_targets_unavailable() {
     assert_eq!(view["mutation_authorized"], false);
     assert_eq!(view["full_receipt_hash"], report.receipt_hash);
 }
+
+#[test]
+fn readiness_rejects_uppercase_scope_hashes() {
+    let mut snapshot = snapshot();
+    snapshot.scope.policy_hash = "A".repeat(64);
+    let report = derive_readiness(&snapshot);
+    assert!(!report.valid);
+    assert!(report.diagnostics.iter().any(|d| d == "scope.hash"));
+}

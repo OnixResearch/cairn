@@ -17,8 +17,6 @@ pub const RADICLE_ISSUE_NON_CLAIM_AUTHORITY: &str =
     "issue receipt does not prove closure authority, peer convergence, remote trust, semantic truth, or release eligibility";
 
 const BLAKE3_PREFIX: &str = "b3:";
-const HEX_CHARACTERS_PER_BYTE: usize = 2;
-const BLAKE3_HEX_LENGTH: usize = blake3::OUT_LEN * HEX_CHARACTERS_PER_BYTE;
 const MAX_DIAGNOSTIC_BYTES: usize = 512;
 const PASS_STATUS: &str = "pass";
 const SUPPORTED_RECEIPT_KINDS: &[&str] = &[
@@ -711,7 +709,7 @@ fn safe_identifier(value: &str) -> bool {
 
 fn valid_blake3(value: &str) -> bool {
     let digest = value.strip_prefix(BLAKE3_PREFIX).unwrap_or(value);
-    digest.len() == BLAKE3_HEX_LENGTH && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(digest)
 }
 
 fn safe_relative_reference(value: &str) -> bool {
@@ -1099,5 +1097,13 @@ mod tests {
             "cross_repo_dependency.unsupported_kind"
         );
         assert!(!RADICLE_ISSUE_NON_CLAIM_LINKAGE.is_empty());
+    }
+
+    #[test]
+    fn valid_blake3_rejects_uppercase_hex_with_or_without_prefix() {
+        assert!(valid_blake3(&"a".repeat(64)));
+        assert!(valid_blake3(&format!("b3:{}", "a".repeat(64))));
+        assert!(!valid_blake3(&"A".repeat(64)));
+        assert!(!valid_blake3(&format!("b3:{}", "A".repeat(64))));
     }
 }

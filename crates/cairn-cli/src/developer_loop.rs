@@ -211,5 +211,16 @@ fn collect_repeated(args: &[String], flag: &str) -> Result<BTreeSet<String>, Box
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_blake3_hex;
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
+    }
 }

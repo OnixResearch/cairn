@@ -1,6 +1,5 @@
 pub const PROBE_RECEIPT_SCHEMA_V1: &str = "cairn.probe-receipt.v1";
 pub const PROBE_DECLARATION_SCHEMA_V1: &str = "cairn.probe.v1";
-const BLAKE3_HEX_LENGTH: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeIssue {
@@ -150,7 +149,7 @@ pub fn all_probe_assertions_passed(results: &[serde_json::Value]) -> bool {
 }
 
 pub fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn probe_declaration_hash_material(declaration: &serde_json::Value) -> serde_json::Value {
@@ -686,5 +685,11 @@ mod tests {
         assert!(issues
             .iter()
             .any(|issue| issue.code == "probe.receipt.requirements_mismatch"));
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 }

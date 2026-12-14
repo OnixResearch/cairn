@@ -388,3 +388,18 @@ fn cohort_rechecks_every_stage_decision_and_scope() -> Result<(), Box<dyn Error>
     }
     Ok(())
 }
+
+#[test]
+fn readiness_detail_rejects_uppercase_expected_receipt() {
+    let err = readiness_value(&json!({
+        "detail": {
+            "kind": "stage",
+            "id": "validate",
+            "expected_receipt": "A".repeat(64),
+        }
+    }))
+    .unwrap_err();
+    assert!(err
+        .to_string()
+        .contains("invalid expected readiness receipt"));
+}

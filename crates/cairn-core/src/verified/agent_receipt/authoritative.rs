@@ -942,7 +942,7 @@ fn is_safe_relative_path(path: &str) -> bool {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == 64 && value.as_bytes().iter().all(u8::is_ascii_hexdigit)
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn is_supported_non_passing_status(status: &str) -> bool {
@@ -1144,5 +1144,11 @@ mod tests {
             .unwrap();
         assert_eq!(diagnostic.working_root, "<repository-root>");
         assert!(diagnostic.summary.len() <= MAX_DIAGNOSTIC_SUMMARY_BYTES);
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 }

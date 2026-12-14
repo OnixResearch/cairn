@@ -254,8 +254,7 @@ pub fn inspect_copied_generated_workflow_guide(
 }
 
 fn valid_blake3(value: &str) -> bool {
-    const BLAKE3_HEX_LENGTH: usize = 64;
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn safe_manifest_path(path: &str) -> bool {
@@ -289,4 +288,15 @@ fn classify_regular_file(
         return super::model::GeneratedWorkflowFreshness::StaleSource;
     }
     super::model::GeneratedWorkflowFreshness::Modified
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_blake3;
+
+    #[test]
+    fn valid_blake3_rejects_uppercase_digests() {
+        assert!(valid_blake3(&"a".repeat(64)));
+        assert!(!valid_blake3(&"A".repeat(64)));
+    }
 }

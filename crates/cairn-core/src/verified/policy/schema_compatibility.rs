@@ -23,7 +23,6 @@ pub const CURRENT_POLICY_FIELD_SET_DIGEST: &str =
 pub const DEFAULT_POLICY_REFRESH_COMMAND: &str =
     "nix run path:$CAIRN_SOURCE#cairn -- policy export --output cairn-policy/generated/cairn-policy.json";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const FIELD_SCHEMA_VERSION: &str = "schema_version";
 const FIELD_PRODUCER: &str = "producer";
 const FIELD_FIELD_SET_DIGEST: &str = "field_set_digest";
@@ -277,5 +276,16 @@ fn refresh_command_from_value(value: &serde_json::Value) -> String {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_blake3_hex;
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
+    }
 }

@@ -1,5 +1,4 @@
 const BLAKE3_PREFIX: &str = "b3:";
-const BLAKE3_HEX_LENGTH: usize = blake3::OUT_LEN * 2;
 const CLAIM_SCOPE: &str = "function_address.v1.lifecycle_policy_conformance";
 const REQUIRED_ROLE: &str = "function-address-evidence-sidecar";
 const REQUIRED_NON_CLAIM: &str = "not release eligibility";
@@ -248,11 +247,8 @@ fn require_equal(
 }
 
 fn valid_identity_if_present(value: &str) -> bool {
-    if let Some(digest) = value.strip_prefix(BLAKE3_PREFIX) {
-        digest.len() == BLAKE3_HEX_LENGTH && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-    } else {
-        value.len() == BLAKE3_HEX_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
+    let digest = value.strip_prefix(BLAKE3_PREFIX).unwrap_or(value);
+    content_identity_core::is_blake3_hex(digest)
 }
 
 fn text<'a>(value: &'a serde_json::Value, field: &str) -> &'a str {
@@ -266,5 +262,21 @@ fn issue(code: &str, field: &str) -> FunctionAddressStackSmokeIssue {
     FunctionAddressStackSmokeIssue {
         code: code.to_string(),
         field: field.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_identity_if_present;
+
+    #[test]
+    fn valid_identity_rejects_uppercase_hex_with_or_without_prefix() {
+        assert!(valid_identity_if_present(&"a".repeat(64)));
+        assert!(valid_identity_if_present(&format!("b3:{}", "a".repeat(64))));
+        assert!(!valid_identity_if_present(&"A".repeat(64)));
+        assert!(!valid_identity_if_present(&format!(
+            "b3:{}",
+            "A".repeat(64)
+        )));
     }
 }

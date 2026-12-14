@@ -143,7 +143,7 @@ fn preserves_corpus_explain_receipt(path: PathBuf) -> Value {
 }
 
 fn hash_shape(hash: &str) -> &'static str {
-    if hash.len() == 64 && hash.chars().all(|ch| ch.is_ascii_hexdigit()) {
+    if content_identity_core::is_blake3_hex(hash) {
         "hex64"
     } else {
         "malformed"
@@ -375,4 +375,15 @@ fn base_receipt(
         "cases": cases,
         "issues": issues,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hash_shape;
+
+    #[test]
+    fn hash_shape_rejects_uppercase_digests() {
+        assert_eq!(hash_shape(&"a".repeat(64)), "hex64");
+        assert_eq!(hash_shape(&"A".repeat(64)), "malformed");
+    }
 }

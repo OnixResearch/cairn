@@ -548,7 +548,7 @@ pub fn derive_readiness(snapshot: &ReadinessSnapshot) -> ReadinessReport {
         &snapshot.scope.source_hash,
         &snapshot.scope.evidence_hash,
     ] {
-        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !content_identity_core::is_blake3_hex(hash) {
             diagnostics.push("scope.hash".into());
         }
     }

@@ -7,7 +7,6 @@ pub const STACK_PROVENANCE_CLAIM_SCOPE_LIFECYCLE: &str =
     "stack_provenance.v1.lifecycle_policy_conformance";
 pub const STACK_PROVENANCE_BOUNDARY: &str = "Cairn consumed Valence and Mantle stack provenance receipts for lifecycle/release policy conformance only; it did not prove source-code correctness, Valence verifier soundness, Mantle build correctness, or Trellis/Octet proof validity";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const DISPOSITION_DISABLED: &str = "disabled";
 const DISPOSITION_ABSENT: &str = "absent";
 const DISPOSITION_PRESENT: &str = "present";
@@ -520,7 +519,7 @@ pub fn is_stack_provenance_mode(mode: &str) -> bool {
 
 #[must_use]
 pub fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 #[cfg(test)]
@@ -780,5 +779,11 @@ mod tests {
             .as_str()
             .expect("boundary text")
             .contains("did not prove source-code correctness"));
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 }

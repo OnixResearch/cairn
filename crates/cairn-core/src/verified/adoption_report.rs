@@ -1161,7 +1161,9 @@ fn is_blake3_hex(value: &str) -> bool {
 fn is_exact_revision(value: &str) -> bool {
     let length = value.len();
     (length == GIT_SHA1_HEX_LENGTH || length == GIT_SHA256_HEX_LENGTH)
-        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 fn sort_diagnostics(diagnostics: &mut Vec<String>) {
@@ -2020,6 +2022,14 @@ mod tests {
     fn blake3_hex_rejects_uppercase_digests() {
         assert!(is_blake3_hex(&"a".repeat(64)));
         assert!(!is_blake3_hex(&"A".repeat(64)));
+    }
+
+    #[test]
+    fn exact_revision_rejects_uppercase_hex() {
+        assert!(is_exact_revision(&"a".repeat(40)));
+        assert!(is_exact_revision(&"a".repeat(64)));
+        assert!(!is_exact_revision(&"A".repeat(40)));
+        assert!(!is_exact_revision(&"A".repeat(64)));
     }
 
     #[test]

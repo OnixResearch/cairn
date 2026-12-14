@@ -13,7 +13,6 @@ pub const COMPLETENESS_ALTERED_BEFORE_CHECKPOINT: &str = "altered_before_checkpo
 pub const COMPLETENESS_CHECKPOINT_MALFORMED: &str = "checkpoint_malformed";
 pub const DEFAULT_RUNTIME_SUMMARY_MAX_BYTES: u64 = 256;
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const RECORD_HASH_FIELD: &str = "record_hash";
 const CHECKPOINT_HASH_FIELD: &str = "checkpoint_hash";
 const MULTI_SUBJECT_AGGREGATION_PROFILE: &str = "multi_subject";
@@ -634,7 +633,7 @@ pub fn is_runtime_capture_origin(origin: &str) -> bool {
 
 #[must_use]
 pub fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|character| character.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 #[cfg(test)]
@@ -815,5 +814,11 @@ mod tests {
             report.completeness_verdict,
             COMPLETENESS_ALTERED_BEFORE_CHECKPOINT
         );
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 }

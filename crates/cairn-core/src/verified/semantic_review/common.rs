@@ -198,7 +198,7 @@ pub(super) fn sorted_unique(mut values: Vec<String>) -> Vec<String> {
 }
 
 pub(super) fn is_blake3_hex(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 pub(super) fn push_issue(
@@ -212,4 +212,15 @@ pub(super) fn push_issue(
         field_path: field_path.to_string(),
         message: message.to_string(),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_blake3_hex;
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
+    }
 }

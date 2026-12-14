@@ -173,7 +173,7 @@ pub(crate) fn readiness_value(input: &Value) -> Result<Value, Box<dyn Error>> {
         }
         DetailKind::parse(object["kind"].as_str().unwrap())?;
         let expected = object["expected_receipt"].as_str().unwrap();
-        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !content_identity_core::is_blake3_hex(expected) {
             return Err("invalid expected readiness receipt".into());
         }
         let id = object["id"].as_str().unwrap();

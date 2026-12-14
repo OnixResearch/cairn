@@ -298,9 +298,20 @@ pub(crate) fn agent_preserves_hash_receipt(path: PathBuf, receipt: &Value) -> Va
 }
 
 pub(crate) fn is_blake3_hex_text(candidate: &str) -> bool {
-    candidate.len() == 64 && candidate.as_bytes().iter().all(u8::is_ascii_hexdigit)
+    content_identity_core::is_blake3_hex(candidate)
 }
 
 fn agent_gate_issue_json(issue: &AgentRunGateIssue) -> Value {
     json!({"code": issue.code, "message": issue.message})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_blake3_hex_text;
+
+    #[test]
+    fn blake3_hex_text_rejects_uppercase_digests() {
+        assert!(is_blake3_hex_text(&"a".repeat(64)));
+        assert!(!is_blake3_hex_text(&"A".repeat(64)));
+    }
 }

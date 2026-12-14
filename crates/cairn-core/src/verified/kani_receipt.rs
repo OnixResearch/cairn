@@ -4,7 +4,6 @@ pub const KANI_NON_CLAIM_VERIFIER_SOUNDNESS: &str = "kani.boundary.verifier_soun
 pub const KANI_NON_CLAIM_FFI_STUB: &str = "kani.boundary.ffi_stub";
 pub const KANI_NON_CLAIM_BOUNDED_ONLY: &str = "kani.boundary.bounded_only";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
 const PROPERTY_STATUS_PASSED: &str = "passed";
 const PROPERTY_STATUS_FAILED: &str = "failed";
 const CONTRACT_STATE_PASSING: &str = "passing";
@@ -421,7 +420,7 @@ fn string_array<'a>(value: &'a serde_json::Value, field: &str) -> Vec<&'a str> {
 }
 
 fn is_blake3_hex(value: &str) -> bool {
-    value.len() == BLAKE3_HEX_LENGTH && value.chars().all(|ch| ch.is_ascii_hexdigit())
+    content_identity_core::is_blake3_hex(value)
 }
 
 fn without_receipt_hash(value: &serde_json::Value) -> serde_json::Value {
@@ -590,5 +589,11 @@ mod tests {
 
         assert!(!report.valid);
         assert!(issue_codes(&report).contains(&"receipt_hash_mismatch"));
+    }
+
+    #[test]
+    fn blake3_hex_rejects_uppercase_digests() {
+        assert!(is_blake3_hex(&"a".repeat(64)));
+        assert!(!is_blake3_hex(&"A".repeat(64)));
     }
 }
