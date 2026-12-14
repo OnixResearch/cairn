@@ -1048,4 +1048,33 @@ mod tests {
         let report = validate_workspace_contract_matrix_value(&value);
         assert!(report.valid, "unexpected issues: {:?}", report.issues);
     }
+
+    #[test]
+    fn non_hex_and_uppercase_artifact_identity_fail_closed() {
+        let mut matrix = matrix();
+        matrix.edges[0].artifact_identity = "A".repeat(64);
+        matrix.edges[1].artifact_identity = "z".repeat(64);
+        let report = validate_workspace_contract_matrix(
+            &matrix,
+            &observations(),
+            TEST_MATRIX_HASH.to_string(),
+        );
+        assert!(!report.valid);
+        let invalid_fields: Vec<&str> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.code == ISSUE_INVALID_IDENTITY)
+            .map(|issue| issue.field_path.as_str())
+            .collect();
+        assert!(
+            invalid_fields.contains(&"edges[0].artifact_identity"),
+            "uppercase 64-char identity must be rejected: {:?}",
+            report.issues
+        );
+        assert!(
+            invalid_fields.contains(&"edges[1].artifact_identity"),
+            "non-hex 64-char identity must be rejected: {:?}",
+            report.issues
+        );
+    }
 }

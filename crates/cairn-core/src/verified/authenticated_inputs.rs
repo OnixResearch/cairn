@@ -828,9 +828,10 @@ fn reject_placeholder_hash(
 }
 
 fn is_lower_hex(value: &str) -> bool {
-    value
-        .chars()
-        .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
 }
 
 fn validate_count(
@@ -1090,5 +1091,13 @@ mod tests {
             .issues
             .iter()
             .any(|issue| issue.code == "authenticated_inputs.release_gate_not_required"));
+    }
+
+    #[test]
+    fn is_lower_hex_rejects_empty_and_uppercase_inputs() {
+        assert!(!is_lower_hex(""));
+        assert!(!is_lower_hex("ABCDEF"));
+        assert!(!is_lower_hex("0123456789abcdefG"));
+        assert!(is_lower_hex("0123456789abcdef"));
     }
 }

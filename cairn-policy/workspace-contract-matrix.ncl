@@ -4,7 +4,7 @@ let NonEmptyString = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.length value > 0
 ) in
 let Blake3Hex = std.contract.from_predicate (fun value =>
-  std.is_string value && std.string.length value == 64
+  std.is_string value && std.string.is_match "^[0-9a-f]{64}$" value
 ) in
 let SafeRelativePath = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.length value > 0 && !std.string.is_match "^/|(^|/)\\.\\.?(/|$)|\\\\" value
