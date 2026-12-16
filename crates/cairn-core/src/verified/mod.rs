@@ -65,6 +65,7 @@ pub mod radicle_import;
 pub mod readiness;
 pub mod reasoning_kernel_laws;
 pub mod receipt_drift;
+pub mod recipe_verification;
 pub mod refinement_typed_dependencies;
 pub mod release_decision;
 pub mod release_run_ledger;

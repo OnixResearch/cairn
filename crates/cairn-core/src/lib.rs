@@ -21,6 +21,8 @@ pub use verified::concurrent_change_footprints;
 pub use verified::concurrent_change_footprints::*;
 pub use verified::convergence;
 pub use verified::convergence::*;
+pub use verified::recipe_verification;
+pub use verified::recipe_verification::*;
 pub use verified::refinement_typed_dependencies;
 pub use verified::refinement_typed_dependencies::*;
 pub use verified::requirement_consistency;

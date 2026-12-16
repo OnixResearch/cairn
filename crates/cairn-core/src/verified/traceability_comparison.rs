@@ -801,14 +801,14 @@ fn validate_case_shape(
                 ));
             }
         }
-        BUOY_COMPARISON_MODE_NOT_EXECUTED => {
-            if case.fixture.is_some() || case.native_expectation.is_some() {
-                issues.push(issue(
-                    ISSUE_CASE_INVALID,
-                    path,
-                    "a not-executed case must not present a fixture or native expectation",
-                ));
-            }
+        BUOY_COMPARISON_MODE_NOT_EXECUTED
+            if case.fixture.is_some() || case.native_expectation.is_some() =>
+        {
+            issues.push(issue(
+                ISSUE_CASE_INVALID,
+                path,
+                "a not-executed case must not present a fixture or native expectation",
+            ));
         }
         _ => {}
     }

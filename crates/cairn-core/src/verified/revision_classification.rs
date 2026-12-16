@@ -1741,7 +1741,7 @@ fn materialize_world(model: &CommonModel, world: &[usize]) -> WitnessWorld {
             let mut arguments = Vec::with_capacity(observable.arguments.len());
             for (position, domain) in observable.arguments.iter().enumerate() {
                 let stride = observable.row_strides[position];
-                let value_index = if stride == 0 { 0 } else { remaining / stride };
+                let value_index = remaining.checked_div(stride).unwrap_or(0);
                 remaining %= stride.max(1);
                 let values = &model.domains[domain].values;
                 arguments.push(WitnessValue {
