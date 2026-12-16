@@ -345,7 +345,10 @@ pub fn verify_recipe_replay(
     validate_digest_field("claim.tool_closure_digest", &claim.tool_closure_digest)?;
 
     validate_digest_field("observation.drv_id", &observation.drv_id)?;
-    validate_digest_field("observation.replayed_tree_id", &observation.replayed_tree_id)?;
+    validate_digest_field(
+        "observation.replayed_tree_id",
+        &observation.replayed_tree_id,
+    )?;
     validate_digest_field("observation.recipe_digest", &observation.recipe_digest)?;
     validate_digest_field(
         "observation.tool_closure_digest",
@@ -552,8 +555,7 @@ pub fn partition_review_surface(
         }
     }
 
-    let manual_review_required =
-        !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
+    let manual_review_required = !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
     let surface_digest = compute_surface_digest(
         &verified_mechanical_drvs,
         &residual_review_drvs,
@@ -642,10 +644,7 @@ mod tests {
     fn passing_octet_bundle() -> OctetCheckBundleBinding {
         OctetCheckBundleBinding {
             bundle_digest: hex64('c'),
-            passed_checks: vec![
-                "verified_purity".to_string(),
-                "no_unwrap_used".to_string(),
-            ],
+            passed_checks: vec!["verified_purity".to_string(), "no_unwrap_used".to_string()],
             failed_checks: vec![],
         }
     }
@@ -653,7 +652,10 @@ mod tests {
     #[test]
     fn pure_hermetic_rustfmt_replay_yields_verified_derived_receipt() {
         let formatted_tree = compute_canonical_tree_digest(&[
-            ("src/auth.rs", b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n"),
+            (
+                "src/auth.rs",
+                b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n",
+            ),
             ("src/lib.rs", b"pub mod auth;\n"),
         ]);
 
@@ -676,8 +678,14 @@ mod tests {
         let receipt = verify_recipe_replay(&claim, &observation);
         assert!(receipt.is_ok());
         if let Ok(receipt) = receipt {
-            assert_eq!(receipt.schema_version, RECIPE_VERIFICATION_RECEIPT_SCHEMA_V1);
-            assert_eq!(receipt.review_partition, ReviewSurfacePartition::VerifiedDerived);
+            assert_eq!(
+                receipt.schema_version,
+                RECIPE_VERIFICATION_RECEIPT_SCHEMA_V1
+            );
+            assert_eq!(
+                receipt.review_partition,
+                ReviewSurfacePartition::VerifiedDerived
+            );
             assert!(!receipt.review_partition.requires_manual_review());
             assert_eq!(receipt.claimed_tree_id, formatted_tree);
             assert_eq!(receipt.replayed_tree_id, formatted_tree);
@@ -699,12 +707,18 @@ mod tests {
         // r[verify derive.cairn.tamper_fail_closed]
         // Clean sandbox replay of `rustfmt --edition 2024`:
         let clean_replayed_tree = compute_canonical_tree_digest(&[
-            ("src/auth.rs", b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n"),
+            (
+                "src/auth.rs",
+                b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n",
+            ),
             ("src/lib.rs", b"pub mod auth;\n"),
         ]);
         // Committed tree smuggles a 1-byte backdoor flip (`admin` -> `!admin` or `0` -> `1` in check):
         let backdoored_committed_tree = compute_canonical_tree_digest(&[
-            ("src/auth.rs", b"pub fn allow(admin: bool) -> bool {\n    !admin\n}\n"),
+            (
+                "src/auth.rs",
+                b"pub fn allow(admin: bool) -> bool {\n    !admin\n}\n",
+            ),
             ("src/lib.rs", b"pub mod auth;\n"),
         ]);
         assert_ne!(clean_replayed_tree, backdoored_committed_tree);
@@ -802,8 +816,14 @@ mod tests {
         assert!(r1.is_ok() && r2.is_ok() && r3.is_ok());
         if let (Ok(r1), Ok(r2), Ok(r3)) = (r1, r2, r3) {
             assert_eq!(r1.review_partition, ReviewSurfacePartition::VerifiedDerived);
-            assert_eq!(r2.review_partition, ReviewSurfacePartition::IrreducibleDelta);
-            assert_eq!(r3.review_partition, ReviewSurfacePartition::FodPinnedBoundary);
+            assert_eq!(
+                r2.review_partition,
+                ReviewSurfacePartition::IrreducibleDelta
+            );
+            assert_eq!(
+                r3.review_partition,
+                ReviewSurfacePartition::FodPinnedBoundary
+            );
 
             let summary = partition_review_surface(&[r1, r2, r3]);
             assert!(summary.is_ok());

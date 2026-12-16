@@ -462,9 +462,7 @@ pub(crate) fn parse_head_selection(
     })
 }
 
-pub(crate) fn parse_lifecycle_status(
-    value: &str,
-) -> Result<ChangeLifecycleStatus, Box<dyn Error>> {
+pub(crate) fn parse_lifecycle_status(value: &str) -> Result<ChangeLifecycleStatus, Box<dyn Error>> {
     match value {
         "open" => Ok(ChangeLifecycleStatus::Open),
         _ => Err("conflict resolution supports only --lifecycle open".into()),

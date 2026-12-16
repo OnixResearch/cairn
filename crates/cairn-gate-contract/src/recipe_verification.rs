@@ -35,16 +35,7 @@ pub fn is_canonical_blake3_hex(value: &str) -> bool {
 
 /// Derivation mode declared for a commit in a Cairn change range.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum RecipeDerivationMode {
@@ -77,16 +68,7 @@ impl RecipeDerivationMode {
 /// Review surface partition assigned to a verified commit derivation.
 // r[impl derive.cairn.review_partition]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewSurfacePartition {
@@ -309,7 +291,10 @@ impl core::fmt::Display for RecipeVerificationError {
                 )
             }
             Self::DuplicateDerivationId { drv_id } => {
-                write!(formatter, "duplicate derivation id `{drv_id}` in change range")
+                write!(
+                    formatter,
+                    "duplicate derivation id `{drv_id}` in change range"
+                )
             }
             Self::EmptyChangeRange => {
                 formatter.write_str("recipe verification requires at least one receipt")
@@ -522,8 +507,7 @@ pub fn partition_review_surface(
         }
     }
 
-    let manual_review_required =
-        !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
+    let manual_review_required = !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
     let surface_digest = compute_surface_digest(
         &verified_mechanical_drvs,
         &residual_review_drvs,

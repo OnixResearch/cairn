@@ -70,12 +70,7 @@ fn read_portable(store: &Path, id: &str) -> Result<ReleaseDecisionState, Box<dyn
 }
 
 fn write_portable(store: &Path, state: &ReleaseDecisionState) -> Result<(), Box<dyn Error>> {
-    write_portable_json(
-        store,
-        &state.decision_id,
-        state,
-        serialize_release_portable,
-    )
+    write_portable_json(store, &state.decision_id, state, serialize_release_portable)
 }
 
 // r[impl cairn.release_decision_cob.cli.preview]

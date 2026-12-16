@@ -1057,7 +1057,9 @@ mod tests {
         assert!(guide.contains("cairn workflow instructions ARTIFACT --change CHANGE --root PATH"));
         assert!(guide.contains("Workflow inspection establishes structural state only."));
         assert!(guide.contains("release eligibility"));
-        assert!(guide.contains("Run lifecycle gates separately; review sync and archive plans before execution."));
+        assert!(guide.contains(
+            "Run lifecycle gates separately; review sync and archive plans before execution."
+        ));
         Ok(())
     }
 

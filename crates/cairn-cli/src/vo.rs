@@ -8,7 +8,8 @@ use cairn_core::{
     initialize_workflow_cob, parse_workflow_portable, serialize_workflow_portable,
     validate_workflow_init, workflow_conflict_view, workflow_content_root, workflow_state_hash,
     WorkflowAction, WorkflowEvidenceReference, WorkflowFinding, WorkflowInit, WorkflowKind,
-    WorkflowOperation, WorkflowState, BASE_REVISION_KIND_GIT_OID, VERIFICATION_OBLIGATION_SCHEMA_V1,
+    WorkflowOperation, WorkflowState, BASE_REVISION_KIND_GIT_OID,
+    VERIFICATION_OBLIGATION_SCHEMA_V1,
 };
 use serde_json::json;
 

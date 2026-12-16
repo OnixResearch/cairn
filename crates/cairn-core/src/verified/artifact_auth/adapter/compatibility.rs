@@ -8,7 +8,6 @@ pub const CAIRN_ARTIFACT_AUTH_COMPATIBILITY_SCHEMA_V1: &str =
     "cairn.artifact-auth.compatibility.v1";
 pub const CAIRN_ARTIFACT_AUTH_COMPATIBILITY_BOUNDARY: &str = "Compatibility evidence classifies one legacy/standalone case only; the legacy Cairn report remains authoritative, the standalone report cannot enter release readiness directly, and case parity does not admit standalone authority or prove verifier correctness, corpus completeness, lifecycle conformance, readiness, or release eligibility";
 
-
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]

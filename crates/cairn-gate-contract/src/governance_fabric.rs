@@ -102,16 +102,7 @@ pub fn is_pinned_blake3_ref(value: &str) -> bool {
 /// Outcome of qualified cross-revision evidence transfer.
 // r[impl derive.cairn_gov.evidence_transfer]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceTransferDecision {
@@ -140,16 +131,7 @@ impl EvidenceTransferDecision {
 
 /// Verification receipt class eligible for qualified cross-revision transfer.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum TransferredReceiptKind {
@@ -252,16 +234,7 @@ pub struct ConsistencyQueryResultV1 {
 /// Registered proof checker admitted for typed refinement verification.
 // r[impl derive.cairn_gov.typed_refinement]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ProofCheckerKindV1 {
@@ -363,16 +336,7 @@ pub struct ScopedClaimArchivePackV1 {
 /// Gate verdict status for AST-migrating `.qual` annotation drift detection.
 // r[impl derive.cairn_gov.annotation_veto]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum AnnotationDriftStatus {
@@ -416,16 +380,7 @@ impl AnnotationDriftStatus {
 
 /// Ambient `.qual` annotation category.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum QualAnnotationKindV1 {
@@ -501,16 +456,7 @@ pub struct AnnotationDriftVerdictV1 {
 /// Execution source for Cairn governance invocations.
 // r[impl derive.cairn_gov.wasm_cairn]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CairnInvocationSourceV1 {
@@ -673,7 +619,10 @@ pub fn compute_revision_evidence_transfer_attestation(
     verdict: &RevisionEvidenceTransferV1,
 ) -> String {
     let mut hasher = blake3::Hasher::new();
-    update_str(&mut hasher, REVISION_EVIDENCE_TRANSFER_ATTESTATION_DOMAIN_V1);
+    update_str(
+        &mut hasher,
+        REVISION_EVIDENCE_TRANSFER_ATTESTATION_DOMAIN_V1,
+    );
     update_str(&mut hasher, &verdict.schema_version);
     update_str(&mut hasher, &verdict.source_tree_id);
     update_str(&mut hasher, &verdict.rebased_tree_id);
@@ -705,18 +654,26 @@ pub fn compute_revision_evidence_transfer_attestation(
 pub fn validate_revision_evidence_transfer(
     verdict: &RevisionEvidenceTransferV1,
 ) -> Result<(), GovernanceFabricContractError> {
-    require_schema(&verdict.schema_version, REVISION_EVIDENCE_TRANSFER_SCHEMA_V1)?;
+    require_schema(
+        &verdict.schema_version,
+        REVISION_EVIDENCE_TRANSFER_SCHEMA_V1,
+    )?;
     require_hex64("source_tree_id", &verdict.source_tree_id)?;
     require_hex64("rebased_tree_id", &verdict.rebased_tree_id)?;
     require_hex64("attestation_digest", &verdict.attestation_digest)?;
-    if !verdict.wasm_pack_digest.is_empty() || verdict.decision == EvidenceTransferDecision::Transferred {
+    if !verdict.wasm_pack_digest.is_empty()
+        || verdict.decision == EvidenceTransferDecision::Transferred
+    {
         require_pinned_ref("wasm_pack_digest", &verdict.wasm_pack_digest)?;
     }
 
     let mut seen_receipts = BTreeSet::new();
     for receipt in &verdict.transferred_receipts {
         require_non_empty_text("transferred_receipts.check_id", &receipt.check_id)?;
-        require_hex64("transferred_receipts.receipt_digest", &receipt.receipt_digest)?;
+        require_hex64(
+            "transferred_receipts.receipt_digest",
+            &receipt.receipt_digest,
+        )?;
         if !seen_receipts.insert((receipt.kind, &receipt.check_id, &receipt.receipt_digest)) {
             return Err(GovernanceFabricContractError::DuplicateEntry {
                 field: "transferred_receipts",
@@ -725,7 +682,10 @@ pub fn validate_revision_evidence_transfer(
     }
     for receipt in &verdict.invalidated_receipts {
         require_non_empty_text("invalidated_receipts.check_id", &receipt.check_id)?;
-        require_hex64("invalidated_receipts.receipt_digest", &receipt.receipt_digest)?;
+        require_hex64(
+            "invalidated_receipts.receipt_digest",
+            &receipt.receipt_digest,
+        )?;
         if !seen_receipts.insert((receipt.kind, &receipt.check_id, &receipt.receipt_digest)) {
             return Err(GovernanceFabricContractError::DuplicateEntry {
                 field: "invalidated_receipts",
@@ -860,7 +820,10 @@ pub fn validate_concurrent_footprint_verdict(
         let known: BTreeSet<&str> = evaluated_changes.iter().map(String::as_str).collect();
         let mut prev_key: Option<(&str, &str, &str)> = None;
         for edge in replay_edges {
-            require_non_empty_text("insert_replay_edges.before_change_id", &edge.before_change_id)?;
+            require_non_empty_text(
+                "insert_replay_edges.before_change_id",
+                &edge.before_change_id,
+            )?;
             require_non_empty_text("insert_replay_edges.after_change_id", &edge.after_change_id)?;
             require_non_empty_text(
                 "insert_replay_edges.invalidated_interface",
@@ -954,7 +917,10 @@ pub fn compute_consistency_refinement_verdict_digest(
 pub fn validate_consistency_refinement_verdict(
     verdict: &ConsistencyRefinementVerdictV1,
 ) -> Result<(), GovernanceFabricContractError> {
-    require_schema(&verdict.schema_version, CONSISTENCY_REFINEMENT_VERDICT_SCHEMA_V1)?;
+    require_schema(
+        &verdict.schema_version,
+        CONSISTENCY_REFINEMENT_VERDICT_SCHEMA_V1,
+    )?;
     require_hex64("spec_tree_digest", &verdict.spec_tree_digest)?;
     require_hex64("verdict_digest", &verdict.verdict_digest)?;
 
@@ -962,7 +928,10 @@ pub fn validate_consistency_refinement_verdict(
     for qr in &verdict.query_results {
         require_non_empty_text("query_results.query", &qr.query)?;
         require_non_empty_text("query_results.status", &qr.status)?;
-        if seen_queries.insert(qr.query.as_str(), qr.status.as_str()).is_some() {
+        if seen_queries
+            .insert(qr.query.as_str(), qr.status.as_str())
+            .is_some()
+        {
             return Err(GovernanceFabricContractError::DuplicateEntry {
                 field: "query_results",
             });
@@ -974,7 +943,10 @@ pub fn validate_consistency_refinement_verdict(
     for binding in &verdict.refinement_bindings {
         require_non_empty_text("refinement_bindings.edge_id", &binding.edge_id)?;
         require_non_empty_text("refinement_bindings.relation", &binding.relation)?;
-        require_hex64("refinement_bindings.obligation_digest", &binding.obligation_digest)?;
+        require_hex64(
+            "refinement_bindings.obligation_digest",
+            &binding.obligation_digest,
+        )?;
         if binding.verified || !binding.proof_receipt_digest.is_empty() {
             require_hex64(
                 "refinement_bindings.proof_receipt_digest",
@@ -1508,7 +1480,10 @@ mod tests {
         {
             *verdict_digest = digest;
         }
-        assert_eq!(validate_concurrent_footprint_verdict(&non_interfering), Ok(()));
+        assert_eq!(
+            validate_concurrent_footprint_verdict(&non_interfering),
+            Ok(())
+        );
 
         let mut invalidation = ConcurrentFootprintVerdictV1::SemanticInvalidation {
             schema_version: CONCURRENT_FOOTPRINT_VERDICT_SCHEMA_V1.to_string(),

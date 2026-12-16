@@ -680,7 +680,8 @@ pub fn evaluate_revision_evidence_transfer(
             input.revision_relation.tag()
         ));
     } else if let Some(qual) = &input.qualification {
-        if qual.rule_id.trim().is_empty() || !input.admitted_transfer_rules.contains(&qual.rule_id) {
+        if qual.rule_id.trim().is_empty() || !input.admitted_transfer_rules.contains(&qual.rule_id)
+        {
             invalidation_reason = Some(format!(
                 "transfer qualification rule `{}` is not explicitly admitted (default-off)",
                 qual.rule_id
@@ -788,14 +789,16 @@ pub fn evaluate_concurrent_change_footprints(
             for (iface, assumed_sig) in &change_b.assumed_interfaces {
                 if change_a.invalidated_interfaces.contains(iface) {
                     let key = ((*id_a).to_string(), (*id_b).to_string(), iface.clone());
-                    edge_map.entry(key).or_insert_with(|| ReplayTrainOrderingEdgeV1 {
-                        before_change_id: (*id_a).to_string(),
-                        after_change_id: (*id_b).to_string(),
-                        invalidated_interface: iface.clone(),
-                        reason: format!(
+                    edge_map
+                        .entry(key)
+                        .or_insert_with(|| ReplayTrainOrderingEdgeV1 {
+                            before_change_id: (*id_a).to_string(),
+                            after_change_id: (*id_b).to_string(),
+                            invalidated_interface: iface.clone(),
+                            reason: format!(
                             "change `{id_a}` invalidates interface `{iface}` assumed by `{id_b}`"
                         ),
-                    });
+                        });
                 } else if let Some(new_sig) = change_a.guaranteed_interfaces.get(iface) {
                     if new_sig != assumed_sig {
                         let key = ((*id_a).to_string(), (*id_b).to_string(), iface.clone());
@@ -1131,7 +1134,10 @@ pub fn verify_and_unpack_scoped_claim_archive(
     manifest: &ScopedClaimArchivePackV1,
     iroh_cas_chunks: &BTreeMap<String, Vec<u8>>,
 ) -> Result<BTreeMap<String, Vec<u8>>, GovernanceFabricError> {
-    require_schema(&manifest.schema_version, SCOPED_CLAIM_ARCHIVE_PACK_SCHEMA_V1)?;
+    require_schema(
+        &manifest.schema_version,
+        SCOPED_CLAIM_ARCHIVE_PACK_SCHEMA_V1,
+    )?;
     if manifest.profile != LOSSLESS_PACK_PROFILE {
         return Err(GovernanceFabricError::UnsupportedSchema {
             expected: LOSSLESS_PACK_PROFILE,
@@ -1342,10 +1348,8 @@ pub fn compute_floating_cairn_sync_tip(
         }
     }
 
-    let archived_change_ids: Vec<String> = ordered_deltas
-        .keys()
-        .map(|id| (*id).to_string())
-        .collect();
+    let archived_change_ids: Vec<String> =
+        ordered_deltas.keys().map(|id| (*id).to_string()).collect();
 
     let mut all_paths: BTreeSet<String> = base_specs.keys().cloned().collect();
     let mut merged_additions: BTreeMap<String, BTreeMap<String, (String, String)>> =
@@ -1369,10 +1373,7 @@ pub fn compute_floating_cairn_sync_tip(
                         });
                     }
                 } else {
-                    spec_reqs.insert(
-                        req_id.clone(),
-                        ((*change_id).to_string(), req_text.clone()),
-                    );
+                    spec_reqs.insert(req_id.clone(), ((*change_id).to_string(), req_text.clone()));
                 }
             }
         }
@@ -1431,7 +1432,10 @@ pub fn compute_revision_evidence_transfer_attestation(
     verdict: &RevisionEvidenceTransferV1,
 ) -> String {
     let mut hasher = blake3::Hasher::new();
-    update_str(&mut hasher, REVISION_EVIDENCE_TRANSFER_ATTESTATION_DOMAIN_V1);
+    update_str(
+        &mut hasher,
+        REVISION_EVIDENCE_TRANSFER_ATTESTATION_DOMAIN_V1,
+    );
     update_str(&mut hasher, &verdict.schema_version);
     update_str(&mut hasher, &verdict.source_tree_id);
     update_str(&mut hasher, &verdict.rebased_tree_id);
@@ -2137,12 +2141,9 @@ mod tests {
             },
         ];
 
-        let packed = pack_scoped_claim_archive(
-            "derive-world-cairn-governance",
-            shared_block.len(),
-            &claims,
-        )
-        .expect("packs losslessly");
+        let packed =
+            pack_scoped_claim_archive("derive-world-cairn-governance", shared_block.len(), &claims)
+                .expect("packs losslessly");
 
         // Shared first chunk is deduplicated across both claims in Iroh CAS.
         assert_eq!(packed.manifest.profile, LOSSLESS_PACK_PROFILE);
