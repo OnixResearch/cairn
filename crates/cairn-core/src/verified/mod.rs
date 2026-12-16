@@ -40,6 +40,7 @@ pub mod function_address_preserves_readiness;
 pub mod function_address_stack_smoke;
 pub mod generated_agent_workflow;
 pub mod global_registry;
+pub mod governance_fabric;
 pub mod hash_algorithm_policy;
 pub mod incremental_observations;
 pub mod kani_receipt;
