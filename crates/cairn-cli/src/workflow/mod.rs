@@ -1055,9 +1055,9 @@ mod tests {
         )?;
         assert!(guide.contains("cairn workflow status CHANGE --root PATH"));
         assert!(guide.contains("cairn workflow instructions ARTIFACT --change CHANGE --root PATH"));
-        assert!(guide.contains("Workflow output proves only the selected policy graph"));
+        assert!(guide.contains("Workflow inspection establishes structural state only."));
         assert!(guide.contains("release eligibility"));
-        assert!(guide.contains("proposal, design, and tasks gates as separate authority checks"));
+        assert!(guide.contains("Run lifecycle gates separately; review sync and archive plans before execution."));
         Ok(())
     }
 
