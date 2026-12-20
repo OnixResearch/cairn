@@ -8,6 +8,16 @@ pub const DEPENDENCY_ISSUE_INVALID_ITEM: &str =
     "change_dependency.metadata.depends_on.invalid_item";
 pub const DEPENDENCY_ISSUE_EMPTY_ID: &str = "change_dependency.metadata.depends_on.empty_id";
 pub const DEPENDENCY_ISSUE_INVALID_ID: &str = "change_dependency.metadata.depends_on.invalid_id";
+pub const EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE: &str =
+    "change_dependency.metadata.external_depends_on.invalid_type";
+pub const EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM: &str =
+    "change_dependency.metadata.external_depends_on.invalid_item";
+pub const EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID: &str =
+    "change_dependency.metadata.external_depends_on.empty_id";
+pub const EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID: &str =
+    "change_dependency.metadata.external_depends_on.invalid_id";
+pub const EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE: &str =
+    "change_dependency.external_duplicate_dependency";
 pub const DEPENDENCY_BLOCKER_UNSATISFIED: &str = "change_dependency.unsatisfied_dependency";
 pub const DEPENDENCY_EDIT_ISSUE_CHANGE_UNKNOWN: &str = "change_dependency.authoring.unknown_change";
 pub const DEPENDENCY_EDIT_ISSUE_METADATA_INVALID: &str =
@@ -54,10 +64,34 @@ pub struct ChangeDependencyNextReady {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalDependencyRef {
+    pub owner: String,
+    pub repo: String,
+    pub change: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalDependencyNode {
+    pub id: String,
+    pub owner: String,
+    pub repo: String,
+    pub change: String,
+    pub blocks: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalDependencyEdge {
+    pub dependent: String,
+    pub external_dependency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeDependencyGraph {
     pub valid: bool,
     pub nodes: Vec<ChangeDependencyNode>,
     pub edges: Vec<ChangeDependencyEdge>,
+    pub external_nodes: Vec<ExternalDependencyNode>,
+    pub external_edges: Vec<ExternalDependencyEdge>,
     pub issues: Vec<ChangeDependencyIssue>,
     pub drain_order: Vec<String>,
 }
@@ -66,6 +100,7 @@ pub struct ChangeDependencyGraph {
 pub struct ChangeDependencyNode {
     pub name: String,
     pub dependencies: Vec<String>,
+    pub external_dependencies: Vec<String>,
     pub satisfied_dependencies: Vec<String>,
     pub blocked_by: Vec<String>,
     pub blocks: Vec<String>,
@@ -87,12 +122,75 @@ pub struct ChangeDependencyIssue {
     pub message: String,
 }
 
+/// Validate and parse a cross-repo external dependency reference of the exact
+/// form `<owner>/<repo>:<change-slug>`.
+pub fn validate_external_dependency_ref(value: &str) -> Result<ExternalDependencyRef, String> {
+    if value.is_empty() {
+        return Err("external dependency must not be empty".to_string());
+    }
+    let Some((repo_ref, change_slug)) = value.split_once(':') else {
+        return Err(
+            "expected format `<owner>/<repo>:<change-slug>` (missing `:` separator)".to_string(),
+        );
+    };
+    if change_slug.contains(':') {
+        return Err(
+            "expected format `<owner>/<repo>:<change-slug>` (unexpected extra `:`)".to_string(),
+        );
+    }
+    let Some((owner, repo)) = repo_ref.split_once('/') else {
+        return Err(
+            "expected format `<owner>/<repo>:<change-slug>` (missing `/` separator)".to_string(),
+        );
+    };
+    if repo.contains('/') {
+        return Err(
+            "expected format `<owner>/<repo>:<change-slug>` (unexpected extra `/`)".to_string(),
+        );
+    }
+    validate_repo_segment(owner, "owner")?;
+    validate_repo_segment(repo, "repo")?;
+    crate::verified::lifecycle::validate_change_name(change_slug)?;
+    Ok(ExternalDependencyRef {
+        owner: owner.to_string(),
+        repo: repo.to_string(),
+        change: change_slug.to_string(),
+    })
+}
+
+fn validate_repo_segment(segment: &str, label: &str) -> Result<(), String> {
+    if segment.is_empty() {
+        return Err(format!("external dependency {label} must not be empty"));
+    }
+    if segment.starts_with('.')
+        || segment.ends_with('.')
+        || segment.starts_with('-')
+        || segment.ends_with('-')
+        || segment.contains("..")
+    {
+        return Err(format!(
+            "external dependency {label} `{segment}` has invalid leading, trailing, or repeated punctuation"
+        ));
+    }
+    if !segment
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(format!(
+            "external dependency {label} `{segment}` may only contain ASCII letters, digits, `-`, `_`, or `.`"
+        ));
+    }
+    Ok(())
+}
+
 struct GraphBuildContext {
     known_set: std::collections::BTreeSet<String>,
     active_set: std::collections::BTreeSet<String>,
     archived_set: std::collections::BTreeSet<String>,
     nodes: std::collections::BTreeMap<String, ChangeDependencyNode>,
     edges: Vec<ChangeDependencyEdge>,
+    external_nodes: std::collections::BTreeMap<String, ExternalDependencyNode>,
+    external_edges: Vec<ExternalDependencyEdge>,
     topological_edges: Vec<(String, String)>,
     issues: Vec<ChangeDependencyIssue>,
 }
@@ -263,6 +361,7 @@ pub fn change_metadata_with_dependencies(
         target_date: change.metadata.target_date.clone(),
         status: change.metadata.status.clone(),
         depends_on: dependencies,
+        external_depends_on: change.metadata.external_depends_on.clone(),
         cross_repo_dependencies: change.metadata.cross_repo_dependencies.clone(),
     }
 }
@@ -285,6 +384,12 @@ pub fn render_change_metadata_json(
         object.insert(
             "depends_on".to_string(),
             serde_json::json!(metadata.depends_on),
+        );
+    }
+    if !metadata.external_depends_on.is_empty() {
+        object.insert(
+            "external_depends_on".to_string(),
+            serde_json::json!(metadata.external_depends_on),
         );
     }
     if !metadata.cross_repo_dependencies.is_empty() {
@@ -322,10 +427,19 @@ pub fn render_change_dependency_graph_mermaid(graph: &ChangeDependencyGraph) -> 
     // r[impl cairn.change_dependency_graph.render_formats]
     let names = graph_render_names(graph);
     let ids = graph_node_ids(&names);
+    let external_ids = external_graph_node_ids(&graph.external_nodes);
     let mut lines = vec!["flowchart TD".to_string()];
     for name in &names {
         if let Some(id) = ids.get(name) {
             lines.push(format!("  {id}[\"{}\"]", escape_graph_label(name)));
+        }
+    }
+    for external in &graph.external_nodes {
+        if let Some(id) = external_ids.get(&external.id) {
+            lines.push(format!(
+                "  {id}([\"external: {}\"])",
+                escape_graph_label(&external.id)
+            ));
         }
     }
     for edge in sorted_graph_edges(graph) {
@@ -340,6 +454,16 @@ pub fn render_change_dependency_graph_mermaid(graph: &ChangeDependencyGraph) -> 
             lines.push(format!("  {dependency_id} -->|\"{label}\"| {dependent_id}"));
         }
     }
+    for edge in sorted_external_graph_edges(graph) {
+        if let (Some(external_id), Some(dependent_id)) = (
+            external_ids.get(&edge.external_dependency),
+            ids.get(&edge.dependent),
+        ) {
+            lines.push(format!(
+                "  {external_id} -.->|\"external dependency\"| {dependent_id}"
+            ));
+        }
+    }
     render_lines(lines)
 }
 
@@ -348,6 +472,12 @@ pub fn render_change_dependency_graph_dot(graph: &ChangeDependencyGraph) -> Stri
     let mut lines = vec!["digraph change_dependencies {".to_string()];
     for name in graph_render_names(graph) {
         lines.push(format!("  \"{}\";", escape_graph_label(&name)));
+    }
+    for external in &graph.external_nodes {
+        let escaped = escape_graph_label(&external.id);
+        lines.push(format!(
+            "  \"{escaped}\" [shape=box, style=dashed, label=\"external: {escaped}\"];"
+        ));
     }
     for edge in sorted_graph_edges(graph) {
         let label = if edge.satisfied {
@@ -358,6 +488,13 @@ pub fn render_change_dependency_graph_dot(graph: &ChangeDependencyGraph) -> Stri
         lines.push(format!(
             "  \"{}\" -> \"{}\" [label=\"{label}\"];",
             escape_graph_label(&edge.dependency),
+            escape_graph_label(&edge.dependent)
+        ));
+    }
+    for edge in sorted_external_graph_edges(graph) {
+        lines.push(format!(
+            "  \"{}\" -> \"{}\" [style=dashed, label=\"external dependency\"];",
+            escape_graph_label(&edge.external_dependency),
             escape_graph_label(&edge.dependent)
         ));
     }
@@ -452,6 +589,16 @@ fn graph_node_ids(names: &[String]) -> std::collections::BTreeMap<String, String
         .collect()
 }
 
+fn external_graph_node_ids(
+    external_nodes: &[ExternalDependencyNode],
+) -> std::collections::BTreeMap<String, String> {
+    external_nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (node.id.clone(), format!("ext{index}")))
+        .collect()
+}
+
 fn sorted_graph_edges(graph: &ChangeDependencyGraph) -> Vec<ChangeDependencyEdge> {
     let mut edges = graph.edges.clone();
     edges.sort_by(|left, right| {
@@ -459,6 +606,16 @@ fn sorted_graph_edges(graph: &ChangeDependencyGraph) -> Vec<ChangeDependencyEdge
             .cmp(&right.dependency)
             .then(left.dependent.cmp(&right.dependent))
             .then(left.satisfied.cmp(&right.satisfied))
+    });
+    edges
+}
+
+fn sorted_external_graph_edges(graph: &ChangeDependencyGraph) -> Vec<ExternalDependencyEdge> {
+    let mut edges = graph.external_edges.clone();
+    edges.sort_by(|left, right| {
+        left.external_dependency
+            .cmp(&right.external_dependency)
+            .then(left.dependent.cmp(&right.dependent))
     });
     edges
 }
@@ -495,6 +652,8 @@ pub fn build_change_dependency_graph(
         archived_set,
         nodes: initial_nodes(&active_names),
         edges: Vec::new(),
+        external_nodes: std::collections::BTreeMap::new(),
+        external_edges: Vec::new(),
         topological_edges: Vec::new(),
         issues: Vec::new(),
     };
@@ -506,6 +665,12 @@ pub fn build_change_dependency_graph(
         for dependency in unique_dependencies {
             record_dependency_edge(&change.name, &dependency, &mut context);
         }
+        let declared_external = sorted_dependencies(&change.metadata.external_depends_on);
+        let unique_external =
+            unique_external_dependencies(&declared_external, &change.name, &mut context.issues);
+        for external in unique_external {
+            record_external_dependency_edge(&change.name, &external, &mut context);
+        }
     }
 
     sort_node_fields(&mut context.nodes);
@@ -513,6 +678,15 @@ pub fn build_change_dependency_graph(
         left.dependent
             .cmp(&right.dependent)
             .then(left.dependency.cmp(&right.dependency))
+    });
+    for external in context.external_nodes.values_mut() {
+        external.blocks.sort();
+        external.blocks.dedup();
+    }
+    context.external_edges.sort_by(|left, right| {
+        left.dependent
+            .cmp(&right.dependent)
+            .then(left.external_dependency.cmp(&right.external_dependency))
     });
 
     let topological =
@@ -534,11 +708,14 @@ pub fn build_change_dependency_graph(
 
     mark_dependency_readiness(&mut context.nodes, &context.issues);
     let nodes = context.nodes.into_values().collect::<Vec<_>>();
+    let external_nodes = context.external_nodes.into_values().collect::<Vec<_>>();
 
     ChangeDependencyGraph {
         valid: context.issues.is_empty(),
         nodes,
         edges: context.edges,
+        external_nodes,
+        external_edges: context.external_edges,
         issues: context.issues,
         drain_order: topological.order,
     }
@@ -617,6 +794,7 @@ fn initial_nodes(
                 ChangeDependencyNode {
                     name: name.clone(),
                     dependencies: Vec::new(),
+                    external_dependencies: Vec::new(),
                     satisfied_dependencies: Vec::new(),
                     blocked_by: Vec::new(),
                     blocks: Vec::new(),
@@ -712,10 +890,77 @@ fn record_dependency_edge(change_name: &str, dependency: &str, context: &mut Gra
     }
 }
 
+fn unique_external_dependencies(
+    sorted_dependencies: &[String],
+    change_name: &str,
+    issues: &mut Vec<ChangeDependencyIssue>,
+) -> Vec<String> {
+    let mut unique = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut duplicates = std::collections::BTreeSet::new();
+    for dependency in sorted_dependencies {
+        if !seen.insert(dependency.clone()) {
+            duplicates.insert(dependency.clone());
+            continue;
+        }
+        unique.push(dependency.clone());
+    }
+    for dependency in duplicates {
+        issues.push(ChangeDependencyIssue {
+            change: change_name.to_string(),
+            code: EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE.to_string(),
+            dependency: Some(dependency.clone()),
+            message: format!("external dependency {dependency} is declared more than once"),
+        });
+    }
+    unique
+}
+
+fn record_external_dependency_edge(
+    change_name: &str,
+    external_dependency: &str,
+    context: &mut GraphBuildContext,
+) {
+    let parsed = match validate_external_dependency_ref(external_dependency) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            context.issues.push(ChangeDependencyIssue {
+                change: change_name.to_string(),
+                code: EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID.to_string(),
+                dependency: Some(external_dependency.to_string()),
+                message: format!("invalid external dependency id {external_dependency}: {error}"),
+            });
+            return;
+        }
+    };
+    if let Some(node) = context.nodes.get_mut(change_name) {
+        node.external_dependencies
+            .push(external_dependency.to_string());
+    }
+    context
+        .external_nodes
+        .entry(external_dependency.to_string())
+        .or_insert_with(|| ExternalDependencyNode {
+            id: external_dependency.to_string(),
+            owner: parsed.owner,
+            repo: parsed.repo,
+            change: parsed.change,
+            blocks: Vec::new(),
+        })
+        .blocks
+        .push(change_name.to_string());
+    context.external_edges.push(ExternalDependencyEdge {
+        dependent: change_name.to_string(),
+        external_dependency: external_dependency.to_string(),
+    });
+}
+
 fn sort_node_fields(nodes: &mut std::collections::BTreeMap<String, ChangeDependencyNode>) {
     for node in nodes.values_mut() {
         node.dependencies.sort();
         node.dependencies.dedup();
+        node.external_dependencies.sort();
+        node.external_dependencies.dedup();
         node.satisfied_dependencies.sort();
         node.satisfied_dependencies.dedup();
         node.blocked_by.sort();
@@ -756,6 +1001,7 @@ mod tests {
             has_design: true,
             has_tasks: true,
             delta_specs: vec![format!(".cairn/changes/{name}/specs/demo/spec.md")],
+            executable_contracts: Vec::new(),
             task_counts: Some(crate::verified::repo::TaskCounts {
                 total: TASK_TOTAL,
                 done: TASK_TOTAL,
@@ -771,6 +1017,7 @@ mod tests {
                     .iter()
                     .map(|dependency| (*dependency).to_string())
                     .collect(),
+                external_depends_on: Vec::new(),
                 cross_repo_dependencies: Vec::new(),
             },
             metadata_issues: Vec::new(),
@@ -999,5 +1246,75 @@ mod tests {
         let blocked = next_ready_change(&cycle);
         assert_eq!(blocked.ready, None);
         assert_eq!(blocked.blocked.len(), 2);
+    }
+
+    #[test]
+    fn external_depends_on_validates_fail_closed_and_renders_in_all_formats() {
+        let parsed = validate_external_dependency_ref("OnixResearch/vein:fleet-leaf-index")
+            .expect("valid external ref");
+        assert_eq!(parsed.owner, "OnixResearch");
+        assert_eq!(parsed.repo, "vein");
+        assert_eq!(parsed.change, "fleet-leaf-index");
+
+        for invalid in [
+            "",
+            "vein:fleet-leaf-index",
+            "OnixResearch/vein",
+            "OnixResearch/vein:",
+            "OnixResearch/vein:Bad_Slug",
+            "OnixResearch/vein/extra:slug",
+            "OnixResearch/vein:a:b",
+            "-bad/vein:slug",
+            "OnixResearch/..bad:slug",
+        ] {
+            assert!(
+                validate_external_dependency_ref(invalid).is_err(),
+                "expected invalid external ref: {invalid}"
+            );
+        }
+
+        let mut beta = change("beta", &["alpha"]);
+        beta.metadata.external_depends_on = vec!["OnixResearch/vein:fleet-leaf-index".to_string()];
+        let graph = build_change_dependency_graph(&[beta, change("alpha", &[])], &[]);
+        assert!(graph.valid, "{:?}", graph.issues);
+        assert_eq!(graph.external_nodes.len(), 1);
+        assert_eq!(
+            graph.external_nodes[0].id,
+            "OnixResearch/vein:fleet-leaf-index"
+        );
+        assert_eq!(graph.external_nodes[0].owner, "OnixResearch");
+        assert_eq!(graph.external_nodes[0].repo, "vein");
+        assert_eq!(graph.external_nodes[0].change, "fleet-leaf-index");
+        assert_eq!(graph.external_nodes[0].blocks, vec!["beta".to_string()]);
+        assert_eq!(graph.external_edges.len(), 1);
+        assert_eq!(graph.external_edges[0].dependent, "beta");
+        assert_eq!(
+            graph.external_edges[0].external_dependency,
+            "OnixResearch/vein:fleet-leaf-index"
+        );
+
+        let mermaid = render_change_dependency_graph_mermaid(&graph);
+        assert!(mermaid.contains("ext0([\"external: OnixResearch/vein:fleet-leaf-index\"])"));
+        assert!(mermaid.contains("ext0 -.->|\"external dependency\"|"));
+
+        let dot = render_change_dependency_graph_dot(&graph);
+        assert!(dot.contains(
+            "\"OnixResearch/vein:fleet-leaf-index\" [shape=box, style=dashed, label=\"external: OnixResearch/vein:fleet-leaf-index\"];"
+        ));
+        assert!(dot.contains(
+            "\"OnixResearch/vein:fleet-leaf-index\" -> \"beta\" [style=dashed, label=\"external dependency\"];"
+        ));
+
+        let mut dup = change("gamma", &[]);
+        dup.metadata.external_depends_on = vec![
+            "OnixResearch/vein:fleet-leaf-index".to_string(),
+            "OnixResearch/vein:fleet-leaf-index".to_string(),
+        ];
+        let dup_graph = build_change_dependency_graph(&[dup], &[]);
+        assert!(!dup_graph.valid);
+        assert!(dup_graph
+            .issues
+            .iter()
+            .any(|issue| issue.code == EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE));
     }
 }

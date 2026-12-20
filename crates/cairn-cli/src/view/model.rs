@@ -63,6 +63,11 @@ fn portable_change_status(root: &Path, mut status: ChangeStatus) -> ChangeStatus
         .into_iter()
         .map(|path| safe_relative_path(root, Path::new(&path)))
         .collect();
+    status.executable_contracts = status
+        .executable_contracts
+        .into_iter()
+        .map(|path| safe_relative_path(root, Path::new(&path)))
+        .collect();
     status
 }
 

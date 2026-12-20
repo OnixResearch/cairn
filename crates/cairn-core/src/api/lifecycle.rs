@@ -34,14 +34,21 @@ pub use crate::verified::change_dependencies::{
     change_metadata_with_dependencies, dependency_blockers_for_change, next_ready_change,
     normalized_change_dependencies, plan_change_dependency_edit,
     render_change_dependency_graph_dot, render_change_dependency_graph_mermaid,
-    render_change_metadata_json, ChangeDependencyBlockedChange, ChangeDependencyEdge,
-    ChangeDependencyEditAction, ChangeDependencyEditPlan, ChangeDependencyGraph,
-    ChangeDependencyIssue, ChangeDependencyNextReady, ChangeDependencyNode,
+    render_change_metadata_json, validate_external_dependency_ref, ChangeDependencyBlockedChange,
+    ChangeDependencyEdge, ChangeDependencyEditAction, ChangeDependencyEditPlan,
+    ChangeDependencyGraph, ChangeDependencyIssue, ChangeDependencyNextReady, ChangeDependencyNode,
+    ExternalDependencyEdge, ExternalDependencyNode, ExternalDependencyRef,
     DEPENDENCY_BLOCKER_UNSATISFIED, DEPENDENCY_EDIT_ISSUE_CHANGE_UNKNOWN,
     DEPENDENCY_EDIT_ISSUE_METADATA_INVALID, DEPENDENCY_EDIT_ISSUE_NOT_DECLARED,
     DEPENDENCY_ISSUE_CYCLE, DEPENDENCY_ISSUE_DUPLICATE, DEPENDENCY_ISSUE_EMPTY_ID,
     DEPENDENCY_ISSUE_INVALID_ID, DEPENDENCY_ISSUE_INVALID_ITEM, DEPENDENCY_ISSUE_INVALID_TYPE,
-    DEPENDENCY_ISSUE_SELF, DEPENDENCY_ISSUE_UNKNOWN,
+    DEPENDENCY_ISSUE_SELF, DEPENDENCY_ISSUE_UNKNOWN, EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE,
+    EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID, EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID,
+    EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM, EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE,
+};
+pub use crate::verified::fleet_reuse::{
+    inject_fleet_reuse_into_design, render_fleet_reuse_design_section, FleetReuseEntry,
+    FleetReuseInventory, FleetReuseMatch, DEFAULT_FLEET_REUSE_LIMIT, FLEET_REUSE_DESIGN_HEADING,
 };
 pub use crate::verified::delta_merge::{
     merge_delta_spec, DeltaMerge, DeltaMergeDiagnostic, DeltaOperation, DeltaOperationKind,

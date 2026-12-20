@@ -1,6 +1,9 @@
 use std::{error::Error, fs, path::Path};
 
-use cairn_core::{blake3_hex, plan_prompt_scaffold, SCAFFOLD_POLICY_ID};
+use cairn_core::{
+    blake3_hex, inject_fleet_reuse_into_design, plan_prompt_scaffold, FleetReuseInventory,
+    DEFAULT_FLEET_REUSE_LIMIT, SCAFFOLD_POLICY_ID,
+};
 use serde_json::{json, Value};
 
 use crate::developer_experience::common::write_planned_files;
@@ -14,7 +17,13 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
     // r[impl cairn.developer_experience.prompt_to_change_scaffold.cli]
     reject_unknown_options_with_flags(
         &args,
-        &["--root", "--domain", "--request", "--request-file"],
+        &[
+            "--root",
+            "--domain",
+            "--request",
+            "--request-file",
+            "--fleet-index",
+        ],
         &["--execute"],
     )?;
     reject_positional_arguments(&args)?;
@@ -23,8 +32,25 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
     let domain =
         read_string_option(&args, "--domain").unwrap_or_else(|| "developer-experience".to_string());
     let request = read_request(&args)?;
+    let fleet_reuse = match read_string_option(&args, "--fleet-index") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("fleet_index: failed to read {path}: {err}"))?;
+            let inventory = FleetReuseInventory::from_json_str(&text)
+                .map_err(|err| format!("fleet_index ({path}): {err}"))?;
+            Some(inventory.rank_matches(change, Some(&request), DEFAULT_FLEET_REUSE_LIMIT))
+        }
+        None => None,
+    };
     let existing = existing_change_paths(&root, change);
-    let plan = plan_prompt_scaffold(change, &domain, &request, &existing);
+    let mut plan = plan_prompt_scaffold(change, &domain, &request, &existing);
+    if let Some(matches) = &fleet_reuse {
+        for file in &mut plan.files {
+            if file.path.ends_with("/design.md") {
+                file.content = inject_fleet_reuse_into_design(&file.content, matches);
+            }
+        }
+    }
     let mut issues = plan.issues.clone();
     let touched = plan
         .files

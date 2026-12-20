@@ -21,7 +21,8 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    detect_layout, load_policy_file, path_string, print_json, CapabilityRoot, CapabilityRootKind,
+    detect_layout, load_policy_or_builtin_default, path_string, print_json, CapabilityRoot,
+    CapabilityRootKind,
 };
 
 pub(crate) mod observe;
@@ -38,11 +39,11 @@ pub(crate) fn run_workflow(
 ) -> Result<(), Box<dyn Error>> {
     let request = parse_workflow_request(&args)?;
     let value = match &request.kind {
-        WorkflowRequestKind::Status { change } => workflow_status_value(
+        WorkflowRequestKind::Status { change } => workflow_status_value_optional_policy(
             &request.root,
             change,
             request.schema.as_deref(),
-            &request.policy,
+            request.policy.as_deref(),
         )?,
         WorkflowRequestKind::Instructions { change, artifact } => {
             workflow_instructions_value_with_project_root(
@@ -53,7 +54,7 @@ pub(crate) fn run_workflow(
                 change,
                 artifact,
                 request.schema.as_deref(),
-                &request.policy,
+                request.policy.as_deref(),
             )?
         }
     };
@@ -65,6 +66,15 @@ pub(crate) fn workflow_status_value(
     change: &str,
     schema_selector: Option<&str>,
     policy_path: &Path,
+) -> Result<Value, Box<dyn Error>> {
+    workflow_status_value_optional_policy(root, change, schema_selector, Some(policy_path))
+}
+
+fn workflow_status_value_optional_policy(
+    root: &Path,
+    change: &str,
+    schema_selector: Option<&str>,
+    policy_path: Option<&Path>,
 ) -> Result<Value, Box<dyn Error>> {
     let context = workflow_context(root, change, schema_selector, policy_path)?;
     status_receipt(&context.receipt_context(root, change), &context.report)
@@ -83,7 +93,7 @@ pub(crate) fn workflow_instructions_value(
         change,
         artifact,
         schema_selector,
-        policy_path,
+        Some(policy_path),
     )
 }
 
@@ -95,7 +105,7 @@ fn workflow_instructions_value_with_project_root(
     change: &str,
     artifact: &str,
     schema_selector: Option<&str>,
-    policy_path: &Path,
+    policy_path: Option<&Path>,
 ) -> Result<Value, Box<dyn Error>> {
     let mut context = workflow_context(root, change, schema_selector, policy_path)?;
     let instructions = build_workflow_instructions(
@@ -104,7 +114,7 @@ fn workflow_instructions_value_with_project_root(
         artifact,
         &context.change_path,
     )?;
-    let policy = load_policy_file(policy_path.to_path_buf())?;
+    let policy = load_policy_or_builtin_default(policy_path.map(Path::to_path_buf))?;
     let guidance = crate::agent_guidance_shell::load_agent_guidance(
         project_root,
         root,
@@ -228,7 +238,7 @@ fn workflow_context(
     root: &Path,
     change: &str,
     schema_selector: Option<&str>,
-    policy_path: &Path,
+    policy_path: Option<&Path>,
 ) -> Result<WorkflowProfileContext, Box<dyn Error>> {
     validate_change_name(change)?;
     let selected = detect_layout(root);
@@ -238,7 +248,7 @@ fn workflow_context(
                 .into(),
         );
     }
-    let policy = load_policy_file(policy_path.to_path_buf())?;
+    let policy = load_policy_or_builtin_default(policy_path.map(Path::to_path_buf))?;
     let context = load_workflow_profile_context(root, selected.layout, change, &policy)?;
     if schema_selector.is_some_and(|selector| selector != context.schema.id) {
         return Err(format!(
@@ -658,6 +668,7 @@ mod tests {
     use std::{fs, path::PathBuf};
 
     use super::*;
+    use crate::support::load_policy_file;
 
     const TEST_DIRECTORY_PREFIX: &str = "cairn-workflow-shell";
     const VALID_SPEC: &str = "# Demo Delta\n\n## ADDED Requirements\n\n### Requirement: Demo\n\nr[demo.workflow] Cairn MUST keep this fixture deterministic.\n\n#### Scenario: Demo passes\n\nr[demo.workflow.pass]\n- GIVEN a valid fixture\n- WHEN validation runs\n- THEN the fixture MUST pass.\n";

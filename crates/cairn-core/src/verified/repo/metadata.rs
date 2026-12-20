@@ -1,6 +1,8 @@
 use crate::verified::change_dependencies::{
-    DEPENDENCY_ISSUE_EMPTY_ID, DEPENDENCY_ISSUE_INVALID_ID, DEPENDENCY_ISSUE_INVALID_ITEM,
-    DEPENDENCY_ISSUE_INVALID_TYPE,
+    validate_external_dependency_ref, DEPENDENCY_ISSUE_EMPTY_ID, DEPENDENCY_ISSUE_INVALID_ID,
+    DEPENDENCY_ISSUE_INVALID_ITEM, DEPENDENCY_ISSUE_INVALID_TYPE,
+    EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID, EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID,
+    EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM, EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE,
 };
 
 pub fn parse_change_metadata(
@@ -42,6 +44,11 @@ pub fn parse_change_metadata(
     issues.extend(status.1);
     let status = status.0;
     let depends_on = parse_dependency_metadata(object.get("depends_on"), change_name, &mut issues);
+    let external_depends_on = parse_external_dependency_metadata(
+        object.get("external_depends_on"),
+        change_name,
+        &mut issues,
+    );
     let (cross_repo_dependencies, cross_repo_issues) =
         crate::verified::cross_repo_dependencies::parse_cross_repo_dependencies(
             object.get("cross_repo_dependencies"),
@@ -66,6 +73,7 @@ pub fn parse_change_metadata(
             target_date,
             status,
             depends_on,
+            external_depends_on,
             cross_repo_dependencies,
         },
         issues,
@@ -111,6 +119,46 @@ fn parse_dependency_metadata(
         if let Err(error) = crate::verified::lifecycle::validate_change_name(dependency) {
             issues.push(format!(
                 "{change_name}: {DEPENDENCY_ISSUE_INVALID_ID}: invalid dependency id {dependency}: {error}"
+            ));
+            continue;
+        }
+        dependencies.push(dependency.to_string());
+    }
+    dependencies.sort();
+    dependencies
+}
+
+fn parse_external_dependency_metadata(
+    value: Option<&serde_json::Value>,
+    change_name: &str,
+    issues: &mut Vec<String>,
+) -> Vec<String> {
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    let Some(items) = value.as_array() else {
+        issues.push(format!(
+            "{change_name}: {EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE}: metadata external_depends_on must be an array of strings"
+        ));
+        return Vec::new();
+    };
+    let mut dependencies = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(dependency) = item.as_str() else {
+            issues.push(format!(
+                "{change_name}: {EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM}: metadata external_depends_on entries must be strings"
+            ));
+            continue;
+        };
+        if dependency.is_empty() {
+            issues.push(format!(
+                "{change_name}: {EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID}: external dependency id must not be empty"
+            ));
+            continue;
+        }
+        if let Err(error) = validate_external_dependency_ref(dependency) {
+            issues.push(format!(
+                "{change_name}: {EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID}: invalid external dependency id {dependency}: {error}"
             ));
             continue;
         }

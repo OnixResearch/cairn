@@ -3,9 +3,9 @@ use std::{error::Error, path::PathBuf};
 use cairn_core::{
     change_cob_resolution_plan_hash, inspect_change_cob_conflict_value,
     inspect_change_cob_conflicts, plan_change_cob_resolution, validate_change_name,
-    ChangeArtifactHeadSelection, ChangeArtifactId, ChangeCobAction, ChangeCobResolutionPlan,
+    ChangeArtifactHeadSelection, ChangeCobAction, ChangeCobResolutionPlan,
     ChangeCollaborationConflictInspection, ChangeCollaborationResolutionSnapshot,
-    ChangeLifecycleStatus, MAX_OPERATION_ID_BYTES,
+    ChangeLifecycleStatus,
 };
 use onix_cairn_radicle_cob::{
     embedded_authority, inspect_change, signer_actor, update_change, CobChangeInspection,

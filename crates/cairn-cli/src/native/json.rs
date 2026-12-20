@@ -1,7 +1,8 @@
 use cairn_core::{
     layout_name, ChangeDependencyEdge, ChangeDependencyGraph, ChangeDependencyIssue,
     ChangeDependencyNode, ChangeDetail, ChangeList, ChangeStatus, DoctorCheckStatus, DoctorReport,
-    LifecycleLayout, RepoStatus, SpecDetail, SpecList, SpecSummary, TaskCounts,
+    ExternalDependencyEdge, ExternalDependencyNode, LifecycleLayout, RepoStatus, SpecDetail,
+    SpecList, SpecSummary, TaskCounts,
 };
 use serde_json::{json, Value};
 
@@ -104,19 +105,42 @@ pub(crate) fn change_dependency_graph_json(
         "archived_changes": archived_changes,
         "nodes": graph.nodes.iter().map(change_dependency_node_json).collect::<Vec<_>>(),
         "edges": graph.edges.iter().map(change_dependency_edge_json).collect::<Vec<_>>(),
+        "external_nodes": graph.external_nodes.iter().map(external_dependency_node_json).collect::<Vec<_>>(),
+        "external_edges": graph.external_edges.iter().map(external_dependency_edge_json).collect::<Vec<_>>(),
         "issues": graph.issues.iter().map(change_dependency_issue_json).collect::<Vec<_>>(),
         "drain_order": graph.drain_order,
     })
 }
 
 pub(crate) fn change_dependency_node_json(node: &ChangeDependencyNode) -> Value {
-    json!({
+    let mut value = json!({
         "name": node.name,
         "dependencies": node.dependencies,
         "satisfied_dependencies": node.satisfied_dependencies,
         "blocked_by": node.blocked_by,
         "blocks": node.blocks,
         "dependency_ready": node.dependency_ready,
+    });
+    if !node.external_dependencies.is_empty() {
+        value["external_dependencies"] = json!(node.external_dependencies);
+    }
+    value
+}
+
+fn external_dependency_node_json(node: &ExternalDependencyNode) -> Value {
+    json!({
+        "id": node.id,
+        "owner": node.owner,
+        "repo": node.repo,
+        "change": node.change,
+        "blocks": node.blocks,
+    })
+}
+
+fn external_dependency_edge_json(edge: &ExternalDependencyEdge) -> Value {
+    json!({
+        "dependent": edge.dependent,
+        "external_dependency": edge.external_dependency,
     })
 }
 
@@ -138,7 +162,7 @@ pub(crate) fn change_dependency_issue_json(issue: &ChangeDependencyIssue) -> Val
 }
 
 pub(crate) fn change_status_json(change: &ChangeStatus) -> Value {
-    json!({
+    let mut value = json!({
         "name": change.name,
         "path": change.path,
         "has_proposal": change.has_proposal,
@@ -147,7 +171,11 @@ pub(crate) fn change_status_json(change: &ChangeStatus) -> Value {
         "delta_specs": change.delta_specs,
         "task_counts": change.task_counts.map(task_counts_json),
         "metadata": change_metadata_json(change),
-    })
+    });
+    if !change.executable_contracts.is_empty() {
+        value["executable_contracts"] = json!(change.executable_contracts);
+    }
+    value
 }
 
 fn change_metadata_json(change: &ChangeStatus) -> Value {
@@ -158,6 +186,9 @@ fn change_metadata_json(change: &ChangeStatus) -> Value {
     });
     if !change.metadata.depends_on.is_empty() {
         value["depends_on"] = json!(change.metadata.depends_on);
+    }
+    if !change.metadata.external_depends_on.is_empty() {
+        value["external_depends_on"] = json!(change.metadata.external_depends_on);
     }
     if !change.metadata.cross_repo_dependencies.is_empty() {
         value["cross_repo_dependencies"] = json!(change.metadata.cross_repo_dependencies);

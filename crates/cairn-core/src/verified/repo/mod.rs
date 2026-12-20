@@ -51,8 +51,11 @@ mod tests {
                 has_design: false,
                 has_tasks: true,
                 delta_specs: vec!["openspec/changes/demo/specs/a/spec.md".to_string()],
+                executable_contracts: vec![
+                    "openspec/changes/demo/specs/a/contracts.ncl".to_string(),
+                ],
                 tasks_markdown: Some("- [ ] [serial] todo\n- [x] done\n".to_string()),
-                metadata_json: Some(r#"{"groups":["future","current"],"target_date":"2026-05-21","status":"planned","depends_on":["blocked-by"]}"#.to_string()),
+                metadata_json: Some(r#"{"groups":["future","current"],"target_date":"2026-05-21","status":"planned","depends_on":["blocked-by"],"external_depends_on":["OnixResearch/vein:fleet-index"]}"#.to_string()),
             }],
         );
         // r[verify cli_maintainability.repo_core_modules.behavior_preserved.focused_checks]
@@ -62,6 +65,14 @@ mod tests {
         assert_eq!(status.changes[0].task_counts.unwrap().total, 2);
         assert_eq!(status.changes[0].metadata.groups, vec!["current", "future"]);
         assert_eq!(status.changes[0].metadata.depends_on, vec!["blocked-by"]);
+        assert_eq!(
+            status.changes[0].metadata.external_depends_on,
+            vec!["OnixResearch/vein:fleet-index"]
+        );
+        assert_eq!(
+            status.changes[0].executable_contracts,
+            vec!["openspec/changes/demo/specs/a/contracts.ncl"]
+        );
     }
 
     #[test]
@@ -73,12 +84,14 @@ mod tests {
             has_design: true,
             has_tasks: true,
             delta_specs: Vec::new(),
+            executable_contracts: Vec::new(),
             task_counts: None,
             metadata: ChangeMetadata {
                 groups: vec!["current".to_string(), "feature:registry".to_string()],
                 target_date: Some("2026-06-01".to_string()),
                 status: Some("planned".to_string()),
                 depends_on: Vec::new(),
+                external_depends_on: Vec::new(),
                 cross_repo_dependencies: Vec::new(),
             },
             metadata_issues: Vec::new(),
@@ -90,6 +103,7 @@ mod tests {
                 target_date: None,
                 status: None,
                 depends_on: Vec::new(),
+                external_depends_on: Vec::new(),
                 cross_repo_dependencies: Vec::new(),
             },
             ..matching.clone()

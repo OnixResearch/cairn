@@ -1,7 +1,5 @@
 use std::{error::Error, path::PathBuf};
 
-use crate::support::default_policy_path;
-
 const ROOT_FLAG: &str = "--root";
 const POLICY_FLAG: &str = "--policy";
 const SCHEMA_FLAG: &str = "--schema";
@@ -17,7 +15,7 @@ pub(super) enum WorkflowRequestKind {
 pub(super) struct WorkflowRequest {
     pub kind: WorkflowRequestKind,
     pub root: PathBuf,
-    pub policy: PathBuf,
+    pub policy: Option<PathBuf>,
     pub schema: Option<String>,
 }
 
@@ -77,7 +75,7 @@ fn required_positional<'a>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ParsedOptions {
     root: PathBuf,
-    policy: PathBuf,
+    policy: Option<PathBuf>,
     schema: Option<String>,
     change: Option<String>,
 }
@@ -88,7 +86,7 @@ fn parse_options<'a>(
 ) -> Result<ParsedOptions, Box<dyn Error>> {
     let mut options = ParsedOptions {
         root: PathBuf::from("."),
-        policy: PathBuf::from(default_policy_path()),
+        policy: None,
         schema: None,
         change: None,
     };
@@ -98,12 +96,7 @@ fn parse_options<'a>(
             .ok_or_else(|| format!("workflow argument {flag} requires a value"))?;
         match flag.as_str() {
             ROOT_FLAG => set_once_path(&mut options.root, value, ROOT_FLAG, PathBuf::from("."))?,
-            POLICY_FLAG => set_once_path(
-                &mut options.policy,
-                value,
-                POLICY_FLAG,
-                PathBuf::from(default_policy_path()),
-            )?,
+            POLICY_FLAG => set_once_optional_path(&mut options.policy, value, POLICY_FLAG)?,
             SCHEMA_FLAG => set_once_string(&mut options.schema, value, SCHEMA_FLAG)?,
             CHANGE_FLAG if change_allowed => {
                 set_once_string(&mut options.change, value, CHANGE_FLAG)?
@@ -112,6 +105,21 @@ fn parse_options<'a>(
         }
     }
     Ok(options)
+}
+
+fn set_once_optional_path(
+    target: &mut Option<PathBuf>,
+    value: &str,
+    flag: &str,
+) -> Result<(), Box<dyn Error>> {
+    if target.is_some() {
+        return Err(format!("duplicate workflow argument: {flag}").into());
+    }
+    if value.is_empty() {
+        return Err(format!("workflow argument {flag} must not be empty").into());
+    }
+    *target = Some(PathBuf::from(value));
+    Ok(())
 }
 
 fn set_once_path(

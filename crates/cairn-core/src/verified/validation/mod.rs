@@ -193,6 +193,7 @@ mod tests {
             has_design: false,
             has_tasks: true,
             delta_specs: Vec::new(),
+            executable_contracts: Vec::new(),
             task_counts: Some(crate::verified::repo::TaskCounts {
                 total: 2,
                 done: 0,

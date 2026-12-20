@@ -359,6 +359,7 @@ fn gate_snapshot(
             has_design: design.is_some(),
             has_tasks: tasks.is_some(),
             delta_specs: delta_specs.iter().map(|file| file.path.clone()).collect(),
+            executable_contracts: Vec::new(),
             task_counts,
             metadata: ChangeMetadata::default(),
             metadata_issues: Vec::new(),

@@ -1,12 +1,17 @@
-use std::{error::Error, fs, path::Path};
+use std::{
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use cairn_core::{
-    change_metadata_with_dependencies, changes_dir, design_template, init_artifacts, layout_name,
-    normalized_change_dependencies, plan_change_dependency_edit, proposal_template,
-    render_change_metadata_json, tasks_template, validate_change_name,
-    workflow_change_profile_metadata_from_value, workflow_markdown_is_structurally_present,
-    ChangeDependencyEditAction, LifecycleArtifactKind, LifecycleLayout, Policy,
-    WorkflowArtifactPolicy, WorkflowProfileRef, WorkflowSchemaPolicy,
+    change_metadata_with_dependencies, changes_dir, design_template, init_artifacts,
+    inject_fleet_reuse_into_design, layout_name, normalized_change_dependencies,
+    plan_change_dependency_edit, proposal_template, render_change_metadata_json, tasks_template,
+    validate_change_name, workflow_change_profile_metadata_from_value,
+    workflow_markdown_is_structurally_present, ChangeDependencyEditAction, FleetReuseInventory,
+    FleetReuseMatch, LifecycleArtifactKind, LifecycleLayout, Policy, WorkflowArtifactPolicy,
+    WorkflowProfileRef, WorkflowSchemaPolicy, DEFAULT_FLEET_REUSE_LIMIT,
     OUTCOME_MACHINE_REVIEW_SCHEMA_V1, WORKFLOW_ADMISSION_ACCEPTANCE, WORKFLOW_ADMISSION_DESIGN,
     WORKFLOW_ADMISSION_OUTCOME_MACHINE, WORKFLOW_ADMISSION_PROPOSAL, WORKFLOW_ADMISSION_RISK,
     WORKFLOW_ADMISSION_SEMANTIC_REVIEW, WORKFLOW_ADMISSION_TASKS, WORKFLOW_ADMISSION_VERIFICATION,
@@ -16,8 +21,8 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    collect_archived_change_ids, default_policy_path, detect_layout, file_content_manifest,
-    has_flag, load_policy_file, path_string, portable_json_hash, print_json, read_option,
+    collect_archived_change_ids, detect_layout, file_content_manifest, has_flag,
+    load_policy_or_builtin_default, path_string, portable_json_hash, print_json, read_option,
     read_string_option, reject_positional_arguments, reject_unknown_options,
     reject_unknown_options_with_flags, safe_relative_path, scan_repo, with_portable_receipt_hash,
 };
@@ -52,13 +57,33 @@ pub(crate) fn run_init(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), Box<dyn Error>> {
-    reject_unknown_options(&args, &["--root", "--profile", "--policy"])?;
+    reject_unknown_options(
+        &args,
+        &["--root", "--profile", "--policy", "--fleet-index", "--request"],
+    )?;
     reject_positional_arguments(&args)?;
     let root = read_option(args.clone(), "--root", ".");
     let profile = read_string_option(&args, "--profile");
-    let policy_path = read_option(args, "--policy", default_policy_path());
-    let policy = load_policy_file(policy_path)?;
-    let value = create_change_with_profile(&root, change, profile.as_deref(), &policy)?;
+    let explicit_policy = read_string_option(&args, "--policy").map(PathBuf::from);
+    let policy = load_policy_or_builtin_default(explicit_policy)?;
+    let request = read_string_option(&args, "--request");
+    let fleet_reuse = match read_string_option(&args, "--fleet-index") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("fleet_index: failed to read {path}: {err}"))?;
+            let inventory = FleetReuseInventory::from_json_str(&text)
+                .map_err(|err| format!("fleet_index ({path}): {err}"))?;
+            Some(inventory.rank_matches(change, request.as_deref(), DEFAULT_FLEET_REUSE_LIMIT))
+        }
+        None => None,
+    };
+    let value = create_change_with_profile_and_reuse(
+        &root,
+        change,
+        profile.as_deref(),
+        &policy,
+        fleet_reuse.as_deref(),
+    )?;
     print_json(with_portable_receipt_hash(&root, value))
 }
 
@@ -67,6 +92,16 @@ pub(crate) fn create_change_with_profile(
     change: &str,
     profile_id: Option<&str>,
     policy: &Policy,
+) -> Result<Value, Box<dyn Error>> {
+    create_change_with_profile_and_reuse(root, change, profile_id, policy, None)
+}
+
+fn create_change_with_profile_and_reuse(
+    root: &Path,
+    change: &str,
+    profile_id: Option<&str>,
+    policy: &Policy,
+    fleet_reuse: Option<&[FleetReuseMatch]>,
 ) -> Result<Value, Box<dyn Error>> {
     // r[impl cairn.lifecycle_workflow_profiles.selection.create]
     // r[impl cairn.lifecycle_workflow_profiles.selection.invalid]
@@ -98,10 +133,15 @@ pub(crate) fn create_change_with_profile(
             continue;
         }
         match artifact.path_kind.as_str() {
-            WORKFLOW_PATH_KIND_FILE => write_new_file(
-                &path,
-                &profile_artifact_template(change, artifact, &schema)?,
-            )?,
+            WORKFLOW_PATH_KIND_FILE => {
+                let mut content = profile_artifact_template(change, artifact, &schema)?;
+                if artifact.structural_admission == WORKFLOW_ADMISSION_DESIGN {
+                    if let Some(matches) = fleet_reuse {
+                        content = inject_fleet_reuse_into_design(&content, matches);
+                    }
+                }
+                write_new_file(&path, &content)?;
+            }
             WORKFLOW_PATH_KIND_SPEC_DIRECTORY => fs::create_dir_all(&path)?,
             unsupported => {
                 return Err(

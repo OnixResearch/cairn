@@ -159,6 +159,7 @@ fn read_change_source(
     let metadata_path = path.join("metadata.json");
     let metadata_json = read_optional_text(capability, &metadata_path)?;
     let delta_specs = collect_spec_files(capability, &path.join("specs"))?;
+    let executable_contracts = collect_executable_contract_files(capability, &path.join("specs"))?;
     Ok(ChangeSource {
         name,
         path: path_string(capability.display_path(&path)?),
@@ -166,9 +167,41 @@ fn read_change_source(
         has_design: path_exists(capability, &path.join("design.md"))?,
         has_tasks: tasks_markdown.is_some(),
         delta_specs,
+        executable_contracts,
         tasks_markdown,
         metadata_json,
     })
+}
+
+fn collect_executable_contract_files(
+    capability: &mut SourceReader,
+    relative_dir: &Path,
+) -> std::io::Result<Vec<String>> {
+    let mut contracts = Vec::new();
+    let mut dirs = vec![relative_dir.to_path_buf()];
+    while let Some(current_dir) = dirs.pop() {
+        let entries = match capability.entries(&current_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let relative = entry_relative_path(&current_dir, entry.file_name());
+            if entry.file_type().is_dir() {
+                dirs.push(relative);
+            } else if current_dir != relative_dir
+                && relative
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext == "ncl")
+            {
+                contracts.push(path_string(capability.display_path(&relative)?));
+            }
+        }
+    }
+    contracts.sort();
+    contracts.dedup();
+    Ok(contracts)
 }
 
 fn collect_spec_files(
@@ -447,6 +480,8 @@ pub(crate) fn read_gate_stage_snapshot_with_budget(
         None
     };
     let paths = collect_spec_files(&mut reader, &relative.join("specs"))?;
+    let executable_contracts =
+        collect_executable_contract_files(&mut reader, &relative.join("specs"))?;
     let mut delta_specs = Vec::new();
     for path in &paths {
         if let Some(artifact) = read_gate_artifact_path(&mut reader, Path::new(path))? {
@@ -460,6 +495,7 @@ pub(crate) fn read_gate_stage_snapshot_with_budget(
         has_design: design.is_some(),
         has_tasks: tasks.is_some(),
         delta_specs: paths,
+        executable_contracts,
         tasks_markdown: tasks.as_ref().map(|tasks| tasks.markdown.clone()),
         metadata_json: read_optional_text(&mut reader, &relative.join("metadata.json"))?,
     };

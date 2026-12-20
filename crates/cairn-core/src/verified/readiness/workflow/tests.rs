@@ -43,6 +43,7 @@ fn complete_graph(order: &[&str]) -> ChangeDependencyGraph {
             .map(|name| ChangeDependencyNode {
                 name: (*name).to_string(),
                 dependencies: Vec::new(),
+                external_dependencies: Vec::new(),
                 satisfied_dependencies: Vec::new(),
                 blocked_by: Vec::new(),
                 blocks: Vec::new(),
@@ -50,6 +51,8 @@ fn complete_graph(order: &[&str]) -> ChangeDependencyGraph {
             })
             .collect(),
         edges: Vec::new(),
+        external_nodes: Vec::new(),
+        external_edges: Vec::new(),
         issues: Vec::new(),
         drain_order: order.iter().map(|name| (*name).to_string()).collect(),
     }

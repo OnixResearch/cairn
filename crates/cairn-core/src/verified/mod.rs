@@ -34,6 +34,7 @@ pub mod document_collaboration;
 pub mod ears_property_vocabulary;
 pub mod evidence;
 pub mod evidence_chain_readiness;
+pub mod fleet_reuse;
 pub mod formal_proof_readiness_fixture;
 pub mod function_address_gates;
 pub mod function_address_preserves_readiness;

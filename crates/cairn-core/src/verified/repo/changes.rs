@@ -2,6 +2,8 @@ pub fn build_change_status(mut source: super::ChangeSource) -> super::ChangeStat
     // r[impl cairn.supersede.change_metadata.schema]
     // r[impl cairn.supersede.change_metadata.validation]
     source.delta_specs.sort();
+    source.executable_contracts.sort();
+    source.executable_contracts.dedup();
     let task_counts = source
         .tasks_markdown
         .as_deref()
@@ -15,6 +17,7 @@ pub fn build_change_status(mut source: super::ChangeSource) -> super::ChangeStat
         has_design: source.has_design,
         has_tasks: source.has_tasks,
         delta_specs: source.delta_specs,
+        executable_contracts: source.executable_contracts,
         task_counts,
         metadata,
         metadata_issues,

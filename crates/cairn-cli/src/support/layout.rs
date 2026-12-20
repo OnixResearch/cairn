@@ -40,9 +40,45 @@ pub(crate) fn reject_legacy_only_lifecycle_root(root: &Path) -> Result<(), Box<d
 }
 
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
+const EMBEDDED_DEFAULT_POLICY_BYTES: &[u8] =
+    include_bytes!("../../../../cairn-policy/generated/cairn-policy.json");
 
 pub(crate) fn load_policy_file(path: PathBuf) -> Result<Policy, Box<dyn Error>> {
     load_policy_file_with_budget(path, None)
+}
+
+pub(crate) fn load_embedded_default_policy() -> Result<Policy, Box<dyn Error>> {
+    let value: Value = serde_json::from_slice(EMBEDDED_DEFAULT_POLICY_BYTES)
+        .map_err(|source| format!("failed to parse built-in default policy: {source}"))?;
+    validate_policy_json(value.clone()).map_err(|source| {
+        let diagnostic = policy_schema_compatibility_diagnostic(&value, &source)
+            .unwrap_or_else(|| source.to_string());
+        format!("failed to validate built-in default policy: {diagnostic}").into()
+    })
+}
+
+/// Load an explicitly requested `--policy <PATH>` (failing closed with a
+/// path-addressed error if missing or invalid), or when `explicit_policy` is
+/// `None`, load `default_policy_path()` if present on disk and otherwise fall
+/// back cleanly to the built-in default `spec-driven` policy.
+pub(crate) fn load_policy_or_builtin_default(
+    explicit_policy: Option<PathBuf>,
+) -> Result<Policy, Box<dyn Error>> {
+    if let Some(path) = explicit_policy {
+        return load_policy_file(path);
+    }
+    let default_path = PathBuf::from(default_policy_path());
+    match fs::symlink_metadata(&default_path) {
+        Ok(_) => load_policy_file(default_path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            load_embedded_default_policy()
+        }
+        Err(error) => Err(format!(
+            "policy: failed to inspect default policy {}: {error}",
+            default_path.display()
+        )
+        .into()),
+    }
 }
 
 pub(crate) fn load_policy_file_with_budget(
@@ -54,11 +90,17 @@ pub(crate) fn load_policy_file_with_budget(
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let leaf = path.file_name().ok_or("policy path has no file name")?;
-    let capability =
-        CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?.with_budget(budget);
+    let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)
+        .map_err(|source| {
+            format!(
+                "policy: failed to read policy {}: {source}",
+                path.display()
+            )
+        })?
+        .with_budget(budget);
     let bytes = capability
         .read_bounded(Path::new(leaf), MAX_POLICY_BYTES)
-        .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?;
+        .map_err(|source| format!("policy: failed to read policy {}: {source}", path.display()))?;
     let value: Value = serde_json::from_slice(&bytes)
         .map_err(|source| format!("failed to parse policy {}: {source}", path.display()))?;
     validate_policy_json(value.clone()).map_err(|source| {

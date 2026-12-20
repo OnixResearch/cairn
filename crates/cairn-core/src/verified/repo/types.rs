@@ -50,6 +50,7 @@ pub struct ChangeSource {
     pub has_design: bool,
     pub has_tasks: bool,
     pub delta_specs: Vec<String>,
+    pub executable_contracts: Vec<String>,
     pub tasks_markdown: Option<String>,
     pub metadata_json: Option<String>,
 }
@@ -60,6 +61,7 @@ pub struct ChangeMetadata {
     pub target_date: Option<String>,
     pub status: Option<String>,
     pub depends_on: Vec<String>,
+    pub external_depends_on: Vec<String>,
     pub cross_repo_dependencies: Vec<crate::verified::cross_repo_dependencies::CrossRepoDependency>,
 }
 
@@ -71,6 +73,7 @@ pub struct ChangeStatus {
     pub has_design: bool,
     pub has_tasks: bool,
     pub delta_specs: Vec<String>,
+    pub executable_contracts: Vec<String>,
     pub task_counts: Option<TaskCounts>,
     pub metadata: ChangeMetadata,
     pub metadata_issues: Vec<String>,

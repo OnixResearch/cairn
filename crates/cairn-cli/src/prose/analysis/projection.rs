@@ -108,7 +108,7 @@ pub(super) fn project(source: &str, document_path: &str) -> Result<Projection, S
                 listing_attribute = false;
                 block = Some(Block::Fence(byte, count));
                 mask(&mut bytes[offset..end]);
-            } else if let Some((byte, count)) = [b'-', b'.'].into_iter().find_map(|byte| {
+            } else if let Some((byte, count)) = (*b"-.").into_iter().find_map(|byte| {
                 (asciidoc || listing_attribute)
                     .then(|| delimiter(trimmed, byte, 4).map(|count| (byte, count)))
                     .flatten()

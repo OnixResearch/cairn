@@ -204,6 +204,7 @@ fn change(
             has_design: true,
             has_tasks: tasks_markdown.is_some(),
             delta_specs: vec![format!(".cairn/changes/{name}/specs/demo/spec.md")],
+            executable_contracts: Vec::new(),
             task_counts,
             metadata: crate::verified::repo::ChangeMetadata {
                 groups: Vec::new(),
@@ -213,6 +214,7 @@ fn change(
                     .iter()
                     .map(|dependency| (*dependency).to_string())
                     .collect(),
+                external_depends_on: Vec::new(),
                 cross_repo_dependencies: Vec::new(),
             },
             metadata_issues: Vec::new(),

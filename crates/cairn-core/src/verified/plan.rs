@@ -221,6 +221,7 @@ mod tests {
             has_design: true,
             has_tasks: true,
             delta_specs: vec!["openspec/changes/demo/specs/demo/spec.md".to_string()],
+            executable_contracts: Vec::new(),
             task_counts: Some(crate::verified::repo::TaskCounts {
                 total: 2,
                 done: 2,
