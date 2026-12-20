@@ -1,9 +1,13 @@
-//! Pure, zero-I/O spec-time reuse inventory parser and ranker for `vein`
-//! `FleetLeafIndex` JSON files.
+//! Pure, zero-I/O T-0 spec-time context parsers and `design.md` injectors.
 //!
-//! Used during `cairn change create` and `cairn scaffold change` to surface
-//! existing proven primitives from owned fleet crates inside `design.md`
-//! before implementation begins.
+//! Used during `cairn change create` and `cairn scaffold change` to surface:
+//! - existing proven primitives from `vein` `FleetLeafIndex` JSON files,
+//! - recorded pre-commit / merge-train pitfalls from `kiln.mneme-playbook-entry.v1`
+//!   JSON files, and
+//! - generated parse-don't-validate domain newtypes from
+//!   `kamacite.domain-types-codegen.v1` JSON receipts
+//!
+//! inside `design.md` before implementation begins.
 
 use std::collections::BTreeSet;
 
@@ -12,6 +16,18 @@ pub const DEFAULT_FLEET_REUSE_LIMIT: usize = 12;
 
 /// Markdown heading injected into `design.md` when `--fleet-index` is supplied.
 pub const FLEET_REUSE_DESIGN_HEADING: &str = "## Existing Proven Primitives & Contracts";
+
+/// Canonical schema identifier for Mneme playbook failure entries.
+pub const MNEME_PLAYBOOK_SCHEMA_V1: &str = "kiln.mneme-playbook-entry.v1";
+
+/// Markdown heading injected into `design.md` when `--mneme-playbook` is supplied.
+pub const MNEME_PLAYBOOK_DESIGN_HEADING: &str = "## Known Pre-Commit Pitfalls (Do Not Repeat)";
+
+/// Canonical schema identifier for Kamacite domain-types codegen receipts.
+pub const KAMACITE_DOMAIN_TYPES_SCHEMA_V1: &str = "kamacite.domain-types-codegen.v1";
+
+/// Markdown heading injected into `design.md` when `--kamacite-receipt` is supplied.
+pub const KAMACITE_DOMAIN_TYPES_DESIGN_HEADING: &str = "## Available Kamacite Domain Newtypes";
 
 const STOP_WORDS: &[&str] = &[
     "add", "all", "and", "any", "are", "for", "from", "into", "new", "not", "our", "out", "per",
@@ -229,8 +245,329 @@ pub fn inject_fleet_reuse_into_design(
     matches: &[FleetReuseMatch],
 ) -> String {
     let section = render_fleet_reuse_design_section(matches);
+    append_design_section(design_markdown, &section)
+}
+
+/// One recorded pre-commit / merge-train pitfall from a
+/// `kiln.mneme-playbook-entry.v1` JSON document.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MnemePlaybookEntry {
+    #[serde(default)]
+    pub schema: Option<String>,
+    #[serde(default)]
+    pub entry_digest: String,
+    #[serde(default)]
+    pub rule: String,
+    pub category: String,
+    #[serde(default)]
+    pub severity: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(alias = "lesson")]
+    pub remediation: String,
+    #[serde(default)]
+    pub affected_files: Vec<String>,
+    #[serde(default, alias = "witness", alias = "counterexample")]
+    pub failing_input_witness: Option<String>,
+    #[serde(default)]
+    pub receipt_digest: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Parsed, deterministically normalized `kiln.mneme-playbook-entry.v1` playbook.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MnemePlaybook {
+    pub schema: String,
+    pub entries: Vec<MnemePlaybookEntry>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct MnemePlaybookEnvelope {
+    schema: String,
+    entries: Vec<MnemePlaybookEntry>,
+}
+
+impl MnemePlaybook {
+    /// Parse and validate a `kiln.mneme-playbook-entry.v1` JSON document fail-closed.
+    ///
+    /// Accepts both the envelope form (`{ "schema": "kiln.mneme-playbook-entry.v1", "entries": [...] }`)
+    /// and a bare JSON array (`[...]`).
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|err| format!("mneme_playbook: invalid JSON: {err}"))?;
+        let mut entries = match value {
+            serde_json::Value::Array(_) => serde_json::from_value::<Vec<MnemePlaybookEntry>>(value)
+                .map_err(|err| format!("mneme_playbook: invalid entry array: {err}"))?,
+            serde_json::Value::Object(_) => {
+                let envelope: MnemePlaybookEnvelope = serde_json::from_value(value)
+                    .map_err(|err| format!("mneme_playbook: invalid envelope: {err}"))?;
+                if envelope.schema != MNEME_PLAYBOOK_SCHEMA_V1 {
+                    return Err(format!(
+                        "mneme_playbook.schema: expected '{MNEME_PLAYBOOK_SCHEMA_V1}', got '{}'",
+                        envelope.schema
+                    ));
+                }
+                envelope.entries
+            }
+            _ => {
+                return Err(
+                    "mneme_playbook: expected JSON object envelope or array of entries".to_string(),
+                );
+            }
+        };
+
+        for (index, entry) in entries.iter_mut().enumerate() {
+            if let Some(schema) = &entry.schema {
+                if !schema.trim().is_empty() && schema != MNEME_PLAYBOOK_SCHEMA_V1 {
+                    return Err(format!(
+                        "mneme_playbook.entries[{index}].schema: expected '{MNEME_PLAYBOOK_SCHEMA_V1}', got '{schema}'"
+                    ));
+                }
+            }
+            if entry.title.trim().is_empty() {
+                return Err(format!(
+                    "mneme_playbook.entries[{index}].title: must not be empty"
+                ));
+            }
+            if entry.category.trim().is_empty() {
+                return Err(format!(
+                    "mneme_playbook.entries[{index}].category: must not be empty"
+                ));
+            }
+            if entry.remediation.trim().is_empty() {
+                return Err(format!(
+                    "mneme_playbook.entries[{index}].remediation: must not be empty"
+                ));
+            }
+            entry.affected_files.retain(|path| !path.trim().is_empty());
+            entry.affected_files.sort();
+            entry.affected_files.dedup();
+            entry.tags.retain(|tag| !tag.trim().is_empty());
+            entry.tags.sort();
+            entry.tags.dedup();
+            if entry
+                .failing_input_witness
+                .as_deref()
+                .is_some_and(|witness| witness.trim().is_empty())
+            {
+                entry.failing_input_witness = None;
+            }
+        }
+
+        entries.sort_by(|left, right| {
+            severity_sort_rank(&left.severity)
+                .cmp(&severity_sort_rank(&right.severity))
+                .then(left.category.cmp(&right.category))
+                .then(left.title.cmp(&right.title))
+                .then(left.rule.cmp(&right.rule))
+                .then(left.entry_digest.cmp(&right.entry_digest))
+                .then(left.remediation.cmp(&right.remediation))
+        });
+        entries.dedup();
+
+        Ok(Self {
+            schema: MNEME_PLAYBOOK_SCHEMA_V1.to_string(),
+            entries,
+        })
+    }
+}
+
+/// Render the `## Known Pre-Commit Pitfalls (Do Not Repeat)` markdown section.
+pub fn render_mneme_playbook_design_section(entries: &[MnemePlaybookEntry]) -> String {
+    let mut out = String::new();
+    out.push_str(MNEME_PLAYBOOK_DESIGN_HEADING);
+    out.push_str("\n\n");
+    if entries.is_empty() {
+        out.push_str("No known pre-commit pitfalls were found in the supplied Mneme playbook.\n");
+        return out;
+    }
+    out.push_str("Avoid repeating these recorded pre-commit and merge-train pitfalls:\n\n");
+    for entry in entries {
+        let mut meta = vec![format!("category: `{}`", entry.category)];
+        if !entry.severity.trim().is_empty() {
+            meta.push(format!("severity: `{}`", entry.severity));
+        }
+        if !entry.rule.trim().is_empty() {
+            meta.push(format!("rule: `{}`", entry.rule));
+        }
+        out.push_str(&format!("- **{}** ({})\n", entry.title, meta.join(", ")));
+        if !entry.summary.trim().is_empty() {
+            out.push_str(&format!("  - Summary: {}\n", entry.summary));
+        }
+        out.push_str(&format!("  - Remediation: {}\n", entry.remediation));
+        if !entry.affected_files.is_empty() {
+            let files = entry
+                .affected_files
+                .iter()
+                .map(|path| format!("`{path}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!("  - Affected files: {files}\n"));
+        }
+        if let Some(witness) = &entry.failing_input_witness {
+            out.push_str(&format!("  - Witness: `{witness}`\n"));
+        }
+    }
+    out
+}
+
+/// Append the Mneme playbook pitfalls section cleanly to a `design.md` document.
+pub fn inject_mneme_playbook_into_design(
+    design_markdown: &str,
+    entries: &[MnemePlaybookEntry],
+) -> String {
+    let section = render_mneme_playbook_design_section(entries);
+    append_design_section(design_markdown, &section)
+}
+
+/// One generated domain newtype contract from a
+/// `kamacite.domain-types-codegen.v1` JSON receipt.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KamaciteDomainTypeContract {
+    pub type_name: String,
+    #[serde(default)]
+    pub binding_name: String,
+    #[serde(default)]
+    pub source_path: String,
+    pub pattern: String,
+}
+
+/// Parsed, deterministically normalized `kamacite.domain-types-codegen.v1` receipt.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KamaciteDomainTypesInventory {
+    pub schema_version: String,
+    pub contracts: Vec<KamaciteDomainTypeContract>,
+}
+
+impl KamaciteDomainTypesInventory {
+    /// Parse and validate a `kamacite.domain-types-codegen.v1` JSON receipt fail-closed.
+    ///
+    /// Accepts both the wrapped report form
+    /// (`{ "passed": true, "receipt": { "schema_version": "kamacite.domain-types-codegen.v1", "contracts": [...] } }`)
+    /// and a direct receipt object (`{ "schema_version": "kamacite.domain-types-codegen.v1", "contracts": [...] }`).
+    /// Fails closed on malformed JSON, `passed: false`, missing receipt, or unsupported schema version.
+    pub fn from_json_str(json: &str) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|err| format!("kamacite_receipt: invalid JSON: {err}"))?;
+        let Some(object) = value.as_object() else {
+            return Err("kamacite_receipt: expected JSON object".to_string());
+        };
+
+        let receipt_value = if object.contains_key("passed") || object.contains_key("receipt") {
+            match object.get("passed").and_then(serde_json::Value::as_bool) {
+                Some(true) => {}
+                Some(false) => {
+                    return Err(
+                        "kamacite_receipt: codegen report failed (passed=false)".to_string()
+                    );
+                }
+                None => {
+                    return Err(
+                        "kamacite_receipt: wrapped report must contain boolean 'passed: true'"
+                            .to_string(),
+                    );
+                }
+            }
+            match object.get("receipt") {
+                Some(receipt) if receipt.is_object() => receipt.clone(),
+                _ => {
+                    return Err(
+                        "kamacite_receipt: wrapped report missing 'receipt' object".to_string()
+                    );
+                }
+            }
+        } else {
+            value
+        };
+
+        let mut inventory: Self = serde_json::from_value(receipt_value)
+            .map_err(|err| format!("kamacite_receipt: invalid receipt payload: {err}"))?;
+        if inventory.schema_version != KAMACITE_DOMAIN_TYPES_SCHEMA_V1 {
+            return Err(format!(
+                "kamacite_receipt.schema_version: expected '{KAMACITE_DOMAIN_TYPES_SCHEMA_V1}', got '{}'",
+                inventory.schema_version
+            ));
+        }
+
+        for (index, contract) in inventory.contracts.iter().enumerate() {
+            if contract.type_name.trim().is_empty() {
+                return Err(format!(
+                    "kamacite_receipt.contracts[{index}].type_name: must not be empty"
+                ));
+            }
+            if contract.pattern.trim().is_empty() {
+                return Err(format!(
+                    "kamacite_receipt.contracts[{index}].pattern: must not be empty"
+                ));
+            }
+        }
+
+        inventory.contracts.sort_by(|left, right| {
+            left.type_name
+                .cmp(&right.type_name)
+                .then(left.source_path.cmp(&right.source_path))
+                .then(left.binding_name.cmp(&right.binding_name))
+                .then(left.pattern.cmp(&right.pattern))
+        });
+        inventory.contracts.dedup();
+        Ok(inventory)
+    }
+}
+
+/// Render the `## Available Kamacite Domain Newtypes` markdown section.
+pub fn render_kamacite_domain_types_design_section(
+    contracts: &[KamaciteDomainTypeContract],
+) -> String {
+    let mut out = String::new();
+    out.push_str(KAMACITE_DOMAIN_TYPES_DESIGN_HEADING);
+    out.push_str("\n\n");
+    if contracts.is_empty() {
+        out.push_str(
+            "No Kamacite domain newtypes were found in the supplied codegen receipt.\n",
+        );
+        return out;
+    }
+    out.push_str(
+        "Use these generated parse-don't-validate domain newtypes at module boundaries instead of raw `String` values:\n\n",
+    );
+    for contract in contracts {
+        out.push_str(&format!("- **`{}`**\n", contract.type_name));
+        out.push_str(&format!("  - Contract regex: `{}`\n", contract.pattern));
+        if !contract.source_path.trim().is_empty() {
+            out.push_str(&format!("  - Source: `{}`\n", contract.source_path));
+        }
+        out.push_str(&format!(
+            "  - Usage: parse once at the boundary via `{}::parse(raw)` (parse, don't validate) and pass `{}` through internal APIs.\n",
+            contract.type_name, contract.type_name
+        ));
+    }
+    out
+}
+
+/// Append the Kamacite domain newtypes section cleanly to a `design.md` document.
+pub fn inject_kamacite_domain_types_into_design(
+    design_markdown: &str,
+    contracts: &[KamaciteDomainTypeContract],
+) -> String {
+    let section = render_kamacite_domain_types_design_section(contracts);
+    append_design_section(design_markdown, &section)
+}
+
+fn append_design_section(design_markdown: &str, section: &str) -> String {
     let trimmed = design_markdown.trim_end_matches('\n');
     format!("{trimmed}\n\n{section}")
+}
+
+fn severity_sort_rank(severity: &str) -> u8 {
+    match severity.to_ascii_lowercase().as_str() {
+        "critical" => 0,
+        "high" => 1,
+        "medium" => 2,
+        "low" => 3,
+        _ => 4,
+    }
 }
 
 fn token_set_matches(tokens: &BTreeSet<String>, keyword: &str) -> bool {
@@ -385,5 +722,217 @@ mod tests {
         assert!(injected.contains("## Context"));
         assert!(injected.contains(FLEET_REUSE_DESIGN_HEADING));
         assert!(injected.contains("No matching proven primitives"));
+    }
+
+    fn sample_mneme_playbook_envelope_json() -> &'static str {
+        r#"{
+            "schema": "kiln.mneme-playbook-entry.v1",
+            "gate_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "diff_base": "origin/main",
+            "entry_count": 2,
+            "entries": [
+                {
+                    "schema": "kiln.mneme-playbook-entry.v1",
+                    "entry_digest": "2222",
+                    "rule": "vein.missing_proof_cert",
+                    "category": "proof_certificate",
+                    "severity": "medium",
+                    "title": "Regenerate proof certificate after editing core logic",
+                    "summary": "Core file changed without updating proof cert.",
+                    "remediation": "Run vein proof synthesis and commit the updated certificate.",
+                    "affected_files": ["crates/core/src/b.rs", "crates/core/src/a.rs"],
+                    "tags": ["proof"]
+                },
+                {
+                    "schema": "kiln.mneme-playbook-entry.v1",
+                    "entry_digest": "1111",
+                    "rule": "vein.weaker_semantic_drift",
+                    "category": "semantic_drift",
+                    "severity": "critical",
+                    "title": "Do not widen hex validator to accept uppercase",
+                    "summary": "Validator accepted uppercase hex outside canonical spec.",
+                    "remediation": "Restrict byte predicate to lowercase 0-9 and a-f.",
+                    "affected_files": ["crates/core/src/hex.rs"],
+                    "failing_input_witness": "DEADBEEF",
+                    "tags": ["drift", "hex"]
+                }
+            ]
+        }"#
+    }
+
+    fn sample_kamacite_wrapped_receipt_json() -> &'static str {
+        r#"{
+            "passed": true,
+            "receipt": {
+                "schema_version": "kamacite.domain-types-codegen.v1",
+                "canonical_codec": "preserves-packed-v1",
+                "evaluator_id": "nickel-1.11.0",
+                "contracts": [
+                    {
+                        "type_name": "ChangeSlug",
+                        "binding_name": "ChangeSlug",
+                        "source_path": "specs/change/contracts.ncl",
+                        "pattern": "^[a-z0-9-]+$"
+                    },
+                    {
+                        "type_name": "Blake3Hex",
+                        "binding_name": "Blake3Hex",
+                        "source_path": "specs/identity/contracts.ncl",
+                        "pattern": "^[0-9a-f]{64}$"
+                    }
+                ]
+            },
+            "diagnostics": []
+        }"#
+    }
+
+    #[test]
+    fn parses_mneme_playbook_envelope_and_bare_array_deterministically() {
+        let from_envelope =
+            MnemePlaybook::from_json_str(sample_mneme_playbook_envelope_json()).expect("envelope");
+        assert_eq!(from_envelope.schema, MNEME_PLAYBOOK_SCHEMA_V1);
+        assert_eq!(from_envelope.entries.len(), 2);
+        // Critical severity sorts before medium regardless of input order.
+        assert_eq!(from_envelope.entries[0].severity, "critical");
+        assert_eq!(from_envelope.entries[0].category, "semantic_drift");
+        assert_eq!(
+            from_envelope.entries[0].failing_input_witness.as_deref(),
+            Some("DEADBEEF")
+        );
+        // Affected files are sorted deterministically.
+        assert_eq!(
+            from_envelope.entries[1].affected_files,
+            vec!["crates/core/src/a.rs", "crates/core/src/b.rs"]
+        );
+
+        let value: serde_json::Value =
+            serde_json::from_str(sample_mneme_playbook_envelope_json()).expect("json");
+        let bare_array_json = value["entries"].to_string();
+        let from_array = MnemePlaybook::from_json_str(&bare_array_json).expect("bare array");
+        assert_eq!(from_envelope, from_array);
+
+        let section = render_mneme_playbook_design_section(&from_envelope.entries);
+        assert!(section.starts_with(MNEME_PLAYBOOK_DESIGN_HEADING));
+        assert!(section.contains("Do not widen hex validator to accept uppercase"));
+        assert!(section.contains("category: `semantic_drift`"));
+        assert!(section.contains("Restrict byte predicate to lowercase 0-9 and a-f."));
+        assert!(section.contains("`crates/core/src/hex.rs`"));
+        assert!(section.contains("Witness: `DEADBEEF`"));
+    }
+
+    #[test]
+    fn mneme_playbook_fails_closed_on_malformed_or_invalid_inputs() {
+        assert!(MnemePlaybook::from_json_str("{bad json").is_err());
+        assert!(MnemePlaybook::from_json_str("42").is_err());
+        assert!(
+            MnemePlaybook::from_json_str(r#"{"schema":"wrong.v1","entries":[]}"#)
+                .expect_err("wrong schema")
+                .contains("mneme_playbook.schema")
+        );
+        assert!(MnemePlaybook::from_json_str(
+            r#"[{"category":"drift","title":"","remediation":"fix it"}]"#
+        )
+        .expect_err("empty title")
+        .contains("title"));
+        assert!(MnemePlaybook::from_json_str(
+            r#"[{"category":"","title":"oops","remediation":"fix it"}]"#
+        )
+        .expect_err("empty category")
+        .contains("category"));
+        assert!(MnemePlaybook::from_json_str(
+            r#"[{"category":"drift","title":"oops","remediation":"   "}]"#
+        )
+        .expect_err("empty remediation")
+        .contains("remediation"));
+    }
+
+    #[test]
+    fn parses_kamacite_wrapped_and_direct_receipts_deterministically() {
+        let from_wrapped =
+            KamaciteDomainTypesInventory::from_json_str(sample_kamacite_wrapped_receipt_json())
+                .expect("wrapped");
+        assert_eq!(from_wrapped.schema_version, KAMACITE_DOMAIN_TYPES_SCHEMA_V1);
+        assert_eq!(from_wrapped.contracts.len(), 2);
+        // Sorted deterministically by type_name: Blake3Hex before ChangeSlug.
+        assert_eq!(from_wrapped.contracts[0].type_name, "Blake3Hex");
+        assert_eq!(from_wrapped.contracts[1].type_name, "ChangeSlug");
+
+        let value: serde_json::Value =
+            serde_json::from_str(sample_kamacite_wrapped_receipt_json()).expect("json");
+        let direct_json = value["receipt"].to_string();
+        let from_direct =
+            KamaciteDomainTypesInventory::from_json_str(&direct_json).expect("direct");
+        assert_eq!(from_wrapped, from_direct);
+
+        let section = render_kamacite_domain_types_design_section(&from_wrapped.contracts);
+        assert!(section.starts_with(KAMACITE_DOMAIN_TYPES_DESIGN_HEADING));
+        assert!(section.contains("- **`Blake3Hex`**"));
+        assert!(section.contains("Contract regex: `^[0-9a-f]{64}$`"));
+        assert!(section.contains("Source: `specs/identity/contracts.ncl`"));
+        assert!(section.contains("Blake3Hex::parse(raw)"));
+        assert!(section.contains("parse, don't validate"));
+    }
+
+    #[test]
+    fn kamacite_receipt_fails_closed_on_malformed_or_failed_reports() {
+        assert!(KamaciteDomainTypesInventory::from_json_str("not json").is_err());
+        assert!(KamaciteDomainTypesInventory::from_json_str("[]").is_err());
+        assert!(KamaciteDomainTypesInventory::from_json_str(
+            r#"{"passed": false, "receipt": null, "diagnostics": []}"#
+        )
+        .expect_err("passed=false")
+        .contains("passed=false"));
+        assert!(KamaciteDomainTypesInventory::from_json_str(
+            r#"{"passed": true, "receipt": null}"#
+        )
+        .expect_err("missing receipt")
+        .contains("receipt"));
+        assert!(KamaciteDomainTypesInventory::from_json_str(
+            r#"{"schema_version": "kamacite.other.v1", "contracts": []}"#
+        )
+        .expect_err("wrong schema")
+        .contains("schema_version"));
+        assert!(KamaciteDomainTypesInventory::from_json_str(
+            r#"{"schema_version": "kamacite.domain-types-codegen.v1", "contracts": [{"type_name": "", "pattern": "^a$"}]}"#
+        )
+        .expect_err("empty type_name")
+        .contains("type_name"));
+    }
+
+    #[test]
+    fn injects_all_three_t0_sections_deterministically_into_design() {
+        let base = "# Design\n\n## Context\n\nDemo.\n";
+        let inventory = FleetReuseInventory::from_json_str(sample_index_json()).expect("index");
+        let matches = inventory.rank_matches("blake3-hex", None, DEFAULT_FLEET_REUSE_LIMIT);
+        let playbook =
+            MnemePlaybook::from_json_str(sample_mneme_playbook_envelope_json()).expect("playbook");
+        let kamacite =
+            KamaciteDomainTypesInventory::from_json_str(sample_kamacite_wrapped_receipt_json())
+                .expect("kamacite");
+
+        let once = inject_kamacite_domain_types_into_design(
+            &inject_mneme_playbook_into_design(
+                &inject_fleet_reuse_into_design(base, &matches),
+                &playbook.entries,
+            ),
+            &kamacite.contracts,
+        );
+        let twice = inject_kamacite_domain_types_into_design(
+            &inject_mneme_playbook_into_design(
+                &inject_fleet_reuse_into_design(base, &matches),
+                &playbook.entries,
+            ),
+            &kamacite.contracts,
+        );
+        assert_eq!(once, twice);
+        let pos_reuse = once.find(FLEET_REUSE_DESIGN_HEADING).expect("reuse heading");
+        let pos_playbook = once
+            .find(MNEME_PLAYBOOK_DESIGN_HEADING)
+            .expect("playbook heading");
+        let pos_kamacite = once
+            .find(KAMACITE_DOMAIN_TYPES_DESIGN_HEADING)
+            .expect("kamacite heading");
+        assert!(pos_reuse < pos_playbook);
+        assert!(pos_playbook < pos_kamacite);
     }
 }

@@ -47,8 +47,13 @@ pub use crate::verified::change_dependencies::{
     EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM, EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE,
 };
 pub use crate::verified::fleet_reuse::{
-    inject_fleet_reuse_into_design, render_fleet_reuse_design_section, FleetReuseEntry,
-    FleetReuseInventory, FleetReuseMatch, DEFAULT_FLEET_REUSE_LIMIT, FLEET_REUSE_DESIGN_HEADING,
+    inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
+    inject_mneme_playbook_into_design, render_fleet_reuse_design_section,
+    render_kamacite_domain_types_design_section, render_mneme_playbook_design_section,
+    FleetReuseEntry, FleetReuseInventory, FleetReuseMatch, KamaciteDomainTypeContract,
+    KamaciteDomainTypesInventory, MnemePlaybook, MnemePlaybookEntry, DEFAULT_FLEET_REUSE_LIMIT,
+    FLEET_REUSE_DESIGN_HEADING, KAMACITE_DOMAIN_TYPES_DESIGN_HEADING,
+    KAMACITE_DOMAIN_TYPES_SCHEMA_V1, MNEME_PLAYBOOK_DESIGN_HEADING, MNEME_PLAYBOOK_SCHEMA_V1,
 };
 pub use crate::verified::delta_merge::{
     merge_delta_spec, DeltaMerge, DeltaMergeDiagnostic, DeltaOperation, DeltaOperationKind,

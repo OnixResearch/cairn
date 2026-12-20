@@ -90,6 +90,7 @@ const BOOLEAN_OPTIONS: &[&str] = &[
     "--interactive",
     "--json",
     "--raw",
+    "--require-contracts",
     "--run-probes",
     "--strict",
 ];

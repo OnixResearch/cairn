@@ -363,3 +363,443 @@ fn executable_ncl_contracts_and_external_depends_on_are_reported_and_graphed(
     fs::remove_dir_all(workdir)?;
     Ok(())
 }
+
+fn sample_mneme_playbook_json() -> String {
+    json!({
+        "schema": "kiln.mneme-playbook-entry.v1",
+        "gate_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "diff_base": "origin/main",
+        "entry_count": 1,
+        "entries": [
+            {
+                "schema": "kiln.mneme-playbook-entry.v1",
+                "entry_digest": "1111",
+                "rule": "vein.weaker_semantic_drift",
+                "category": "semantic_drift",
+                "severity": "critical",
+                "title": "Do not widen blake3 hex parser to uppercase",
+                "summary": "Parser accepted uppercase hex beyond canonical lowercase spec.",
+                "remediation": "Reuse Blake3Hex::parse or restrict bytes to 0-9 and a-f.",
+                "affected_files": ["crates/core/src/hex.rs"],
+                "failing_input_witness": "DEADBEEF",
+                "tags": ["drift", "hex"]
+            }
+        ]
+    })
+    .to_string()
+}
+
+fn sample_kamacite_receipt_json() -> String {
+    json!({
+        "passed": true,
+        "receipt": {
+            "schema_version": "kamacite.domain-types-codegen.v1",
+            "canonical_codec": "preserves-packed-v1",
+            "evaluator_id": "nickel-1.11.0",
+            "contracts": [
+                {
+                    "type_name": "Blake3Hex",
+                    "binding_name": "Blake3Hex",
+                    "source_path": "specs/identity/contracts.ncl",
+                    "pattern": "^[0-9a-f]{64}$"
+                }
+            ]
+        },
+        "diagnostics": []
+    })
+    .to_string()
+}
+
+#[cfg(unix)]
+fn write_executable_script(path: &Path, contents: &str) -> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, contents)?;
+    let mut perms = fs::metadata(path)?.permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms)?;
+    Ok(())
+}
+
+#[test]
+fn t0_feedback_loop_injects_fleet_playbook_and_kamacite_sections_into_design(
+) -> Result<(), Box<dyn Error>> {
+    let workdir = temp_dir("t0-all-three")?;
+    let root = workdir.join("repo");
+    fs::create_dir_all(&root)?;
+    let root_text = root.to_str().ok_or("utf8 root")?;
+
+    let index_path = workdir.join("fleet-leaf-index.json");
+    let playbook_path = workdir.join("mneme-playbook.json");
+    let receipt_path = workdir.join("kamacite-receipt.json");
+    fs::write(&index_path, sample_fleet_index_json())?;
+    fs::write(&playbook_path, sample_mneme_playbook_json())?;
+    fs::write(&receipt_path, sample_kamacite_receipt_json())?;
+
+    let index_text = index_path.to_str().ok_or("utf8 index")?;
+    let playbook_text = playbook_path.to_str().ok_or("utf8 playbook")?;
+    let receipt_text = receipt_path.to_str().ok_or("utf8 receipt")?;
+
+    run_json_in(&workdir, &["init", "--root", root_text])?;
+
+    // 1. cairn change create with all three T-0 inputs
+    run_json_in(
+        &workdir,
+        &[
+            "change",
+            "create",
+            "t0-blake3-loop",
+            "--root",
+            root_text,
+            "--fleet-index",
+            index_text,
+            "--mneme-playbook",
+            playbook_text,
+            "--kamacite-receipt",
+            receipt_text,
+            "--request",
+            "Validate blake3 hex digests at ingress",
+        ],
+    )?;
+    let design = fs::read_to_string(root.join(".cairn/changes/t0-blake3-loop/design.md"))?;
+    let pos_reuse = design
+        .find("## Existing Proven Primitives & Contracts")
+        .ok_or("missing fleet reuse section")?;
+    let pos_playbook = design
+        .find("## Known Pre-Commit Pitfalls (Do Not Repeat)")
+        .ok_or("missing playbook section")?;
+    let pos_kamacite = design
+        .find("## Available Kamacite Domain Newtypes")
+        .ok_or("missing kamacite section")?;
+    assert!(pos_reuse < pos_playbook && pos_playbook < pos_kamacite);
+    assert!(design.contains("`content_identity_core::is_blake3_hex`"));
+    assert!(design.contains("Do not widen blake3 hex parser to uppercase"));
+    assert!(design.contains("Witness: `DEADBEEF`"));
+    assert!(design.contains("- **`Blake3Hex`**"));
+    assert!(design.contains("Contract regex: `^[0-9a-f]{64}$`"));
+    assert!(design.contains("Blake3Hex::parse(raw)"));
+
+    // 2. cairn scaffold change with all three T-0 inputs
+    let scaffold = run_json_in(
+        &workdir,
+        &[
+            "scaffold",
+            "change",
+            "t0-scaffold-loop",
+            "--request",
+            "Validate blake3 hex digests",
+            "--domain",
+            "identity",
+            "--fleet-index",
+            index_text,
+            "--mneme-playbook",
+            playbook_text,
+            "--kamacite-receipt",
+            receipt_text,
+            "--root",
+            root_text,
+            "--execute",
+        ],
+    )?;
+    assert_eq!(scaffold["command"], "scaffold_change");
+    assert_eq!(scaffold["valid"], true);
+    let scaffold_design =
+        fs::read_to_string(root.join(".cairn/changes/t0-scaffold-loop/design.md"))?;
+    assert!(scaffold_design.contains("## Existing Proven Primitives & Contracts"));
+    assert!(scaffold_design.contains("## Known Pre-Commit Pitfalls (Do Not Repeat)"));
+    assert!(scaffold_design.contains("## Available Kamacite Domain Newtypes"));
+
+    // 3. Fail closed on malformed playbook and failed kamacite receipt (passed=false)
+    let bad_playbook = workdir.join("bad-playbook.json");
+    fs::write(&bad_playbook, "{not valid json")?;
+    let bad_pb_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "create",
+            "bad-pb-demo",
+            "--root",
+            root_text,
+            "--mneme-playbook",
+            bad_playbook.to_str().ok_or("utf8 bad playbook")?,
+        ])
+        .output()?;
+    assert!(!bad_pb_out.status.success());
+
+    let failed_receipt = workdir.join("failed-receipt.json");
+    fs::write(
+        &failed_receipt,
+        json!({"passed": false, "receipt": null, "diagnostics": []}).to_string(),
+    )?;
+    let failed_rcpt_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "create",
+            "bad-rcpt-demo",
+            "--root",
+            root_text,
+            "--kamacite-receipt",
+            failed_receipt.to_str().ok_or("utf8 failed receipt")?,
+        ])
+        .output()?;
+    assert!(!failed_rcpt_out.status.success());
+
+    fs::remove_dir_all(workdir)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn change_verify_contracts_passes_with_mock_and_fails_closed() -> Result<(), Box<dyn Error>> {
+    let workdir = temp_dir("verify-contracts")?;
+    let root = workdir.join("repo");
+    fs::create_dir_all(&root)?;
+    let root_text = root.to_str().ok_or("utf8 root")?;
+
+    run_json_in(&workdir, &["init", "--root", root_text])?;
+    run_json_in(
+        &workdir,
+        &["change", "create", "empty-contracts", "--root", root_text],
+    )?;
+
+    // 1. Empty contracts: passes with contracts_verified == 0 by default
+    let empty_ok = run_json_in(
+        &workdir,
+        &[
+            "change",
+            "verify-contracts",
+            "empty-contracts",
+            "--root",
+            root_text,
+            "--json",
+        ],
+    )?;
+    assert_eq!(empty_ok["schema"], "cairn.verify-contracts.v1");
+    assert_eq!(empty_ok["change"], "empty-contracts");
+    assert_eq!(empty_ok["passed"], true);
+    assert_eq!(empty_ok["contracts_verified"], 0);
+    assert_eq!(empty_ok["types_generated"], json!([]));
+    assert_eq!(empty_ok["lean_verified"], false);
+
+    // 2. Empty contracts with --require-contracts fails closed
+    let empty_required = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "empty-contracts",
+            "--root",
+            root_text,
+            "--require-contracts",
+            "--json",
+        ])
+        .output()?;
+    assert!(!empty_required.status.success());
+    let empty_required_json: Value = serde_json::from_slice(&empty_required.stdout)?;
+    assert_eq!(empty_required_json["schema"], "cairn.verify-contracts.v1");
+    assert_eq!(empty_required_json["passed"], false);
+    assert_eq!(empty_required_json["contracts_verified"], 0);
+    assert!(!empty_required_json["diagnostics"]
+        .as_array()
+        .is_none_or(Vec::is_empty));
+
+    // 3. Create a change with an executable .ncl contract
+    run_json_in(
+        &workdir,
+        &["change", "create", "with-contracts", "--root", root_text],
+    )?;
+    let contract_dir = root.join(".cairn/changes/with-contracts/specs/identity");
+    fs::create_dir_all(&contract_dir)?;
+    fs::write(
+        contract_dir.join("contracts.ncl"),
+        "{\n  Blake3Hex = std.contract.from_predicate (fun s => std.string.is_match \"^[0-9a-f]{64}$\" s),\n}\n",
+    )?;
+
+    // Portable mock kamacite-validate & lean binaries
+    let mock_kamacite = workdir.join("mock-kamacite-validate.sh");
+    write_executable_script(
+        &mock_kamacite,
+        r#"#!/bin/sh
+set -eu
+out_dir=""
+receipt_out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out-dir) out_dir="$2"; shift 2 ;;
+    --receipt-out) receipt_out="$2"; shift 2 ;;
+    *) shift 1 ;;
+  esac
+done
+mkdir -p "$out_dir"
+printf -- '-- mock lean equiv\n' > "$out_dir/DomainTypesEquiv.lean"
+cat > "$receipt_out" <<'EOF'
+{
+  "passed": true,
+  "receipt": {
+    "schema_version": "kamacite.domain-types-codegen.v1",
+    "contracts": [
+      {
+        "type_name": "Blake3Hex",
+        "binding_name": "Blake3Hex",
+        "source_path": "specs/identity/contracts.ncl",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    ]
+  },
+  "diagnostics": []
+}
+EOF
+"#,
+    )?;
+    let mock_lean_ok = workdir.join("mock-lean-ok.sh");
+    write_executable_script(&mock_lean_ok, "#!/bin/sh\ntest -f \"$1\"\nexit 0\n")?;
+
+    let mock_out_dir = workdir.join("mock-out");
+    let verified = run_json_in(
+        &workdir,
+        &[
+            "change",
+            "verify-contracts",
+            "with-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            mock_kamacite.to_str().ok_or("utf8 mock kamacite")?,
+            "--lean-bin",
+            mock_lean_ok.to_str().ok_or("utf8 mock lean")?,
+            "--out-dir",
+            mock_out_dir.to_str().ok_or("utf8 out dir")?,
+            "--json",
+        ],
+    )?;
+    assert_eq!(verified["schema"], "cairn.verify-contracts.v1");
+    assert_eq!(verified["change"], "with-contracts");
+    assert_eq!(verified["passed"], true);
+    assert_eq!(verified["contracts_verified"], 1);
+    assert_eq!(verified["types_generated"], json!(["Blake3Hex"]));
+    assert_eq!(verified["lean_verified"], true);
+    assert!(verified["receipt_path"]
+        .as_str()
+        .is_some_and(|path| path.ends_with("receipt.json")));
+    assert_eq!(verified["diagnostics"], json!([]));
+
+    // Human summary output mode also succeeds
+    let human_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "with-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            mock_kamacite.to_str().ok_or("utf8 mock kamacite")?,
+            "--out-dir",
+            mock_out_dir.to_str().ok_or("utf8 out dir")?,
+        ])
+        .output()?;
+    assert!(human_out.status.success());
+    let human_text = String::from_utf8_lossy(&human_out.stdout);
+    assert!(human_text.contains("change verify-contracts: with-contracts [PASS]"));
+    assert!(human_text.contains("types_generated: Blake3Hex"));
+
+    // 4. Broken contract (kamacite returns passed=false and non-zero) fails closed
+    let mock_kamacite_fail = workdir.join("mock-kamacite-fail.sh");
+    write_executable_script(
+        &mock_kamacite_fail,
+        r#"#!/bin/sh
+set -eu
+out_dir=""
+receipt_out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out-dir) out_dir="$2"; shift 2 ;;
+    --receipt-out) receipt_out="$2"; shift 2 ;;
+    *) shift 1 ;;
+  esac
+done
+mkdir -p "$out_dir"
+printf '{"passed": false, "receipt": null, "diagnostics": []}\n' > "$receipt_out"
+echo "unanchored regex rejected" >&2
+exit 1
+"#,
+    )?;
+    let fail_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "with-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            mock_kamacite_fail.to_str().ok_or("utf8 mock fail")?,
+            "--out-dir",
+            workdir.join("fail-out").to_str().ok_or("utf8 fail out")?,
+            "--json",
+        ])
+        .output()?;
+    assert!(!fail_out.status.success());
+    let fail_json: Value = serde_json::from_slice(&fail_out.stdout)?;
+    assert_eq!(fail_json["schema"], "cairn.verify-contracts.v1");
+    assert_eq!(fail_json["passed"], false);
+    assert!(!fail_json["diagnostics"]
+        .as_array()
+        .is_none_or(Vec::is_empty));
+
+    // 5. Failing lean verifier fails closed
+    let mock_lean_fail = workdir.join("mock-lean-fail.sh");
+    write_executable_script(
+        &mock_lean_fail,
+        "#!/bin/sh\necho 'proof failed' >&2\nexit 1\n",
+    )?;
+    let lean_fail_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "with-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            mock_kamacite.to_str().ok_or("utf8 mock kamacite")?,
+            "--lean-bin",
+            mock_lean_fail.to_str().ok_or("utf8 mock lean fail")?,
+            "--out-dir",
+            workdir
+                .join("lean-fail-out")
+                .to_str()
+                .ok_or("utf8 lean fail out")?,
+            "--json",
+        ])
+        .output()?;
+    assert!(!lean_fail_out.status.success());
+    let lean_fail_json: Value = serde_json::from_slice(&lean_fail_out.stdout)?;
+    assert_eq!(lean_fail_json["passed"], false);
+    assert_eq!(lean_fail_json["lean_verified"], false);
+
+    // 6. Opportunistic smoke test against real kamacite-validate binary if present locally
+    if let Ok(home) = std::env::var("HOME") {
+        let real_kamacite = PathBuf::from(home)
+            .join(".cache/kamacite-target-w42/debug/kamacite-validate");
+        if real_kamacite.is_file() {
+            let real_out_dir = workdir.join("real-kamacite-out");
+            let real_verified = run_json_in(
+                &workdir,
+                &[
+                    "change",
+                    "verify-contracts",
+                    "with-contracts",
+                    "--root",
+                    root_text,
+                    "--kamacite-bin",
+                    real_kamacite.to_str().ok_or("utf8 real kamacite")?,
+                    "--out-dir",
+                    real_out_dir.to_str().ok_or("utf8 real out dir")?,
+                    "--json",
+                ],
+            )?;
+            assert_eq!(real_verified["schema"], "cairn.verify-contracts.v1");
+            assert_eq!(real_verified["passed"], true);
+            assert_eq!(real_verified["contracts_verified"], 1);
+            assert_eq!(real_verified["types_generated"], json!(["Blake3Hex"]));
+        }
+    }
+
+    fs::remove_dir_all(workdir)?;
+    Ok(())
+}

@@ -6,12 +6,14 @@ use std::{
 
 use cairn_core::{
     change_metadata_with_dependencies, changes_dir, design_template, init_artifacts,
-    inject_fleet_reuse_into_design, layout_name, normalized_change_dependencies,
+    inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
+    inject_mneme_playbook_into_design, layout_name, normalized_change_dependencies,
     plan_change_dependency_edit, proposal_template, render_change_metadata_json, tasks_template,
     validate_change_name, workflow_change_profile_metadata_from_value,
     workflow_markdown_is_structurally_present, ChangeDependencyEditAction, FleetReuseInventory,
-    FleetReuseMatch, LifecycleArtifactKind, LifecycleLayout, Policy, WorkflowArtifactPolicy,
-    WorkflowProfileRef, WorkflowSchemaPolicy, DEFAULT_FLEET_REUSE_LIMIT,
+    FleetReuseMatch, KamaciteDomainTypeContract, KamaciteDomainTypesInventory,
+    LifecycleArtifactKind, LifecycleLayout, MnemePlaybook, MnemePlaybookEntry, Policy,
+    WorkflowArtifactPolicy, WorkflowProfileRef, WorkflowSchemaPolicy, DEFAULT_FLEET_REUSE_LIMIT,
     OUTCOME_MACHINE_REVIEW_SCHEMA_V1, WORKFLOW_ADMISSION_ACCEPTANCE, WORKFLOW_ADMISSION_DESIGN,
     WORKFLOW_ADMISSION_OUTCOME_MACHINE, WORKFLOW_ADMISSION_PROPOSAL, WORKFLOW_ADMISSION_RISK,
     WORKFLOW_ADMISSION_SEMANTIC_REVIEW, WORKFLOW_ADMISSION_TASKS, WORKFLOW_ADMISSION_VERIFICATION,
@@ -56,10 +58,25 @@ pub(crate) fn run_init(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }))
 }
 
+#[derive(Default)]
+struct DesignInjectionContext<'a> {
+    fleet_reuse: Option<&'a [FleetReuseMatch]>,
+    mneme_playbook: Option<&'a [MnemePlaybookEntry]>,
+    kamacite_contracts: Option<&'a [KamaciteDomainTypeContract]>,
+}
+
 pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), Box<dyn Error>> {
     reject_unknown_options(
         &args,
-        &["--root", "--profile", "--policy", "--fleet-index", "--request"],
+        &[
+            "--root",
+            "--profile",
+            "--policy",
+            "--fleet-index",
+            "--mneme-playbook",
+            "--kamacite-receipt",
+            "--request",
+        ],
     )?;
     reject_positional_arguments(&args)?;
     let root = read_option(args.clone(), "--root", ".");
@@ -77,12 +94,37 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
         }
         None => None,
     };
-    let value = create_change_with_profile_and_reuse(
+    let mneme_playbook = match read_string_option(&args, "--mneme-playbook") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("mneme_playbook: failed to read {path}: {err}"))?;
+            let playbook = MnemePlaybook::from_json_str(&text)
+                .map_err(|err| format!("mneme_playbook ({path}): {err}"))?;
+            Some(playbook.entries)
+        }
+        None => None,
+    };
+    let kamacite_contracts = match read_string_option(&args, "--kamacite-receipt") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("kamacite_receipt: failed to read {path}: {err}"))?;
+            let inventory = KamaciteDomainTypesInventory::from_json_str(&text)
+                .map_err(|err| format!("kamacite_receipt ({path}): {err}"))?;
+            Some(inventory.contracts)
+        }
+        None => None,
+    };
+    let injection = DesignInjectionContext {
+        fleet_reuse: fleet_reuse.as_deref(),
+        mneme_playbook: mneme_playbook.as_deref(),
+        kamacite_contracts: kamacite_contracts.as_deref(),
+    };
+    let value = create_change_with_profile_and_context(
         &root,
         change,
         profile.as_deref(),
         &policy,
-        fleet_reuse.as_deref(),
+        &injection,
     )?;
     print_json(with_portable_receipt_hash(&root, value))
 }
@@ -93,15 +135,21 @@ pub(crate) fn create_change_with_profile(
     profile_id: Option<&str>,
     policy: &Policy,
 ) -> Result<Value, Box<dyn Error>> {
-    create_change_with_profile_and_reuse(root, change, profile_id, policy, None)
+    create_change_with_profile_and_context(
+        root,
+        change,
+        profile_id,
+        policy,
+        &DesignInjectionContext::default(),
+    )
 }
 
-fn create_change_with_profile_and_reuse(
+fn create_change_with_profile_and_context(
     root: &Path,
     change: &str,
     profile_id: Option<&str>,
     policy: &Policy,
-    fleet_reuse: Option<&[FleetReuseMatch]>,
+    injection: &DesignInjectionContext<'_>,
 ) -> Result<Value, Box<dyn Error>> {
     // r[impl cairn.lifecycle_workflow_profiles.selection.create]
     // r[impl cairn.lifecycle_workflow_profiles.selection.invalid]
@@ -136,8 +184,14 @@ fn create_change_with_profile_and_reuse(
             WORKFLOW_PATH_KIND_FILE => {
                 let mut content = profile_artifact_template(change, artifact, &schema)?;
                 if artifact.structural_admission == WORKFLOW_ADMISSION_DESIGN {
-                    if let Some(matches) = fleet_reuse {
+                    if let Some(matches) = injection.fleet_reuse {
                         content = inject_fleet_reuse_into_design(&content, matches);
+                    }
+                    if let Some(entries) = injection.mneme_playbook {
+                        content = inject_mneme_playbook_into_design(&content, entries);
+                    }
+                    if let Some(contracts) = injection.kamacite_contracts {
+                        content = inject_kamacite_domain_types_into_design(&content, contracts);
                     }
                 }
                 write_new_file(&path, &content)?;

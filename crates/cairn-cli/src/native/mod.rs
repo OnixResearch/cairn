@@ -9,6 +9,7 @@
 use std::error::Error;
 
 mod authoring;
+mod contracts;
 mod json;
 mod read;
 mod validate;
@@ -43,7 +44,7 @@ pub(crate) fn run_change(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut iter = args.into_iter();
     let Some(subcommand) = iter.next() else {
         return Err(
-            "change requires a subcommand: create, depend, graph, list, next, or show".into(),
+            "change requires a subcommand: create, depend, graph, list, next, show, or verify-contracts".into(),
         );
     };
     match subcommand.as_str() {
@@ -62,6 +63,12 @@ pub(crate) fn run_change(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 return Err("change show requires a change name".into());
             };
             read::run_change_show(iter.collect(), &change)
+        }
+        "verify-contracts" => {
+            let Some(change) = iter.next().filter(|change| !change.is_empty()) else {
+                return Err("change verify-contracts requires a change name".into());
+            };
+            contracts::run_change_verify_contracts(iter.collect(), &change)
         }
         unknown => Err(format!("unknown change subcommand: {unknown}").into()),
     }

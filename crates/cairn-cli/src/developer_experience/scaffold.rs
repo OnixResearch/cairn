@@ -1,8 +1,9 @@
 use std::{error::Error, fs, path::Path};
 
 use cairn_core::{
-    blake3_hex, inject_fleet_reuse_into_design, plan_prompt_scaffold, FleetReuseInventory,
-    DEFAULT_FLEET_REUSE_LIMIT, SCAFFOLD_POLICY_ID,
+    blake3_hex, inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
+    inject_mneme_playbook_into_design, plan_prompt_scaffold, FleetReuseInventory,
+    KamaciteDomainTypesInventory, MnemePlaybook, DEFAULT_FLEET_REUSE_LIMIT, SCAFFOLD_POLICY_ID,
 };
 use serde_json::{json, Value};
 
@@ -23,6 +24,8 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
             "--request",
             "--request-file",
             "--fleet-index",
+            "--mneme-playbook",
+            "--kamacite-receipt",
         ],
         &["--execute"],
     )?;
@@ -42,12 +45,38 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
         }
         None => None,
     };
+    let mneme_playbook = match read_string_option(&args, "--mneme-playbook") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("mneme_playbook: failed to read {path}: {err}"))?;
+            let playbook = MnemePlaybook::from_json_str(&text)
+                .map_err(|err| format!("mneme_playbook ({path}): {err}"))?;
+            Some(playbook.entries)
+        }
+        None => None,
+    };
+    let kamacite_contracts = match read_string_option(&args, "--kamacite-receipt") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("kamacite_receipt: failed to read {path}: {err}"))?;
+            let inventory = KamaciteDomainTypesInventory::from_json_str(&text)
+                .map_err(|err| format!("kamacite_receipt ({path}): {err}"))?;
+            Some(inventory.contracts)
+        }
+        None => None,
+    };
     let existing = existing_change_paths(&root, change);
     let mut plan = plan_prompt_scaffold(change, &domain, &request, &existing);
-    if let Some(matches) = &fleet_reuse {
-        for file in &mut plan.files {
-            if file.path.ends_with("/design.md") {
+    for file in &mut plan.files {
+        if file.path.ends_with("/design.md") {
+            if let Some(matches) = &fleet_reuse {
                 file.content = inject_fleet_reuse_into_design(&file.content, matches);
+            }
+            if let Some(entries) = &mneme_playbook {
+                file.content = inject_mneme_playbook_into_design(&file.content, entries);
+            }
+            if let Some(contracts) = &kamacite_contracts {
+                file.content = inject_kamacite_domain_types_into_design(&file.content, contracts);
             }
         }
     }
