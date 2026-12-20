@@ -197,11 +197,9 @@ pub fn developer_loop_cache_key(input: &DeveloperLoopCacheKeyInput<'_>) -> Strin
         match key.as_str() {
             "profile" => selected.push(serde_json::json!(input.profile_id)),
             "subject" => selected.push(serde_json::json!(input.subject_hash)),
-            "dependency" => selected.push(serde_json::json!(input
-                .dependencies
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>())),
+            "dependency" => selected.push(serde_json::json!(
+                input.dependencies.iter().cloned().collect::<Vec<_>>()
+            )),
             "target" => selected.push(serde_json::json!(input.target)),
             "toolchain" => selected.push(serde_json::json!(input.toolchain)),
             "policy" => selected.push(serde_json::json!(input.policy_hash)),
@@ -855,9 +853,9 @@ fn validate_checks(policy: &DeveloperLoopPolicy, issues: &mut Vec<DeveloperLoopI
             || !ids.insert(check.id.clone())
             || !check.command_identity.is_empty()
                 && check.command_identity.len() > policy.bounds.max_text_bytes
-            || !safe_label(&check.command_identity)
+            || !valid_command_or_root(&check.command_identity)
             || !argv_valid
-            || !safe_label(&check.working_root)
+            || !valid_command_or_root(&check.working_root)
             || !matches!(check.expected_status_class.as_str(), "success" | "failure")
         {
             issues.push(issue(
@@ -889,7 +887,7 @@ fn validate_profiles(policy: &DeveloperLoopPolicy, issues: &mut Vec<DeveloperLoo
             || profile.purpose.len() > policy.bounds.max_text_bytes
             || profile.repositories.is_empty()
             || profile.repositories.iter().any(|repo| !non_empty(repo))
-            || !safe_label(&profile.subject_scope)
+            || !valid_command_or_root(&profile.subject_scope)
             || profile.checks.is_empty()
             || profile.checks.len() > policy.bounds.max_checks_per_profile
             || profile.target.len() > policy.bounds.max_text_bytes
@@ -977,7 +975,9 @@ fn non_empty(value: &str) -> bool {
     !value.is_empty() && value.len() <= 4096
 }
 
-fn safe_label(value: &str) -> bool {
+/// Validates dotted command identities (`cairn-developer-loop.fmt.check`),
+/// relative working roots (`.`, `crates/cairn-core`), and subject scopes.
+fn valid_command_or_root(value: &str) -> bool {
     !value.is_empty()
         && value
             .chars()
@@ -1131,9 +1131,11 @@ mod tests {
         let mut invalid = policy();
         invalid.profiles[0].checks.push("unknown-check".to_string());
         let issues = admit_developer_loop_policy(invalid).expect_err("must reject");
-        assert!(issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.profile.form"));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.profile.form")
+        );
     }
 
     #[test]
@@ -1151,10 +1153,12 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(summary
-            .issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.posture.overclaim"));
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.posture.overclaim")
+        );
     }
 
     #[test]
@@ -1193,10 +1197,12 @@ mod tests {
                 &value,
             );
             assert!(!summary.valid);
-            assert!(summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.receipt.schema"));
+            assert!(
+                summary
+                    .issues
+                    .iter()
+                    .any(|issue| issue.code == "developer_loop.receipt.schema")
+            );
         }
     }
 
@@ -1218,14 +1224,18 @@ mod tests {
         );
         assert!(!summary.valid);
         assert!(!summary.budget_met);
-        assert!(summary
-            .issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.subject.stale"));
-        assert!(summary
-            .issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.budget.over"));
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.subject.stale")
+        );
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.budget.over")
+        );
     }
 
     #[test]
@@ -1244,10 +1254,12 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(summary
-            .issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.cache.incomplete"));
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.cache.incomplete")
+        );
     }
 
     #[test]
@@ -1265,9 +1277,22 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(summary
-            .issues
-            .iter()
-            .any(|issue| issue.code == "developer_loop.diagnostics.unsafe"));
+        assert!(
+            summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.diagnostics.unsafe")
+        );
+    }
+
+    #[test]
+    fn valid_command_or_root_accepts_roots_and_dotted_ids_but_rejects_empty_or_spaces() {
+        assert!(valid_command_or_root("."));
+        assert!(valid_command_or_root("crates/cairn-core"));
+        assert!(valid_command_or_root("cairn-developer-loop.fmt.check"));
+        assert!(valid_command_or_root("commit"));
+        assert!(!valid_command_or_root(""));
+        assert!(!valid_command_or_root("bad label"));
+        assert!(!valid_command_or_root("bad;cmd"));
     }
 }
