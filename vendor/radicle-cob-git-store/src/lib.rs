@@ -412,8 +412,8 @@ impl object::Storage for GitCobStore {
                         .ok_or_else(|| GitCobStoreError::InvalidCobReference {
                             reference: name.clone(),
                         })?;
-                let operation = self.raw.find_commit(new_target)?;
-                if !operation.parent_ids().any(|parent| parent == current) {
+                let _operation = self.raw.find_commit(new_target)?;
+                if new_target != current && !self.raw.graph_descendant_of(new_target, current)? {
                     return Err(GitCobStoreError::ReferenceDrift { reference: name });
                 }
                 self.raw
@@ -564,6 +564,65 @@ mod tests {
         assert!(matches!(
             store.objects(&type_name, &object_id),
             Err(GitCobStoreError::InvalidCobReference { .. })
+        ));
+    }
+
+    #[test]
+    fn update_accepts_transitive_descendant_and_rejects_non_descendant_rollback() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let repo_dir = tmp.path().join("repo");
+        let raw = init_repo(&repo_dir);
+        let type_name = TypeName::from_str("xyz.onixresearch.cairn-change").expect("type");
+        let seed = Seed::new([11u8; 32]);
+        let pk = PublicKey::from(KeyPair::from_seed(seed).pk);
+
+        let sig = git2::Signature::now("Test", "test@example.invalid").expect("sig");
+        let tree_id = raw.treebuilder(None).expect("tb").write().expect("write");
+        let (c0_oid, d1_oid, c2_oid, divergent_oid) = {
+            let tree = raw.find_tree(tree_id).expect("tree");
+            let c0_id = raw.commit(None, &sig, &sig, "C0", &tree, &[]).expect("c0");
+            let c0 = raw.find_commit(c0_id).expect("find c0");
+            let d1_id = raw
+                .commit(None, &sig, &sig, "D1", &tree, &[&c0])
+                .expect("d1");
+            let d1 = raw.find_commit(d1_id).expect("find d1");
+            let c2_id = raw
+                .commit(None, &sig, &sig, "C2", &tree, &[&d1])
+                .expect("c2");
+            let div_id = raw
+                .commit(None, &sig, &sig, "divergent", &tree, &[&c0])
+                .expect("div");
+            (
+                Oid::from(c0_id),
+                Oid::from(d1_id),
+                Oid::from(c2_id),
+                Oid::from(div_id),
+            )
+        };
+        let object_id = ObjectId::from(c0_oid);
+        let store = GitCobStore::open(&repo_dir).expect("open");
+
+        // Initial creator ref at C0.
+        store
+            .update(&pk, &type_name, &object_id, &c0_oid)
+            .expect("create C0");
+        // Creator updates to C2 whose direct parent is D1 (which descends from C0).
+        store
+            .update(&pk, &type_name, &object_id, &c2_oid)
+            .expect("transitive descendant C2 -> D1 -> C0 should succeed");
+        // Rollback to ancestor D1 or C0 MUST still fail with ReferenceDrift.
+        assert!(matches!(
+            store.update(&pk, &type_name, &object_id, &d1_oid),
+            Err(GitCobStoreError::ReferenceDrift { .. })
+        ));
+        assert!(matches!(
+            store.update(&pk, &type_name, &object_id, &c0_oid),
+            Err(GitCobStoreError::ReferenceDrift { .. })
+        ));
+        // Divergent non-descendant branch MUST still fail with ReferenceDrift.
+        assert!(matches!(
+            store.update(&pk, &type_name, &object_id, &divergent_oid),
+            Err(GitCobStoreError::ReferenceDrift { .. })
         ));
     }
 }

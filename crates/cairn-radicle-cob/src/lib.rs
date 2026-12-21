@@ -1077,6 +1077,41 @@ mod tests {
             ChangeLifecycleView::Current(record)
                 if record.status == ChangeLifecycleStatus::ArchiveRequested
         ));
+
+        // Multi-actor ping-pong regression: creator updates again after delegate's updates.
+        let creator_basis = lifecycle
+            .state
+            .artifacts
+            .get(&ChangeArtifactId::proposal())
+            .ok_or("proposal history")?
+            .head_ids();
+        let creator_actions = vec![ChangeCobAction::SetArtifact {
+            artifact: ChangeArtifactId::proposal(),
+            content: Some("# Ping-pong back to creator\n".to_string()),
+            basis: creator_basis,
+        }];
+        let mut expected_pingpong = lifecycle.state;
+        apply_change_cob_operation(
+            &mut expected_pingpong,
+            ChangeCobOperation {
+                id: "preview:creator-pingpong".to_string(),
+                actor: fixture.creator.to_string(),
+                is_delegate: false,
+                actions: creator_actions.clone(),
+            },
+        )?;
+        let expected_pingpong_root = change_cob_content_root(&expected_pingpong)?;
+        let pingpong = update_change(
+            &fixture.repository,
+            &fixture.creator_keys,
+            &created.object_id,
+            CHANGE_ID,
+            &fixture.creator.to_string(),
+            &creator_actions,
+            &expected_pingpong_root,
+        )?;
+        assert_eq!(pingpong.actor, fixture.creator.to_string());
+        assert_eq!(pingpong.content_root, expected_pingpong_root);
         Ok(())
     }
 
