@@ -2,7 +2,6 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use cairn_core::{
@@ -397,13 +396,22 @@ fn check_invalid_policy_fixtures(fixtures: PathBuf) -> Result<(), Box<dyn Error>
         {
             continue;
         }
-        let output = Command::new("nickel")
-            .arg("export")
-            .arg("--format")
-            .arg("json")
-            .arg(&path)
-            .output()?;
-        if !output.status.success() {
+        let args = vec![
+            "export".to_string(),
+            "--format".to_string(),
+            "json".to_string(),
+            "--".to_string(),
+            path_string(&path),
+        ];
+        let output = crate::support::run_bounded_command(
+            "nickel",
+            &args,
+            None,
+            crate::support::DEFAULT_TOOL_TIMEOUT_MS,
+            crate::support::DEFAULT_STDOUT_MAX_BYTES,
+            crate::support::DEFAULT_STDERR_MAX_BYTES,
+        )?;
+        if !output.success {
             continue;
         }
         let Ok(value) = serde_json::from_slice::<Value>(&output.stdout) else {

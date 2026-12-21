@@ -1,8 +1,11 @@
 use cairn_core::blake3_hex;
 use serde_json::json;
-use std::{error::Error, path::Path, process::Command};
+use std::{error::Error, path::Path};
 
-use crate::support::{CapabilityRoot, CapabilityRootKind};
+use crate::support::{
+    path_string, run_bounded_command, CapabilityRoot, CapabilityRootKind, DEFAULT_STDERR_MAX_BYTES,
+    DEFAULT_STDOUT_MAX_BYTES, DEFAULT_TOOL_TIMEOUT_MS,
+};
 
 use super::model::{Class, Outcome, Report};
 
@@ -66,12 +69,19 @@ pub(super) fn real_rail_report(root: &Path, rail: &str) -> Report {
             };
         }
     };
-    let output = Command::new(exe).args(&args).current_dir(root).output();
+    let output = run_bounded_command(
+        &path_string(&exe),
+        &args,
+        Some(root),
+        DEFAULT_TOOL_TIMEOUT_MS,
+        DEFAULT_STDOUT_MAX_BYTES,
+        DEFAULT_STDERR_MAX_BYTES,
+    );
     match output {
         Ok(output) => rail_output_report(
             rail,
             &args,
-            output.status.code(),
+            output.exit_code,
             &output.stdout,
             &output.stderr,
         ),

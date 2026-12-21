@@ -83,7 +83,9 @@ pub(crate) fn has_flag(args: &[String], name: &str) -> bool {
 /// Reject stray positional tokens for commands whose arguments are all
 /// documented options. Call after option-name and value admission.
 const BOOLEAN_OPTIONS: &[&str] = &[
+    "--advisory",
     "--allow-mutations",
+    "--allow-probe-mutation",
     "--allow-valence-cache",
     "--check",
     "--execute",

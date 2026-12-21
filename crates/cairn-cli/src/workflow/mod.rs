@@ -956,6 +956,27 @@ mod tests {
         }
     }
 
+    fn workflow_status_value(
+        root: &Path,
+        change: &str,
+        schema_override: Option<&str>,
+        policy_path: &Path,
+    ) -> Result<Value, Box<dyn Error>> {
+        let policy = crate::support::load_policy_file(policy_path.to_path_buf())?;
+        workflow_status_value_with_policy(root, change, schema_override, &policy)
+    }
+
+    fn workflow_instructions_value(
+        root: &Path,
+        change: &str,
+        artifact_id: &str,
+        schema_override: Option<&str>,
+        policy_path: &Path,
+    ) -> Result<Value, Box<dyn Error>> {
+        let policy = crate::support::load_policy_file(policy_path.to_path_buf())?;
+        workflow_instructions_value_with_policy(root, change, artifact_id, schema_override, &policy)
+    }
+
     #[test]
     fn status_and_instructions_are_deterministic_and_read_only() -> Result<(), Box<dyn Error>> {
         // r[verify cairn.artifact_workflow_contract.cli.inspect]

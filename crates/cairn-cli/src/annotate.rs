@@ -7,7 +7,6 @@ use std::{
     error::Error,
     io,
     path::{Path, PathBuf},
-    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -253,14 +252,11 @@ fn observe_git_commits(root: &Path, refs: impl Iterator<Item = String>) -> BTree
             map.insert(r, false);
             continue;
         }
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["cat-file", "-t", oid])
-            .output()
-            .is_ok_and(|out| {
-                out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "commit"
-            });
+        let ok =
+            crate::support::run_bounded_git(root, &["cat-file", "-t", "--end-of-options", oid])
+                .is_ok_and(|out| {
+                    out.success && String::from_utf8_lossy(&out.stdout).trim() == "commit"
+                });
         map.insert(r, ok);
     }
     map

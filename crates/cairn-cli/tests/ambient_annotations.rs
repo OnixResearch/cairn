@@ -24,7 +24,7 @@ impl TempRepo {
                 NEXT_ID.fetch_add(1, Ordering::Relaxed)
             ));
         fs::create_dir_all(&path)?;
-        Ok(Self(path))
+        Ok(Self(fs::canonicalize(&path)?))
     }
 
     fn write(&self, rel: &str, contents: &str) -> Result<(), Box<dyn Error>> {
@@ -146,6 +146,8 @@ fn annotate_record_review_threads_close_and_mcp_parity() -> Result<(), Box<dyn E
         json_ok(&repo.run(&["--machine", "annotate", "threads", "--root", &root])?)?;
     let mcp_threads = json_ok(&repo.run(&[
         "mcp",
+        "--root",
+        &root,
         "--call",
         "cairn_annotate_threads",
         &json!({"root": &root}).to_string(),
@@ -159,6 +161,8 @@ fn annotate_record_review_threads_close_and_mcp_parity() -> Result<(), Box<dyn E
     let rev4 = json_ok(&repo.run(&["annotate", "review", "--root", &root])?)?;
     let mcp_review = json_ok(&repo.run(&[
         "mcp",
+        "--root",
+        &root,
         "--call",
         "cairn_annotate_review",
         &json!({"root": &root}).to_string(),

@@ -5,16 +5,39 @@
 // r[verify release_evidence.current_head_snapshot.validation]
 // r[verify release_evidence.current_head_staleness_guard.operator_docs]
 // r[verify release_evidence.current_head_staleness_guard.archive_ready]
-use std::{error::Error, path::PathBuf, process::Command};
+use std::{error::Error, path::PathBuf};
 
 use serde_json::{json, Value};
 
 use crate::support::{
     path_string, print_json, read_option, read_string_option, reject_positional_arguments,
-    reject_unknown_options, with_portable_content_hash_receipt, CapabilityRoot, CapabilityRootKind,
+    reject_unknown_options, run_bounded_git, with_portable_content_hash_receipt, CapabilityRoot,
+    CapabilityRootKind,
 };
 
 use super::common::release_evidence_issue;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct GitCommitOid(String);
+
+impl GitCommitOid {
+    fn parse(raw: &str) -> Result<Self, &'static str> {
+        if !(7..=40).contains(&raw.len()) {
+            return Err("commit OID must be 7 to 40 lowercase hex characters");
+        }
+        if !raw
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err("commit OID must contain only lowercase hexadecimal characters");
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CheckIndexMode {
@@ -114,7 +137,9 @@ pub(super) fn release_evidence_check_index_receipt(
     };
 
     let live_head = git_output(&root, &["rev-parse", "--short", "HEAD"]);
-    if live_head.is_none() {
+    let live_head_full = git_output(&root, &["rev-parse", "--verify", "HEAD"])
+        .filter(|oid| oid.len() == 40 && GitCommitOid::parse(oid).is_ok());
+    if live_head.is_none() || live_head_full.is_none() {
         issues.push(release_evidence_issue(
             "release_evidence.check_index.git_head_unavailable",
             "git.head",
@@ -126,16 +151,31 @@ pub(super) fn release_evidence_check_index_receipt(
     let payload_commit = parsed
         .as_ref()
         .map(|payload| payload.payload_commit.clone());
-    let payload_exists = payload_commit
-        .as_deref()
-        .map(|commit| {
-            git_command_success(
-                &root,
-                &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
-            )
+    let validated_payload_oid = match payload_commit.as_deref() {
+        Some(raw) => match GitCommitOid::parse(raw) {
+            Ok(oid) => Some(oid),
+            Err(reason) => {
+                issues.push(release_evidence_issue(
+                    "release_evidence.check_index.payload_commit_malformed",
+                    "payload.commit",
+                    "7 to 40 lowercase hexadecimal commit OID",
+                    reason,
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+
+    let resolved_payload_oid = validated_payload_oid
+        .as_ref()
+        .and_then(|oid| {
+            let spec = format!("{}^{{commit}}", oid.as_str());
+            git_output(&root, &["rev-parse", "--verify", "--end-of-options", &spec])
         })
-        .unwrap_or(false);
-    if payload_commit.is_some() && !payload_exists {
+        .filter(|oid| oid.len() == 40 && GitCommitOid::parse(oid).is_ok());
+    let payload_exists = resolved_payload_oid.is_some();
+    if validated_payload_oid.is_some() && !payload_exists {
         issues.push(release_evidence_issue(
             "release_evidence.check_index.payload_commit_missing",
             "payload.commit",
@@ -144,12 +184,22 @@ pub(super) fn release_evidence_check_index_receipt(
         ));
     }
 
-    let payload_ancestor_of_head = payload_commit
+    let payload_ancestor_of_head = resolved_payload_oid
         .as_deref()
-        .filter(|_| payload_exists)
-        .map(|commit| git_command_success(&root, &["merge-base", "--is-ancestor", commit, "HEAD"]))
+        .map(|oid| {
+            git_command_success(
+                &root,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    "--end-of-options",
+                    oid,
+                    "HEAD",
+                ],
+            )
+        })
         .unwrap_or(false);
-    if payload_commit.is_some() && payload_exists && !payload_ancestor_of_head {
+    if payload_exists && !payload_ancestor_of_head {
         issues.push(release_evidence_issue(
             "release_evidence.check_index.payload_not_ancestor",
             "payload.commit",
@@ -158,13 +208,10 @@ pub(super) fn release_evidence_check_index_receipt(
         ));
     }
 
-    let current_head_match = payload_commit
+    let current_head_match = resolved_payload_oid
         .as_deref()
-        .zip(live_head.as_deref())
-        .map(|(payload, head)| {
-            payload == head || head.starts_with(payload) || payload.starts_with(head)
-        })
-        .unwrap_or(false);
+        .zip(live_head_full.as_deref())
+        .is_some_and(|(payload_full, head_full)| payload_full == head_full);
     if mode == CheckIndexMode::CurrentHead && payload_commit.is_some() && !current_head_match {
         issues.push(release_evidence_issue(
             "release_evidence.check_index.stale_current_head",
@@ -309,22 +356,104 @@ fn parse_backticked_field(
 }
 
 fn git_output(root: &std::path::Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+    let output = run_bounded_git(root, args).ok()?;
+    if !output.success || output.stdout_truncated {
         return None;
     }
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 fn git_command_success(root: &std::path::Path, args: &[&str]) -> bool {
-    Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .map(|output| output.status.success())
+    run_bounded_git(root, args)
+        .map(|output| output.success)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn git_commit_oid_rejects_flag_injection_and_short_prefixes() {
+        assert!(GitCommitOid::parse("--exec=touch /tmp/pwn").is_err());
+        assert!(GitCommitOid::parse("-n").is_err());
+        assert!(GitCommitOid::parse("HEAD").is_err());
+        assert!(GitCommitOid::parse("abcdef").is_err());
+        assert!(GitCommitOid::parse("ABCDEF0").is_err());
+        assert!(GitCommitOid::parse("0123456789abcdef0123456789abcdef012345678").is_err());
+        assert!(GitCommitOid::parse("0123456").is_ok());
+        assert!(GitCommitOid::parse("0123456789abcdef0123456789abcdef01234567").is_ok());
+    }
+
+    #[test]
+    fn check_index_rejects_flag_injection_and_short_prefix_spoofing() {
+        let dir = crate::support::create_private_temp_dir("cairn-check-index-sec")
+            .expect("create private temp dir");
+        let run = |args: &[&str]| {
+            let out = run_bounded_git(&dir, args).expect("git exec");
+            assert!(
+                out.success,
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        run(&["init"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        std::fs::write(dir.join("file.txt"), "hello\n").expect("write file");
+        run(&["add", "file.txt"]);
+        run(&["commit", "-m", "init"]);
+        let full_head = run(&["rev-parse", "HEAD"]);
+        let short_prefix = &full_head[..4];
+
+        let flag_index = dir.join("current-head-flag.md");
+        std::fs::write(
+            &flag_index,
+            "# Current-Head Release Evidence\n\n- Payload commit: `--exec=sh`\n- Branch: `main`\n- Worktree clean: `true`\n- Upstream: `origin/main`\n- Ahead/behind: `0 0`\n",
+        )
+        .expect("write flag index");
+        let flag_receipt = release_evidence_check_index_receipt_for_path(dir.clone(), flag_index);
+        assert_eq!(flag_receipt["valid"], Value::Bool(false));
+        assert_eq!(flag_receipt["payload_exists"], Value::Bool(false));
+        assert_eq!(flag_receipt["current_head_match"], Value::Bool(false));
+        assert!(flag_receipt["issues"]
+            .as_array()
+            .expect("issues")
+            .iter()
+            .any(|issue| issue["code"] == "release_evidence.check_index.payload_commit_malformed"));
+
+        let short_index = dir.join("current-head-short.md");
+        std::fs::write(
+            &short_index,
+            format!(
+                "# Current-Head Release Evidence\n\n- Payload commit: `{short_prefix}`\n- Branch: `main`\n- Worktree clean: `true`\n- Upstream: `origin/main`\n- Ahead/behind: `0 0`\n"
+            ),
+        )
+        .expect("write short index");
+        let short_receipt = release_evidence_check_index_receipt_for_path(dir.clone(), short_index);
+        assert_eq!(short_receipt["valid"], Value::Bool(false));
+        assert_eq!(short_receipt["current_head_match"], Value::Bool(false));
+        assert!(short_receipt["issues"]
+            .as_array()
+            .expect("issues")
+            .iter()
+            .any(|issue| issue["code"] == "release_evidence.check_index.payload_commit_malformed"));
+
+        let exact_index = dir.join("current-head-exact.md");
+        std::fs::write(
+            &exact_index,
+            format!(
+                "# Current-Head Release Evidence\n\n- Payload commit: `{}`\n- Branch: `main`\n- Worktree clean: `true`\n- Upstream: `origin/main`\n- Ahead/behind: `0 0`\n",
+                &full_head[..7]
+            ),
+        )
+        .expect("write exact index");
+        let exact_receipt = release_evidence_check_index_receipt_for_path(dir.clone(), exact_index);
+        assert_eq!(exact_receipt["valid"], Value::Bool(true));
+        assert_eq!(exact_receipt["current_head_match"], Value::Bool(true));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

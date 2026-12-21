@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 mod args;
 mod capability;
+mod exec;
 mod layout;
 mod mutation;
 pub(crate) mod observation_budget;
@@ -83,6 +84,10 @@ pub(crate) use args::{
     reject_unknown_options_with_flags, reject_unknown_options_with_repeats, require_string_option,
 };
 pub(crate) use capability::{CapabilityDirEntry, CapabilityRoot, CapabilityRootKind};
+pub(crate) use exec::{
+    create_private_temp_dir, create_private_temp_dir_in, run_bounded_command, run_bounded_git,
+    BoundedExecResult, DEFAULT_STDERR_MAX_BYTES, DEFAULT_STDOUT_MAX_BYTES, DEFAULT_TOOL_TIMEOUT_MS,
+};
 pub(crate) use layout::{
     default_policy_path, detect_layout, load_policy_file, load_policy_file_with_budget,
     load_policy_hash, load_policy_or_builtin_default, reject_legacy_only_lifecycle_root,

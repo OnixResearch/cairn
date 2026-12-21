@@ -23,13 +23,13 @@ pub(crate) fn run_validate(
     reject_unknown_options_with_repeats(
         &args,
         &["--root", "--policy", "--cross-repo-evidence"],
-        &["--strict"],
+        &["--strict", "--advisory"],
         &["--cross-repo-evidence"],
     )?;
     reject_positional_arguments(&args)?;
     let root = read_option(args.clone(), "--root", ".");
     let selected_policy = crate::project_policy::load(&root, &args)?;
-    let is_strict = has_flag(&args, "--strict");
+    let fail_closed = validate_should_fail_closed(&args);
     let cross_repo_evidence = read_repeated_path_options(&args, "--cross-repo-evidence");
     let mut value =
         validation_with_policy(root.clone(), &selected_policy.policy, &cross_repo_evidence)?;
@@ -42,10 +42,14 @@ pub(crate) fn run_validate(
         invocation,
     );
     print_json(receipt.clone())?;
-    if is_strict && receipt["valid"].as_bool() != Some(true) {
+    if fail_closed && receipt["valid"].as_bool() != Some(true) {
         return Err("validation failed".into());
     }
     Ok(())
+}
+
+fn validate_should_fail_closed(args: &[String]) -> bool {
+    !has_flag(args, "--advisory") || has_flag(args, "--strict")
 }
 
 pub(crate) fn cairn_validation_receipt(
@@ -180,4 +184,20 @@ pub(crate) fn validation_with_policy(
         }
     }
     Ok(receipt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_should_fail_closed;
+
+    #[test]
+    fn validate_fails_closed_by_default_and_honors_advisory_opt_out() {
+        assert!(validate_should_fail_closed(&[]));
+        assert!(validate_should_fail_closed(&["--strict".to_string()]));
+        assert!(!validate_should_fail_closed(&["--advisory".to_string()]));
+        assert!(validate_should_fail_closed(&[
+            "--advisory".to_string(),
+            "--strict".to_string()
+        ]));
+    }
 }

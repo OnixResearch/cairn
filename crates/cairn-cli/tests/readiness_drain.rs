@@ -181,7 +181,15 @@ fn readiness_view_orders_dependencies_and_withholds_blocked_work() -> Result<(),
     fs::remove_dir_all(&demo)?;
 
     let request = json!({"root": root, "view": "readiness"}).to_string();
-    let view = run_json(&["mcp", "--call", "cairn_drain_plan", &request])?;
+    let root_text = root.to_string_lossy().into_owned();
+    let view = run_json(&[
+        "mcp",
+        "--root",
+        &root_text,
+        "--call",
+        "cairn_drain_plan",
+        &request,
+    ])?;
     let projected = &view["structuredContent"];
     assert_eq!(projected["view"], "readiness");
     let dependent_projection = projected["changes"]

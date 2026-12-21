@@ -666,7 +666,10 @@ EOF
 "#,
     )?;
     let mock_lean_ok = workdir.join("mock-lean-ok.sh");
-    write_executable_script(&mock_lean_ok, "#!/bin/sh\ntest -f \"$1\"\nexit 0\n")?;
+    write_executable_script(
+        &mock_lean_ok,
+        "#!/bin/sh\nif [ \"$1\" = \"--\" ]; then shift; fi\ntest -f \"$1\"\nexit 0\n",
+    )?;
 
     let mock_out_dir = workdir.join("mock-out");
     let verified = run_json_in(

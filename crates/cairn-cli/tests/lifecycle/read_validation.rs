@@ -161,7 +161,16 @@ fn validate_rejects_weak_ears_style_specs() -> Result<(), Box<dyn Error>> {
         "# Weak Spec\n\n## Requirements\n\n### Requirement: Weak prose\nThis feature works.\n\n#### Scenario: Missing when\n- GIVEN a precondition\n- THEN an outcome occurs\n",
     )?;
     let root_text = root.to_str().ok_or("utf8 temp root")?;
-    let value = run_json(&["validate", "--root", root_text])?;
+    let output = crate::support::cairn()
+        .args(["validate", "--root", root_text])
+        .output()?;
+    assert!(
+        !output.status.success(),
+        "validate must fail closed by default on weak EARS-style specs"
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let advisory = run_json(&["validate", "--root", root_text, "--advisory"])?;
+    assert_eq!(advisory["valid"], false);
     assert_eq!(value["valid"], false);
     let issues = value["spec_issues"].as_array().ok_or("spec issues")?;
     assert_eq!(issues.len(), 4);

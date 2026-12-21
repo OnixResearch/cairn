@@ -4,7 +4,6 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
 };
 
 use cairn_core::{
@@ -724,19 +723,22 @@ fn launch_exact_argv(argv: &[String]) -> Result<ProcessObservation, Box<dyn Erro
     let (executable, arguments) = argv
         .split_first()
         .ok_or("lifecycle_store.workset.invalid: opener argv is empty")?;
-    let status = Command::new(executable).args(arguments).status()?;
-    Ok(process_observation(argv, status))
-}
-
-fn process_observation(argv: &[String], status: ExitStatus) -> ProcessObservation {
-    ProcessObservation {
+    let output = crate::support::run_bounded_command(
+        executable,
+        arguments,
+        None,
+        crate::support::DEFAULT_TOOL_TIMEOUT_MS,
+        crate::support::DEFAULT_STDOUT_MAX_BYTES,
+        crate::support::DEFAULT_STDERR_MAX_BYTES,
+    )?;
+    Ok(ProcessObservation {
         schema: PROCESS_OBSERVATION_SCHEMA,
         launched: true,
         argv: argv.to_vec(),
-        success: status.success(),
-        exit_code: status.code(),
-        terminated_without_exit_code: status.code().is_none(),
-    }
+        success: output.success,
+        exit_code: output.exit_code,
+        terminated_without_exit_code: output.exit_code.is_none(),
+    })
 }
 
 fn command_receipt(

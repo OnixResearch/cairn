@@ -414,16 +414,34 @@ fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result
         .arg("--policy")
         .arg(&policy_path)
         .output()?;
-    assert!(cli_val_fail.status.success());
+    assert!(
+        !cli_val_fail.status.success(),
+        "cairn validate must fail closed on policy budget failure"
+    );
     let cli_val_fail_json: Value = serde_json::from_slice(&cli_val_fail.stdout)?;
 
-    let mcp_val_input = serde_json::json!({
+    // Client-supplied MCP `policy` overrides must be rejected; server policy comes from CAIRN_POLICY / project policy.
+    let mcp_override_attempt = serde_json::json!({
         "root": dir.path(),
         "policy": policy_path,
     })
     .to_string();
+    let mcp_override_out = cairn()
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_validate", &mcp_override_attempt])
+        .output()?;
+    assert!(!mcp_override_out.status.success());
+
+    let mcp_val_input = serde_json::json!({
+        "root": dir.path(),
+    })
+    .to_string();
     let mcp_val_fail = cairn()
-        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .env("CAIRN_POLICY", &policy_path)
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_validate", &mcp_val_input])
         .output()?;
     assert!(mcp_val_fail.status.success());
     let mcp_val_fail_json: Value = serde_json::from_slice(&mcp_val_fail.stdout)?;
@@ -448,13 +466,15 @@ fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result
 
     let mcp_gate_input = serde_json::json!({
         "root": dir.path(),
-        "policy": policy_path,
         "change": "cross-repo-ceremony",
         "stage": "proposal",
     })
     .to_string();
     let mcp_gate_fail = cairn()
-        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .env("CAIRN_POLICY", &policy_path)
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_gate", &mcp_gate_input])
         .output()?;
     assert!(mcp_gate_fail.status.success());
     let mcp_gate_fail_json: Value = serde_json::from_slice(&mcp_gate_fail.stdout)?;
@@ -489,7 +509,10 @@ fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result
     let cli_val_pass_json: Value = serde_json::from_slice(&cli_val_pass.stdout)?;
 
     let mcp_val_pass = cairn()
-        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .env("CAIRN_POLICY", &policy_path)
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_validate", &mcp_val_input])
         .output()?;
     assert!(mcp_val_pass.status.success());
     let mcp_val_pass_json: Value = serde_json::from_slice(&mcp_val_pass.stdout)?;
@@ -515,7 +538,10 @@ fn cli_and_mcp_agree_on_capability_payload_budget_rejection_and_pass() -> Result
     let cli_gate_pass_json: Value = serde_json::from_slice(&cli_gate_pass.stdout)?;
 
     let mcp_gate_pass = cairn()
-        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .env("CAIRN_POLICY", &policy_path)
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_gate", &mcp_gate_input])
         .output()?;
     assert!(mcp_gate_pass.status.success());
     let mcp_gate_pass_json: Value = serde_json::from_slice(&mcp_gate_pass.stdout)?;
@@ -599,12 +625,17 @@ fn cli_and_mcp_agree_on_installed_project_policy_without_policy_arg() -> Result<
         .args(["validate", "--root"])
         .arg(dir.path())
         .output()?;
-    assert!(cli_val.status.success());
+    assert!(
+        !cli_val.status.success(),
+        "cairn validate must fail closed when project policy rejects a change"
+    );
     let cli_val_json: Value = serde_json::from_slice(&cli_val.stdout)?;
 
     let mcp_val_input = serde_json::json!({ "root": dir.path() }).to_string();
     let mcp_val = cairn()
-        .args(["mcp", "--call", "cairn_validate", &mcp_val_input])
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_validate", &mcp_val_input])
         .output()?;
     assert!(mcp_val.status.success());
     let mcp_val_json: Value = serde_json::from_slice(&mcp_val.stdout)?;
@@ -642,7 +673,9 @@ fn cli_and_mcp_agree_on_installed_project_policy_without_policy_arg() -> Result<
     })
     .to_string();
     let mcp_gate = cairn()
-        .args(["mcp", "--call", "cairn_gate", &mcp_gate_input])
+        .args(["mcp", "--root"])
+        .arg(dir.path())
+        .args(["--call", "cairn_gate", &mcp_gate_input])
         .output()?;
     assert!(mcp_gate.status.success());
     let mcp_gate_json: Value = serde_json::from_slice(&mcp_gate.stdout)?;

@@ -49,7 +49,14 @@ fn completion_and_stale_missing_and_symlink_controls() -> Result<(), Box<dyn Err
             "contract": "contract.json", "results": "results.json", "subject_hash": subject});
         let mcp_output = Command::new(env!("CARGO_BIN_EXE_cairn"))
             .current_dir(&source)
-            .args(["mcp", "--call", "cairn_readiness", &mcp_input.to_string()])
+            .args([
+                "mcp",
+                "--root",
+                temporary.to_str().ok_or("root")?,
+                "--call",
+                "cairn_readiness",
+                &mcp_input.to_string(),
+            ])
             .output()?;
         assert!(mcp_output.status.success());
         let mcp: Value = serde_json::from_slice(&mcp_output.stdout)?;
@@ -99,6 +106,8 @@ fn completion_and_stale_missing_and_symlink_controls() -> Result<(), Box<dyn Err
             .current_dir(&source)
             .args([
                 "mcp",
+                "--root",
+                temporary.to_str().ok_or("root")?,
                 "--call",
                 "cairn_readiness",
                 &compact_input.to_string(),

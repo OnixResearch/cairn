@@ -1,15 +1,25 @@
-use std::{error::Error, fs, path::PathBuf, process::Command};
+use std::{
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+};
 
-use cairn_core::{blake3_hex, KamaciteDomainTypesInventory, ValenceVerificationCache};
+use cairn_core::{
+    blake3_hex, KamaciteDomainTypesInventory, ValenceContractCacheMatch, ValenceVerificationCache,
+};
 use serde_json::json;
 
 use crate::support::{
-    detect_layout, has_flag, path_string, print_json, read_option, read_string_option,
-    reject_positional_arguments, reject_unknown_options_with_flags, scan_repo,
+    create_private_temp_dir, detect_layout, has_flag, path_string, print_json,
+    read_bounded_text_no_symlink, read_option, read_string_option, reject_positional_arguments,
+    reject_unknown_options_with_flags, run_bounded_command, scan_repo, CapabilityRoot,
+    CapabilityRootKind, DEFAULT_STDERR_MAX_BYTES, DEFAULT_STDOUT_MAX_BYTES,
+    DEFAULT_TOOL_TIMEOUT_MS,
 };
 
 const VERIFY_CONTRACTS_SCHEMA_V1: &str = "cairn.verify-contracts.v1";
 const DOMAIN_TYPES_LEAN_FILE: &str = "DomainTypesEquiv.lean";
+const MAX_CONTRACT_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
 struct VerifyContractsReport {
     change: String,
@@ -93,11 +103,15 @@ pub(super) fn run_change_verify_contracts(
     let explicit_out_dir = read_string_option(&args, "--out-dir").map(PathBuf::from);
     let require_contracts = has_flag(&args, "--require-contracts");
     let json_output = has_flag(&args, "--json");
-    let allow_valence_cache = has_flag(&args, "--allow-valence-cache");
+    let _allow_valence_cache_compat = has_flag(&args, "--allow-valence-cache");
     let valence_cache = match read_string_option(&args, "--valence-cache") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_CONTRACT_INPUT_BYTES,
+                "valence verification cache",
+            )
+            .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
             let cache = ValenceVerificationCache::from_json_str(&text)
                 .map_err(|err| format!("valence_cache ({path}): {err}"))?;
             Some(cache)
@@ -106,7 +120,7 @@ pub(super) fn run_change_verify_contracts(
     };
 
     let selected = detect_layout(&root);
-    let status = scan_repo(root, selected.layout)?;
+    let status = scan_repo(root.clone(), selected.layout)?;
     let Some(change_status) = status
         .changes
         .iter()
@@ -144,57 +158,80 @@ pub(super) fn run_change_verify_contracts(
     }
 
     if let Some(cache) = &valence_cache {
+        let repo_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, &root)?;
         let mut contract_hashes = Vec::with_capacity(contracts.len());
         for contract in contracts {
-            let bytes = fs::read(contract)
+            let bytes = repo_root
+                .read_bounded_path(Path::new(contract), MAX_CONTRACT_INPUT_BYTES)
                 .map_err(|err| format!("failed to read executable contract {contract}: {err}"))?;
             contract_hashes.push(blake3_hex(&bytes));
         }
-        let cache_match = cache.match_contracts(&contract_hashes);
-        let lean_satisfied = lean_bin.is_none() || cache_match.lean_verified || allow_valence_cache;
-        if cache_match.cache_hit && lean_satisfied {
-            let report = VerifyContractsReport {
-                change: change.to_string(),
-                passed: true,
-                contracts_verified: contracts.len(),
-                types_generated: Vec::new(),
-                lean_verified: cache_match.lean_verified,
-                cache_hit: true,
-                provenance_badges: cache_match.provenance_badges,
-                receipt_path: None,
-                diagnostics: Vec::new(),
-            };
-            report.emit(json_output)?;
-            return Ok(());
+        match evaluate_valence_cache_for_contracts(cache, &contract_hashes, lean_bin.is_some()) {
+            Err(refuted_diag) => {
+                let report = VerifyContractsReport {
+                    change: change.to_string(),
+                    passed: false,
+                    contracts_verified: 0,
+                    types_generated: Vec::new(),
+                    lean_verified: false,
+                    cache_hit: false,
+                    provenance_badges: Vec::new(),
+                    receipt_path: None,
+                    diagnostics: vec![refuted_diag],
+                };
+                report.emit(json_output)?;
+                return Err(format!("contract verification failed for change '{change}'").into());
+            }
+            Ok(Some(cache_match)) => {
+                let report = VerifyContractsReport {
+                    change: change.to_string(),
+                    passed: true,
+                    contracts_verified: contracts.len(),
+                    types_generated: Vec::new(),
+                    lean_verified: cache_match.lean_verified,
+                    cache_hit: true,
+                    provenance_badges: cache_match.provenance_badges,
+                    receipt_path: None,
+                    diagnostics: Vec::new(),
+                };
+                report.emit(json_output)?;
+                return Ok(());
+            }
+            Ok(None) => {}
         }
     }
 
-    let out_dir = match explicit_out_dir {
-        Some(dir) => dir,
-        None => std::env::temp_dir().join(format!(
-            "cairn-verify-contracts-{}-{change}",
-            std::process::id()
-        )),
+    let (out_dir, cleanup_scratch) = match explicit_out_dir {
+        Some(dir) => {
+            CapabilityRoot::open_or_create(CapabilityRootKind::Repository, &dir).map_err(
+                |err| {
+                    format!(
+                        "failed to create verify-contracts output directory {}: {err}",
+                        dir.display()
+                    )
+                },
+            )?;
+            (dir, false)
+        }
+        None => (
+            create_private_temp_dir("cairn-verify-contracts").map_err(|err| {
+                format!("failed to create verify-contracts scratch directory: {err}")
+            })?,
+            true,
+        ),
     };
-    fs::create_dir_all(&out_dir).map_err(|err| {
-        format!(
-            "failed to create verify-contracts output directory {}: {err}",
-            out_dir.display()
-        )
-    })?;
     let receipt_file = out_dir.join("receipt.json");
     let receipt_path_str = path_string(&receipt_file);
 
-    let mut command = Command::new(&kamacite_bin);
-    command.arg("generate-domain-types");
+    let mut kamacite_args = vec!["generate-domain-types".to_string()];
     for contract in contracts {
-        command.arg("--file").arg(contract);
+        kamacite_args.push("--file".to_string());
+        kamacite_args.push(contract.clone());
     }
-    command
-        .arg("--out-dir")
-        .arg(&out_dir)
-        .arg("--receipt-out")
-        .arg(&receipt_file);
+    kamacite_args.push("--out-dir".to_string());
+    kamacite_args.push(path_string(&out_dir));
+    kamacite_args.push("--receipt-out".to_string());
+    kamacite_args.push(receipt_path_str.clone());
 
     let mut diagnostics = Vec::new();
     let mut types_generated = Vec::new();
@@ -202,19 +239,25 @@ pub(super) fn run_change_verify_contracts(
     let mut lean_verified = false;
     let mut passed = false;
 
-    match command.output() {
+    match run_bounded_command(
+        &kamacite_bin,
+        &kamacite_args,
+        None,
+        DEFAULT_TOOL_TIMEOUT_MS,
+        DEFAULT_STDOUT_MAX_BYTES,
+        DEFAULT_STDERR_MAX_BYTES,
+    ) {
         Err(err) => {
             diagnostics.push(format!(
                 "failed to execute kamacite binary '{kamacite_bin}': {err}"
             ));
         }
         Ok(output) => {
-            if !output.status.success() {
+            if !output.success {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
                 let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
                 let code = output
-                    .status
-                    .code()
+                    .exit_code
                     .map_or_else(|| "terminated by signal".to_string(), |c| c.to_string());
                 diagnostics.push(format!(
                     "kamacite generate-domain-types exited with status {code}"
@@ -225,13 +268,21 @@ pub(super) fn run_change_verify_contracts(
                 if !stdout.is_empty() {
                     diagnostics.push(format!("kamacite stdout: {stdout}"));
                 }
-                if let Ok(receipt_text) = fs::read_to_string(&receipt_file) {
+                if let Ok(receipt_text) = read_bounded_text_no_symlink(
+                    &receipt_file,
+                    MAX_CONTRACT_INPUT_BYTES,
+                    "kamacite receipt",
+                ) {
                     if let Err(err) = KamaciteDomainTypesInventory::from_json_str(&receipt_text) {
                         diagnostics.push(err);
                     }
                 }
             } else {
-                match fs::read_to_string(&receipt_file) {
+                match read_bounded_text_no_symlink(
+                    &receipt_file,
+                    MAX_CONTRACT_INPUT_BYTES,
+                    "kamacite receipt",
+                ) {
                     Err(err) => {
                         diagnostics.push(format!(
                             "failed to read kamacite receipt {}: {err}",
@@ -263,14 +314,23 @@ pub(super) fn run_change_verify_contracts(
                                         ));
                                         passed = false;
                                     } else {
-                                        match Command::new(&lean_path).arg(&lean_file).output() {
+                                        let lean_args =
+                                            vec!["--".to_string(), path_string(&lean_file)];
+                                        match run_bounded_command(
+                                            &lean_path,
+                                            &lean_args,
+                                            None,
+                                            DEFAULT_TOOL_TIMEOUT_MS,
+                                            DEFAULT_STDOUT_MAX_BYTES,
+                                            DEFAULT_STDERR_MAX_BYTES,
+                                        ) {
                                             Err(err) => {
                                                 diagnostics.push(format!(
                                                     "failed to execute lean binary '{lean_path}': {err}"
                                                 ));
                                                 passed = false;
                                             }
-                                            Ok(lean_out) if lean_out.status.success() => {
+                                            Ok(lean_out) if lean_out.success => {
                                                 lean_verified = true;
                                             }
                                             Ok(lean_out) => {
@@ -282,7 +342,7 @@ pub(super) fn run_change_verify_contracts(
                                                     String::from_utf8_lossy(&lean_out.stdout)
                                                         .trim()
                                                         .to_string();
-                                                let code = lean_out.status.code().map_or_else(
+                                                let code = lean_out.exit_code.map_or_else(
                                                     || "terminated by signal".to_string(),
                                                     |c| c.to_string(),
                                                 );
@@ -311,7 +371,10 @@ pub(super) fn run_change_verify_contracts(
         }
     }
 
-    let receipt_path = receipt_file.is_file().then_some(receipt_path_str);
+    let receipt_path = (!cleanup_scratch && receipt_file.is_file()).then_some(receipt_path_str);
+    if cleanup_scratch {
+        let _ = fs::remove_dir_all(&out_dir);
+    }
     let report = VerifyContractsReport {
         change: change.to_string(),
         passed,
@@ -328,5 +391,119 @@ pub(super) fn run_change_verify_contracts(
         Ok(())
     } else {
         Err(format!("contract verification failed for change '{change}'").into())
+    }
+}
+
+fn find_refuted_cache_entry(
+    cache: &ValenceVerificationCache,
+    contract_hashes: &[String],
+) -> Option<String> {
+    let mut target_hashes: Vec<String> = contract_hashes.to_vec();
+    if contract_hashes.len() > 1 {
+        let mut sorted = contract_hashes.to_vec();
+        sorted.sort();
+        target_hashes.push(blake3_hex(sorted.join("\n").as_bytes()));
+    }
+    for (key, entry) in &cache.entries {
+        if !entry.verdict.eq_ignore_ascii_case("refuted") {
+            continue;
+        }
+        if target_hashes.iter().any(|hash| {
+            entry.canonical_fn_blake3 == *hash
+                || (!entry.contract_hash.is_empty() && entry.contract_hash == *hash)
+        }) {
+            return Some(key.clone());
+        }
+    }
+    None
+}
+
+fn evaluate_valence_cache_for_contracts(
+    cache: &ValenceVerificationCache,
+    contract_hashes: &[String],
+    lean_requested: bool,
+) -> Result<Option<ValenceContractCacheMatch>, String> {
+    if let Some(refuted_key) = find_refuted_cache_entry(cache, contract_hashes) {
+        return Err(format!(
+            "valence verification cache records a refuted verdict for entry '{refuted_key}'"
+        ));
+    }
+    let cache_match = cache.match_contracts(contract_hashes);
+    let lean_satisfied = !lean_requested || cache_match.lean_verified;
+    if cache_match.cache_hit && lean_satisfied {
+        Ok(Some(cache_match))
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cairn_core::ValenceCacheEntry;
+    use std::collections::BTreeMap;
+
+    fn sample_entry(
+        hash: &str,
+        verifier_kind: &str,
+        verdict: &str,
+        badge: &str,
+    ) -> ValenceCacheEntry {
+        ValenceCacheEntry {
+            schema: None,
+            key_hash: String::new(),
+            canonical_fn_blake3: hash.to_string(),
+            contract_hash: hash.to_string(),
+            policy_hash: String::new(),
+            verifier_kind: verifier_kind.to_string(),
+            verifier_version: String::new(),
+            verdict: verdict.to_string(),
+            proof_artifact_hash: None,
+            provenance_badge: badge.to_string(),
+            observed_repos: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn valence_cache_cannot_bypass_lean_when_not_lean_verified() {
+        let hash = blake3_hex(b"{ X = String }");
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "kamacite-only".to_string(),
+            sample_entry(&hash, "kamacite", "verified", "✓ Kamacite contract"),
+        );
+        let cache = ValenceVerificationCache {
+            schema: "valence.verification-cache.v1".to_string(),
+            entries,
+        };
+        assert!(
+            evaluate_valence_cache_for_contracts(&cache, &[hash.clone()], false)
+                .expect("no refute")
+                .is_some()
+        );
+        assert!(evaluate_valence_cache_for_contracts(&cache, &[hash], true)
+            .expect("no refute")
+            .is_none());
+    }
+
+    #[test]
+    fn valence_cache_rejects_refuted_entry_even_with_verified_sibling() {
+        let hash = blake3_hex(b"{ X = String }");
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "verified-entry".to_string(),
+            sample_entry(&hash, "lean4_proof", "verified", "✓ Lean 4 proved"),
+        );
+        entries.insert(
+            "refuted-entry".to_string(),
+            sample_entry(&hash, "lean4_proof", "refuted", "✗ Lean 4 refuted"),
+        );
+        let cache = ValenceVerificationCache {
+            schema: "valence.verification-cache.v1".to_string(),
+            entries,
+        };
+        let err = evaluate_valence_cache_for_contracts(&cache, &[hash], true)
+            .expect_err("refuted entry must fail closed");
+        assert!(err.contains("refuted"));
     }
 }

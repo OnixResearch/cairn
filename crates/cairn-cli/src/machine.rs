@@ -1,8 +1,6 @@
 use std::{
-    io::{self, Read, Write},
+    io::{self, Write},
     path::PathBuf,
-    process::{Command, Stdio},
-    thread,
 };
 
 use cairn_core::{
@@ -17,6 +15,7 @@ use crate::support::{default_policy_path, load_policy_file};
 pub(crate) const MACHINE_BOOTSTRAP_POLICY_STATUS: u8 = 4;
 pub(crate) const MACHINE_HOST_OUTPUT_STATUS: u8 = 70;
 const MACHINE_ENVELOPE_OVERHEAD_BYTES: usize = 64 * 1_024;
+#[cfg(test)]
 const INITIAL_CAPTURE_CAPACITY: usize = 8 * 1_024;
 const JSON_FORMAT: &str = "json";
 
@@ -370,48 +369,45 @@ fn execute_child(
     args: &[String],
     bounds: &MachineContractBounds,
 ) -> Result<ChildObservation, ()> {
-    let mut child = Command::new(executable)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| ())?;
-    let Some(stdout) = child.stdout.take() else {
-        terminate_child(&mut child);
+    let output = crate::support::run_bounded_command(
+        &crate::support::path_string(&executable),
+        args,
+        None,
+        crate::support::DEFAULT_TOOL_TIMEOUT_MS,
+        bounds.max_stdout_bytes,
+        bounds.max_stderr_bytes,
+    )
+    .map_err(|_| ())?;
+    if output.timed_out {
         return Err(());
-    };
-    let Some(stderr) = child.stderr.take() else {
-        terminate_child(&mut child);
-        return Err(());
-    };
-    let stdout_bound = bounds.max_stdout_bytes;
-    let stderr_bound = bounds.max_stderr_bytes;
-    let stdout_reader = thread::spawn(move || read_bounded(stdout, stdout_bound));
-    let stderr_reader = thread::spawn(move || read_bounded(stderr, stderr_bound));
-    let status = match child.wait() {
-        Ok(status) => status,
-        Err(_) => {
-            terminate_child(&mut child);
-            return Err(());
-        }
-    };
-    let stdout = stdout_reader.join().map_err(|_| ())?.map_err(|_| ())?;
-    let stderr = stderr_reader.join().map_err(|_| ())?.map_err(|_| ())?;
-    let process_status = status.code().and_then(admit_process_status);
+    }
+    let stdout_exceeded = output.stdout_truncated || output.stdout.len() > bounds.max_stdout_bytes;
+    let stderr_exceeded = output.stderr_truncated || output.stderr.len() > bounds.max_stderr_bytes;
+    let mut stdout_bytes = output.stdout;
+    if stdout_bytes.len() > bounds.max_stdout_bytes {
+        stdout_bytes.truncate(bounds.max_stdout_bytes);
+    }
+    let mut stderr_bytes = output.stderr;
+    if stderr_bytes.len() > bounds.max_stderr_bytes {
+        stderr_bytes.truncate(bounds.max_stderr_bytes);
+    }
+    let process_status = output.exit_code.and_then(admit_process_status);
     Ok(ChildObservation {
-        stdout,
-        stderr,
+        stdout: BoundedBytes {
+            bytes: stdout_bytes,
+            exceeded: stdout_exceeded,
+        },
+        stderr: BoundedBytes {
+            bytes: stderr_bytes,
+            exceeded: stderr_exceeded,
+        },
         process_status,
     })
 }
 
-fn terminate_child(child: &mut std::process::Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-fn read_bounded(mut reader: impl Read, maximum: usize) -> io::Result<BoundedBytes> {
+#[cfg(test)]
+fn read_bounded(mut reader: impl io::Read, maximum: usize) -> io::Result<BoundedBytes> {
+    use std::io::Read as _;
     let read_limit = maximum.checked_add(1).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

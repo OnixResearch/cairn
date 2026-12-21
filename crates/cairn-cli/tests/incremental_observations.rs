@@ -76,9 +76,13 @@ fn run_failure(cwd: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
 }
 
 fn mcp_call(cwd: &Path, arguments: Value) -> Result<Value, Box<dyn Error>> {
-    let output = Command::new(env!("CARGO_BIN_EXE_cairn"))
-        .current_dir(cwd)
-        .args(["mcp", "--call", "cairn_observe", &arguments.to_string()])
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cairn"));
+    cmd.current_dir(cwd).arg("mcp");
+    if let Some(root) = arguments.get("root").and_then(Value::as_str) {
+        cmd.args(["--root", root]);
+    }
+    let output = cmd
+        .args(["--call", "cairn_observe", &arguments.to_string()])
         .output()?;
     assert!(
         output.status.success(),
@@ -756,6 +760,8 @@ fn mcp_inline_and_declared_prior_paths_match_cli_semantics() -> Result<(), Box<d
         .current_dir(repo_root())
         .args([
             "mcp",
+            "--root",
+            &root_text,
             "--call",
             "cairn_observe",
             &json!({

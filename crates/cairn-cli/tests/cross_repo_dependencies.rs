@@ -326,7 +326,12 @@ fn absent_or_unsafe_evidence_blocks_without_mutation() -> Result<(), Box<dyn Err
     let before = fs::read(&accepted)?;
     let root_text = fixture.to_str().ok_or("fixture path")?;
 
-    let validation = run_json(cairn().args(["validate", "--root", root_text]))?;
+    let validation_out = cairn().args(["validate", "--root", root_text]).output()?;
+    assert!(
+        !validation_out.status.success(),
+        "cairn validate must fail closed by default when cross-repo evidence is missing"
+    );
+    let validation: Value = serde_json::from_slice(&validation_out.stdout)?;
     assert_eq!(validation["valid"], false);
     assert_eq!(
         validation["cross_repo_dependencies"][0]["report"]["rows"][0]["status"],
@@ -354,13 +359,20 @@ fn absent_or_unsafe_evidence_blocks_without_mutation() -> Result<(), Box<dyn Err
     let mut unsafe_summary: Value = serde_json::from_slice(&fs::read(&evidence)?)?;
     unsafe_summary["diagnostic_summary"] = json!("token=raw-secret");
     fs::write(&evidence, serde_json::to_vec_pretty(&unsafe_summary)?)?;
-    let unsafe_receipt = run_json(cairn().args([
-        "validate",
-        "--root",
-        root_text,
-        "--cross-repo-evidence",
-        evidence.to_str().ok_or("evidence path")?,
-    ]))?;
+    let unsafe_out = cairn()
+        .args([
+            "validate",
+            "--root",
+            root_text,
+            "--cross-repo-evidence",
+            evidence.to_str().ok_or("evidence path")?,
+        ])
+        .output()?;
+    assert!(
+        !unsafe_out.status.success(),
+        "cairn validate must fail closed by default when cross-repo evidence is unsafe"
+    );
+    let unsafe_receipt: Value = serde_json::from_slice(&unsafe_out.stdout)?;
     assert_eq!(unsafe_receipt["valid"], false);
     let rendered = serde_json::to_string(&unsafe_receipt["cross_repo_dependencies"])?;
     assert!(rendered.contains("cross_repo_dependency.diagnostic_unsafe"));

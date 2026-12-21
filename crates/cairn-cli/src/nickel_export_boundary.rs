@@ -3,12 +3,16 @@ use std::{
     error::Error,
     fs,
     path::{Component, Path, PathBuf},
-    process::{Command, Output},
 };
 
 use nickel_export_core::{
     build_receipt, ArtifactMaterial, Diagnostic, DiagnosticSeverity, EvaluationObservation,
     EvaluatorDescriptor, ExportFormat, ExportRequest, ImportPathPolicy, REQUEST_SCHEMA,
+};
+
+use crate::support::{
+    create_private_temp_dir_in, path_string, run_bounded_command, BoundedExecResult,
+    DEFAULT_STDERR_MAX_BYTES, DEFAULT_STDOUT_MAX_BYTES, DEFAULT_TOOL_TIMEOUT_MS,
 };
 
 pub(crate) const STANDALONE_SOURCE_REVISION: &str = "257fafc1c746f1faf156207043a4c826bfb16d49";
@@ -185,12 +189,11 @@ fn validate_pinned_cohort(
     Ok(())
 }
 
-fn run_standalone_shell(request: &ExportRequest) -> Result<Output, Box<dyn Error>> {
-    let scratch_relative = PathBuf::from("target")
-        .join("cairn-nickel-export-observation")
-        .join(std::process::id().to_string());
-    reject_symlink_components(&scratch_relative)?;
-    fs::create_dir_all(&scratch_relative)?;
+fn run_standalone_shell(request: &ExportRequest) -> Result<BoundedExecResult, Box<dyn Error>> {
+    let base_relative = PathBuf::from("target").join("cairn-nickel-export-observation");
+    reject_symlink_components(&base_relative)?;
+    fs::create_dir_all(&base_relative)?;
+    let scratch_relative = create_private_temp_dir_in(&base_relative, "run")?;
     let request_path = scratch_relative.join("request.json");
     let output_path = scratch_relative.join("output.json");
     let manifest_path = scratch_relative.join("manifest.json");
@@ -198,65 +201,94 @@ fn run_standalone_shell(request: &ExportRequest) -> Result<Output, Box<dyn Error
     isolated_request.destination = portable_relative_path(&output_path)?;
     fs::write(&request_path, serde_json::to_vec_pretty(&isolated_request)?)?;
 
-    let write = Command::new("nickel-export")
-        .arg("export")
-        .arg("--spec")
-        .arg(&request_path)
-        .arg("--root")
-        .arg(".")
-        .arg("--evaluator")
-        .arg("nickel")
-        .arg("--evaluator-identity")
-        .arg(NICKEL_EVALUATOR_IDENTITY)
-        .arg("--evaluator-version")
-        .arg(NICKEL_EVALUATOR_VERSION)
-        .arg("--manifest")
-        .arg(&manifest_path)
-        .arg("--write")
-        .output()?;
-    if !write.status.success() {
+    let write_args = vec![
+        "export".to_string(),
+        "--spec".to_string(),
+        path_string(&request_path),
+        "--root".to_string(),
+        ".".to_string(),
+        "--evaluator".to_string(),
+        "nickel".to_string(),
+        "--evaluator-identity".to_string(),
+        NICKEL_EVALUATOR_IDENTITY.to_string(),
+        "--evaluator-version".to_string(),
+        NICKEL_EVALUATOR_VERSION.to_string(),
+        "--manifest".to_string(),
+        path_string(&manifest_path),
+        "--write".to_string(),
+    ];
+    let write = run_bounded_command(
+        "nickel-export",
+        &write_args,
+        None,
+        DEFAULT_TOOL_TIMEOUT_MS,
+        DEFAULT_STDOUT_MAX_BYTES,
+        DEFAULT_STDERR_MAX_BYTES,
+    )?;
+    if !write.success {
         let _ = fs::remove_dir_all(&scratch_relative);
         return Ok(write);
     }
     let bytes = fs::read(&output_path)?;
-    let check = Command::new("nickel-export")
-        .arg("export")
-        .arg("--spec")
-        .arg(&request_path)
-        .arg("--root")
-        .arg(".")
-        .arg("--evaluator")
-        .arg("nickel")
-        .arg("--evaluator-identity")
-        .arg(NICKEL_EVALUATOR_IDENTITY)
-        .arg("--evaluator-version")
-        .arg(NICKEL_EVALUATOR_VERSION)
-        .arg("--manifest")
-        .arg(&manifest_path)
-        .arg("--check")
-        .output()?;
+    let check_args = vec![
+        "export".to_string(),
+        "--spec".to_string(),
+        path_string(&request_path),
+        "--root".to_string(),
+        ".".to_string(),
+        "--evaluator".to_string(),
+        "nickel".to_string(),
+        "--evaluator-identity".to_string(),
+        NICKEL_EVALUATOR_IDENTITY.to_string(),
+        "--evaluator-version".to_string(),
+        NICKEL_EVALUATOR_VERSION.to_string(),
+        "--manifest".to_string(),
+        path_string(&manifest_path),
+        "--check".to_string(),
+    ];
+    let check = run_bounded_command(
+        "nickel-export",
+        &check_args,
+        None,
+        DEFAULT_TOOL_TIMEOUT_MS,
+        DEFAULT_STDOUT_MAX_BYTES,
+        DEFAULT_STDERR_MAX_BYTES,
+    )?;
     let mut stderr = write.stderr;
     stderr.extend(check.stderr);
-    fs::remove_dir_all(&scratch_relative)?;
-    Ok(Output {
-        status: check.status,
+    let _ = fs::remove_dir_all(&scratch_relative);
+    Ok(BoundedExecResult {
+        success: check.success,
+        exit_code: check.exit_code,
         stdout: bytes,
         stderr,
+        stdout_truncated: check.stdout_truncated,
+        stderr_truncated: write.stderr_truncated || check.stderr_truncated,
+        timed_out: write.timed_out || check.timed_out,
     })
 }
 
-fn run_nickel(source: &Path, contract: Option<&Path>) -> Result<Output, Box<dyn Error>> {
-    let mut command = Command::new("nickel");
-    command
-        .arg("export")
-        .arg("--format")
-        .arg("json")
-        .arg(source);
+fn run_nickel(source: &Path, contract: Option<&Path>) -> Result<BoundedExecResult, Box<dyn Error>> {
+    let mut args = vec![
+        "export".to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+    ];
     if let Some(contract) = contract {
-        command.arg("--apply-contract").arg(contract);
+        args.push("--apply-contract".to_string());
+        args.push(path_string(contract));
     }
-    let output = command.output()?;
-    if output.status.success() {
+    args.push("--".to_string());
+    args.push(path_string(source));
+    let output = run_bounded_command(
+        "nickel",
+        &args,
+        None,
+        DEFAULT_TOOL_TIMEOUT_MS,
+        DEFAULT_STDOUT_MAX_BYTES,
+        DEFAULT_STDERR_MAX_BYTES,
+    )?;
+    if output.success && !output.stdout_truncated && !output.stderr_truncated {
         Ok(output)
     } else {
         Err(format!(
@@ -270,10 +302,10 @@ fn run_nickel(source: &Path, contract: Option<&Path>) -> Result<Output, Box<dyn 
 }
 
 fn require_matching_observations(
-    legacy: &Output,
-    standalone: &Output,
+    legacy: &BoundedExecResult,
+    standalone: &BoundedExecResult,
 ) -> Result<(), Box<dyn Error>> {
-    if legacy.status.success() != standalone.status.success() {
+    if legacy.success != standalone.success {
         return Err("legacy and standalone Nickel export status drift".into());
     }
     if legacy.stdout != standalone.stdout {
@@ -285,7 +317,7 @@ fn require_matching_observations(
     Ok(())
 }
 
-fn diagnostics_from_output(output: &Output) -> Vec<Diagnostic> {
+fn diagnostics_from_output(output: &BoundedExecResult) -> Vec<Diagnostic> {
     if output.stderr.is_empty() {
         Vec::new()
     } else {
@@ -327,17 +359,66 @@ fn declared_imports(source: &Path, bytes: &[u8]) -> Result<Vec<PathBuf>, Box<dyn
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
     let mut paths = Vec::new();
     for line in text.lines() {
-        let Some((_, suffix)) = line.split_once("import \"") else {
-            continue;
-        };
-        let Some((import, _)) = suffix.split_once('"') else {
-            return Err(format!("unterminated Nickel import in {}", source.display()).into());
-        };
-        paths.push(normalize_join(parent, Path::new(import))?);
+        let bytes = line.as_bytes();
+        let mut idx = 0usize;
+        while idx < bytes.len() {
+            if bytes[idx] == b'#' {
+                break;
+            }
+            if bytes[idx] == b'"' {
+                idx += 1;
+                while idx < bytes.len() {
+                    if bytes[idx] == b'\\' {
+                        idx = idx.saturating_add(2);
+                        continue;
+                    }
+                    if bytes[idx] == b'"' {
+                        idx += 1;
+                        break;
+                    }
+                    idx += 1;
+                }
+                continue;
+            }
+            let starts_import = bytes[idx..].starts_with(b"import")
+                && (idx == 0 || !is_ident_byte(bytes[idx - 1]))
+                && bytes.get(idx + 6).is_some_and(|next| !is_ident_byte(*next));
+            if starts_import {
+                let mut cursor = idx + 6;
+                while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                if bytes.get(cursor) == Some(&b'"') {
+                    cursor += 1;
+                    let start = cursor;
+                    while cursor < bytes.len() && bytes[cursor] != b'"' {
+                        if bytes[cursor] == b'\\' {
+                            cursor = cursor.saturating_add(2);
+                            continue;
+                        }
+                        cursor += 1;
+                    }
+                    if cursor >= bytes.len() {
+                        return Err(
+                            format!("unterminated Nickel import in {}", source.display()).into(),
+                        );
+                    }
+                    let import = &line[start..cursor];
+                    paths.push(normalize_join(parent, Path::new(import))?);
+                    idx = cursor + 1;
+                    continue;
+                }
+            }
+            idx += 1;
+        }
     }
     paths.sort();
     paths.dedup();
     Ok(paths)
+}
+
+fn is_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-' || byte == b'\''
 }
 
 fn normalize_join(parent: &Path, child: &Path) -> Result<PathBuf, Box<dyn Error>> {
@@ -391,28 +472,25 @@ fn portable_relative_path(path: &Path) -> Result<String, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::ExitStatus;
 
-    #[cfg(unix)]
-    fn status(code: i32) -> ExitStatus {
-        use std::os::unix::process::ExitStatusExt;
-        ExitStatus::from_raw(code)
+    fn obs(success: bool, stdout: &[u8], stderr: &[u8]) -> BoundedExecResult {
+        BoundedExecResult {
+            success,
+            exit_code: Some(if success { 0 } else { 1 }),
+            stdout: stdout.to_vec(),
+            stderr: stderr.to_vec(),
+            stdout_truncated: false,
+            stderr_truncated: false,
+            timed_out: false,
+        }
     }
 
     #[test]
     // r[verify cairn.nickel_export_cutover.authority]
     // r[verify cairn.nickel_export_cutover.rollback]
     fn matching_observations_preserve_legacy_authority() {
-        let legacy = Output {
-            status: status(0),
-            stdout: b"{\"ok\":true}\n".to_vec(),
-            stderr: Vec::new(),
-        };
-        let standalone = Output {
-            status: status(0),
-            stdout: legacy.stdout.clone(),
-            stderr: Vec::new(),
-        };
+        let legacy = obs(true, b"{\"ok\":true}\n", &[]);
+        let standalone = obs(true, b"{\"ok\":true}\n", &[]);
         assert!(require_matching_observations(&legacy, &standalone).is_ok());
     }
 
@@ -420,23 +498,26 @@ mod tests {
     // r[verify cairn.nickel_export_cutover.dual_run]
     // r[verify cairn.nickel_export_cutover.validation]
     fn byte_or_diagnostic_drift_fails_closed() {
-        let legacy = Output {
-            status: status(0),
-            stdout: b"legacy".to_vec(),
-            stderr: Vec::new(),
-        };
-        let byte_drift = Output {
-            status: status(0),
-            stdout: b"standalone".to_vec(),
-            stderr: Vec::new(),
-        };
-        let diagnostic_drift = Output {
-            status: status(0),
-            stdout: legacy.stdout.clone(),
-            stderr: b"warning".to_vec(),
-        };
+        let legacy = obs(true, b"legacy", &[]);
+        let byte_drift = obs(true, b"standalone", &[]);
+        let diagnostic_drift = obs(true, b"legacy", b"warning");
         assert!(require_matching_observations(&legacy, &byte_drift).is_err());
         assert!(require_matching_observations(&legacy, &diagnostic_drift).is_err());
+    }
+
+    #[test]
+    fn declared_imports_detects_extra_whitespace_and_multiple_imports_per_line() {
+        let src = b"let a = import  \"secret.ncl\" in let b = (import\t\"a.ncl\") & (import \"b.ncl\") in # import \"commented.ncl\"\n{ a, b }\n";
+        let found =
+            declared_imports(Path::new("cairn-policy/default.ncl"), src).expect("declared_imports");
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("cairn-policy/a.ncl"),
+                PathBuf::from("cairn-policy/b.ncl"),
+                PathBuf::from("cairn-policy/secret.ncl"),
+            ]
+        );
     }
 
     #[test]

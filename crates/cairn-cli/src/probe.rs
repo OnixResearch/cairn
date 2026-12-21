@@ -24,7 +24,6 @@ use std::{
     error::Error,
     fs,
     path::{Component, Path, PathBuf},
-    process::Command,
 };
 
 use cairn_core::{
@@ -189,10 +188,15 @@ fn run_probe_run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         return finish_probe_receipt(&root, &args, receipt, false);
     }
     let argv = command_argv_with_policy(&declaration, &policy_path)?;
-    let output = Command::new(std::env::current_exe()?)
-        .args(&argv)
-        .current_dir(&root)
-        .output()?;
+    let exe = std::env::current_exe()?;
+    let output = crate::support::run_bounded_command(
+        &path_string(&exe),
+        &argv,
+        Some(&root),
+        crate::support::DEFAULT_TOOL_TIMEOUT_MS,
+        crate::support::DEFAULT_STDOUT_MAX_BYTES,
+        crate::support::DEFAULT_STDERR_MAX_BYTES,
+    )?;
     let stdout_json = serde_json::from_slice::<Value>(&output.stdout).unwrap_or(Value::Null);
     let assertion_values = declaration["assertions"]
         .as_array()
@@ -201,7 +205,7 @@ fn run_probe_run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut assertion_results =
         evaluate_probe_assertions(&stdout_json, &output_json_assertions(&assertion_values));
     assertion_results.extend(evaluate_file_assertions(&root, &assertion_values));
-    let actual_status = status_class(output.status.success());
+    let actual_status = status_class(output.success);
     let expected_status = expected_status_class(&declaration);
     let status_matches = actual_status == expected_status;
     let assertions_passed = all_probe_assertions_passed(&assertion_results);

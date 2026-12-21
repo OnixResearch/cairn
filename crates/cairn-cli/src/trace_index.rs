@@ -3,7 +3,6 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use cairn_core::verified::traceability_comparison::{
@@ -649,9 +648,17 @@ struct ComparisonRun {
 }
 
 fn run_cairn_command(args: &[String]) -> Result<ComparisonRun, Box<dyn Error>> {
-    let output = Command::new(std::env::current_exe()?).args(args).output()?;
+    let exe = std::env::current_exe()?;
+    let output = crate::support::run_bounded_command(
+        &path_string(&exe),
+        args,
+        None,
+        crate::support::DEFAULT_TOOL_TIMEOUT_MS,
+        crate::support::DEFAULT_STDOUT_MAX_BYTES,
+        crate::support::DEFAULT_STDERR_MAX_BYTES,
+    )?;
     Ok(ComparisonRun {
-        exit_code: output.status.code().unwrap_or(-1),
+        exit_code: output.exit_code.unwrap_or(-1),
         stdout: output.stdout,
         stderr: output.stderr,
     })
@@ -723,15 +730,9 @@ fn mutate_comparison_index_schema(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn Error
 }
 
 fn comparison_work_directory() -> Result<PathBuf, Box<dyn Error>> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let directory = std::env::temp_dir().join(format!(
-        "cairn-buoy-comparison-{}-{nanos}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory)?;
-    Ok(directory)
+    Ok(crate::support::create_private_temp_dir(
+        "cairn-buoy-comparison",
+    )?)
 }
 
 type FixtureFiles = Vec<(String, Vec<u8>)>;

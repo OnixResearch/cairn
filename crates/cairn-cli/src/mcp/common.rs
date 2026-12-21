@@ -55,9 +55,7 @@ impl McpContext {
             )
             .into());
         }
-        let candidate = if requested.is_absolute() {
-            requested.to_path_buf()
-        } else if self.pinned_root == Path::new(".") {
+        let candidate = if requested.is_absolute() || self.pinned_root == Path::new(".") {
             requested.to_path_buf()
         } else {
             self.pinned_root.join(requested)

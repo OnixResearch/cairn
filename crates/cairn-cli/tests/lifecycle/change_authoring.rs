@@ -286,7 +286,12 @@ fn change_metadata_is_validated_and_filterable() -> Result<(), Box<dyn Error>> {
         fixture.join(".cairn/changes/demo/metadata.json"),
         "{\"groups\":[\"unknown\"],\"target_date\":\"not-a-date\",\"status\":\"unknown\"}\n",
     )?;
-    let invalid = run_json(&["validate", "--root", root])?;
+    let invalid_out = cairn().args(["validate", "--root", root]).output()?;
+    assert!(
+        !invalid_out.status.success(),
+        "validate must fail closed by default on invalid metadata"
+    );
+    let invalid: serde_json::Value = serde_json::from_slice(&invalid_out.stdout)?;
     assert_eq!(invalid["valid"], false);
     let issues = invalid["change_issues"].as_array().ok_or("change_issues")?;
     assert_eq!(issues.len(), 3);
@@ -338,7 +343,12 @@ fn change_dependency_metadata_is_validated_and_reported() -> Result<(), Box<dyn 
         fixture.join(".cairn/changes/demo/metadata.json"),
         "{\"depends_on\":[\"\",\"bad/name\",\"missing\",\"missing\",\"demo\"]}\n",
     )?;
-    let invalid = run_json(&["validate", "--root", root])?;
+    let invalid_out = cairn().args(["validate", "--root", root]).output()?;
+    assert!(
+        !invalid_out.status.success(),
+        "validate must fail closed by default on invalid metadata"
+    );
+    let invalid: serde_json::Value = serde_json::from_slice(&invalid_out.stdout)?;
     assert_eq!(invalid["valid"], false);
     let issue_text = serde_json::to_string(&invalid["change_issues"])?;
     assert!(issue_text.contains("change_dependency.metadata.depends_on.empty_id"));
@@ -351,7 +361,12 @@ fn change_dependency_metadata_is_validated_and_reported() -> Result<(), Box<dyn 
         fixture.join(".cairn/changes/demo/metadata.json"),
         "{\"depends_on\":\"not-an-array\"}\n",
     )?;
-    let invalid_type = run_json(&["validate", "--root", root])?;
+    let invalid_type_out = cairn().args(["validate", "--root", root]).output()?;
+    assert!(
+        !invalid_type_out.status.success(),
+        "validate must fail closed by default on invalid depends_on type"
+    );
+    let invalid_type: serde_json::Value = serde_json::from_slice(&invalid_type_out.stdout)?;
     let type_issue_text = serde_json::to_string(&invalid_type["change_issues"])?;
     assert!(type_issue_text.contains("change_dependency.metadata.depends_on.invalid_type"));
     fs::remove_dir_all(fixture)?;

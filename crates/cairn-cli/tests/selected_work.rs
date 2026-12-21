@@ -25,7 +25,10 @@ fn success(args: &[&str]) -> Result<Value, Box<dyn Error>> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 fn fixture() -> String {
-    repo().join("fixtures/basic").to_string_lossy().into_owned()
+    fs::canonicalize(repo().join("fixtures/basic"))
+        .unwrap_or_else(|_| repo().join("fixtures/basic"))
+        .to_string_lossy()
+        .into_owned()
 }
 
 // r[verify cairn.selected_work.contract]
@@ -62,6 +65,8 @@ fn real_cli_mcp_and_machine_share_portable_selected_cohort() -> Result<(), Box<d
     let cli = success(&["selected-work", "demo", "--root", &root])?;
     let mcp = success(&[
         "mcp",
+        "--root",
+        &root,
         "--call",
         "cairn_selected_work",
         &json!({"change":"demo", "root":root}).to_string(),
@@ -281,6 +286,8 @@ fn completion_only_keeps_unavailable_completion_distinct() -> Result<(), Box<dyn
     let cli = success(&["selected-work", "demo", "--root", &root])?;
     let mcp = success(&[
         "mcp",
+        "--root",
+        &root,
         "--call",
         "cairn_selected_work",
         &json!({"change":"demo", "root":root}).to_string(),
@@ -474,6 +481,8 @@ fn cli_and_mcp_obligations_match_the_obligation_export() -> Result<(), Box<dyn E
     ])?;
     let mcp = success(&[
         "mcp",
+        "--root",
+        &root,
         "--call",
         "cairn_selected_work",
         &json!({"change":"demo", "root":root, "obligation_definition":"verify"}).to_string(),

@@ -1,14 +1,11 @@
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::path::{Path, PathBuf};
 
 use cairn_core::{blake3_hex, canonical_json_hash};
 use serde_json::{json, Value};
 
 use crate::{
     evidence::write_evidence_json,
-    support::{CapabilityRoot, CapabilityRootKind},
+    support::{run_bounded_git, CapabilityRoot, CapabilityRootKind},
 };
 
 pub(super) fn git_head_state(root: &Path, issues: &mut Vec<Value>) -> Value {
@@ -62,12 +59,8 @@ pub(super) fn git_head_state(root: &Path, issues: &mut Vec<Value>) -> Value {
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+    let output = run_bounded_git(root, args).ok()?;
+    if !output.success || output.stdout_truncated {
         return None;
     }
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())

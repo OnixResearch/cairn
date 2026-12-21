@@ -106,27 +106,52 @@ fn observe(root: &Path) -> TestResult<Value> {
     let before = tree(root)?;
     let policy = root.join("policy.json");
     let subject = "c".repeat(64);
-    let input = json!({"root": root, "change": "demo", "policy": policy,
+    let input = json!({"root": root, "change": "demo",
         "contract": "contract.json", "results": "results.json", "subject_hash": subject,
         "cross_repo_evidence": ["upstream.json"]});
-    let report = run(&[
-        "readiness",
-        "demo",
-        "--root",
-        root.to_str().ok_or("root")?,
-        "--policy",
-        policy.to_str().ok_or("policy")?,
-        "--contract",
-        "contract.json",
-        "--results",
-        "results.json",
-        "--subject-hash",
-        &subject,
-        "--cross-repo-evidence",
-        "upstream.json",
-    ])?;
+    let cli_output = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .current_dir(repository())
+        .env("CAIRN_POLICY", &policy)
+        .args([
+            "readiness",
+            "demo",
+            "--root",
+            root.to_str().ok_or("root")?,
+            "--contract",
+            "contract.json",
+            "--results",
+            "results.json",
+            "--subject-hash",
+            &subject,
+            "--cross-repo-evidence",
+            "upstream.json",
+        ])
+        .output()?;
+    assert!(
+        cli_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&cli_output.stdout)?;
     assert_eq!(tree(root)?, before, "CLI effects");
-    let mcp = run(&["mcp", "--call", "cairn_readiness", &input.to_string()])?;
+    let mcp_output = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .current_dir(repository())
+        .env("CAIRN_POLICY", &policy)
+        .args([
+            "mcp",
+            "--root",
+            root.to_str().ok_or("root")?,
+            "--call",
+            "cairn_readiness",
+            &input.to_string(),
+        ])
+        .output()?;
+    assert!(
+        mcp_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mcp_output.stderr)
+    );
+    let mcp: Value = serde_json::from_slice(&mcp_output.stdout)?;
     assert_eq!(mcp["structuredContent"], report, "transport parity");
     assert_eq!(tree(root)?, before, "MCP effects");
     assert_eq!(report["mutation_authorized"], false);
