@@ -653,9 +653,45 @@ mod security_tests {
             false,
         );
         assert!(
-            missing_store_id.is_err(),
+            missing_store_id.as_ref().is_err_and(|err| err
+                .to_string()
+                .contains("lifecycle_store selector is forbidden")),
             "expected non-local lifecycle_store identifier to be rejected"
         );
+
+        // Existing subdirectory name matching an ambient locator store_id must also be forbidden
+        // both under an explicit pinned root and under the default "." pinned root.
+        fs::create_dir_all(pinned.join("docs")).unwrap();
+        let local_dir_store = mcp_call_tool_with_root(
+            "cairn_selected_work",
+            &json!({"change": "demo", "lifecycle_store": "docs"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            local_dir_store.as_ref().is_err_and(|err| err
+                .to_string()
+                .contains("lifecycle_store selector is forbidden")),
+            "expected existing subdir lifecycle_store to be rejected under pinned root"
+        );
+        let default_dot_store = mcp_call_tool_with_root(
+            "cairn_selected_work",
+            &json!({"change": "demo", "lifecycle_store": "src"}),
+            Path::new("."),
+            false,
+        );
+        assert!(
+            default_dot_store.as_ref().is_err_and(|err| err
+                .to_string()
+                .contains("lifecycle_store selector is forbidden")),
+            "expected existing subdir lifecycle_store to be rejected under default '.' root"
+        );
+
+        // Non-object arguments fail closed inside confine_input.
+        let ctx = McpContext::open(&pinned).unwrap();
+        assert!(ctx
+            .confine_input("cairn_status", &json!(["not-an-object"]))
+            .is_err());
 
         let _ = fs::remove_dir_all(&pinned);
         let _ = fs::remove_dir_all(&outside);
