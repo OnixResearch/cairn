@@ -21,7 +21,6 @@
 // r[verify cairn.structured_lifecycle.format_strategy.steel_probe_dsl]
 use std::{
     error::Error,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -33,9 +32,10 @@ use serde_json::{json, Value};
 
 use crate::nickel_export_boundary::export_json_dual_run;
 use crate::support::{
-    collect_validation_spec_sources, detect_layout, has_flag, print_json, read_option,
-    read_string_option, reject_positional_arguments, reject_unknown_options,
-    reject_unknown_options_with_flags, with_receipt_hash,
+    collect_validation_spec_sources, detect_layout, has_flag, print_json,
+    read_existing_bounded_text_no_symlink, read_option, read_string_option,
+    reject_positional_arguments, reject_unknown_options, reject_unknown_options_with_flags,
+    with_receipt_hash, CapabilityRoot, CapabilityRootKind,
 };
 
 const MAX_LIFECYCLE_BUNDLE_BYTES: u64 = 16 * 1024 * 1024;
@@ -116,10 +116,12 @@ fn run_lifecycle_export(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             }));
         }
     } else {
-        if let Some(parent) = Path::new(&output).parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&output, rendered)?;
+        let (parent, leaf) = CapabilityRoot::open_file_parent(
+            CapabilityRootKind::Repository,
+            Path::new(&output),
+            true,
+        )?;
+        parent.write_atomic(&leaf, rendered.as_bytes(), true)?;
     }
     let mut receipt = lifecycle_check_receipt("lifecycle export", &source, &bundle, export_issues);
     receipt["output"] = Value::String(output);
@@ -190,13 +192,20 @@ fn run_lifecycle_import_markdown(args: Vec<String>) -> Result<(), Box<dyn Error>
     let bundle = import.bundle;
     let rendered = serde_json::to_string_pretty(&bundle)? + "\n";
     let out_path = root.join(&out);
-    let before_hash = fs::read(&out_path).ok().map(|bytes| blake3_hex(&bytes));
+    let before_hash = match read_existing_bounded_text_no_symlink(
+        &out_path,
+        MAX_LIFECYCLE_BUNDLE_BYTES,
+        "lifecycle import output",
+    ) {
+        Ok(text) if text.is_empty() && !out_path.exists() => None,
+        Ok(text) => Some(blake3_hex(text.as_bytes())),
+        Err(_) => None,
+    };
     let mut mutation_manifest = Value::Null;
     if execute {
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&out_path, rendered.as_bytes())?;
+        let (parent, leaf) =
+            CapabilityRoot::open_file_parent(CapabilityRootKind::Repository, &out_path, true)?;
+        parent.write_atomic(&leaf, rendered.as_bytes(), true)?;
         mutation_manifest = json!({
             "entries": [{
                 "path": out,
@@ -356,17 +365,25 @@ fn write_rendered_markdown(
     out_dir: Option<&str>,
     rendered: &[RenderedSpec],
 ) -> Result<Vec<Value>, Box<dyn Error>> {
+    let cap_out = out_dir
+        .map(|dir| CapabilityRoot::open_or_create(CapabilityRootKind::Repository, Path::new(dir)))
+        .transpose()?;
     let mut artifacts = Vec::new();
     for spec in rendered {
+        if spec.id.is_empty()
+            || spec.id.contains('/')
+            || spec.id.contains('\\')
+            || spec.id.contains("..")
+            || spec.id.contains('\0')
+            || spec.id.starts_with('.')
+        {
+            return Err(format!("invalid spec id for markdown output: {:?}", spec.id).into());
+        }
         let relative = PathBuf::from("specs")
             .join(&spec.id)
             .join(MARKDOWN_SPEC_FILE);
-        if let Some(out_dir) = out_dir {
-            let path = Path::new(out_dir).join(&relative);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, &spec.markdown)?;
+        if let Some(cap_out) = &cap_out {
+            cap_out.write_atomic(&relative, spec.markdown.as_bytes(), true)?;
         }
         artifacts.push(json!({
             "path": relative.to_string_lossy().replace('\\', "/"),

@@ -1,7 +1,5 @@
 use std::{
     error::Error,
-    fs::{self, OpenOptions},
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -17,7 +15,10 @@ use crate::support::{
     collect_files, default_policy_path, file_content_manifest, has_flag, load_policy_file,
     path_string, portable_json_hash, print_json, read_option, read_string_option,
     reject_positional_arguments, reject_unknown_options_with_flags, with_portable_receipt_hash,
+    CapabilityRoot, CapabilityRootKind,
 };
+
+const MAX_MIGRATION_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 // r[impl cairn.lifecycle_directory.legacy_diagnostic.migrate]
 // r[impl cairn.lifecycle_directory.legacy_migration.plan_binding.execute]
@@ -79,27 +80,55 @@ pub(crate) fn collect_layout_migration_inputs(
     root: &Path,
     source_layout: LifecycleLayout,
 ) -> std::io::Result<Vec<MigrationInput>> {
-    let source_root = root.join(layout_root(source_layout));
-    if !source_root.exists() {
-        return Ok(Vec::new());
+    let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
+    let source_rel = PathBuf::from(layout_root(source_layout));
+    match cap_root.metadata_nofollow(&source_rel) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "migration source root must not be a symlink: {}",
+                    root.join(&source_rel).display()
+                ),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
     }
+    let source_root = root.join(&source_rel);
     let source_files = collect_files(&source_root)?;
     let mut inputs = Vec::with_capacity(source_files.len());
     for source in source_files {
         let relative = source.strip_prefix(&source_root).unwrap_or(&source);
-        let destination = root.join(native_migration_destination(source_layout, relative));
-        let source_hash = blake3_hex(&fs::read(&source)?);
-        let destination_hash = if destination.exists() {
-            Some(blake3_hex(&fs::read(&destination)?))
-        } else {
-            None
+        let source_file_rel = source_rel.join(relative);
+        let dest_rel = native_migration_destination(source_layout, relative);
+        let destination = root.join(&dest_rel);
+        let source_bytes = cap_root.read_bounded(&source_file_rel, MAX_MIGRATION_FILE_BYTES)?;
+        let source_hash = blake3_hex(&source_bytes);
+        let (destination_exists, destination_hash) = match cap_root.metadata_nofollow(&dest_rel) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "migration destination must not be a symlink: {}",
+                        destination.display()
+                    ),
+                ));
+            }
+            Ok(_) => {
+                let bytes = cap_root.read_bounded(&dest_rel, MAX_MIGRATION_FILE_BYTES)?;
+                (true, Some(blake3_hex(&bytes)))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (false, None),
+            Err(error) => return Err(error),
         };
         inputs.push(MigrationInput {
             source: path_string(&source),
             source_hash,
             destination: path_string(&destination),
             destination_hash,
-            destination_exists: destination.exists(),
+            destination_exists,
         });
     }
     Ok(inputs)
@@ -128,33 +157,30 @@ pub(crate) fn migration_source_layout(source: &str) -> Result<LifecycleLayout, B
 
 #[derive(Debug)]
 struct PreparedMigrationFile {
+    destination_rel: PathBuf,
     destination: PathBuf,
     bytes: Vec<u8>,
-    permissions: fs::Permissions,
 }
 
 // r[impl cairn.lifecycle_directory.legacy_migration.no_replace]
 fn prepare_migration_files(
+    cap_root: &CapabilityRoot,
     plan: &MigrationPlan,
 ) -> Result<Vec<PreparedMigrationFile>, Box<dyn Error>> {
     let mut prepared = Vec::with_capacity(plan.actions.len());
     for action in &plan.actions {
         let source = PathBuf::from(&action.source);
         let destination = PathBuf::from(&action.destination);
-        let bytes = fs::read(&source).map_err(|source_error| {
-            format!(
-                "failed to read migration source {}: {source_error}",
-                source.display()
-            )
-        })?;
-        let permissions = fs::metadata(&source)
+        let source_rel = cap_root.relative_from_display_path(&source)?;
+        let destination_rel = cap_root.relative_from_display_path(&destination)?;
+        let bytes = cap_root
+            .read_bounded(&source_rel, MAX_MIGRATION_FILE_BYTES)
             .map_err(|source_error| {
                 format!(
-                    "failed to read migration source metadata {}: {source_error}",
+                    "failed to read migration source {}: {source_error}",
                     source.display()
                 )
-            })?
-            .permissions();
+            })?;
         let actual_source_hash = blake3_hex(&bytes);
         if actual_source_hash != action.source_hash {
             return Err(format!(
@@ -165,17 +191,21 @@ fn prepare_migration_files(
             )
             .into());
         }
-        if destination.exists() {
-            return Err(format!(
-                "migration destination appeared after planning: {}",
-                destination.display()
-            )
-            .into());
+        match cap_root.metadata_nofollow(&destination_rel) {
+            Ok(_) => {
+                return Err(format!(
+                    "migration destination appeared after planning: {}",
+                    destination.display()
+                )
+                .into());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
         prepared.push(PreparedMigrationFile {
+            destination_rel,
             destination,
             bytes,
-            permissions,
         });
     }
     Ok(prepared)
@@ -185,39 +215,22 @@ pub(crate) fn execute_migration_plan(
     root: &Path,
     plan: &MigrationPlan,
 ) -> Result<(), Box<dyn Error>> {
-    let prepared = prepare_migration_files(plan)?;
+    let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
+    let prepared = prepare_migration_files(&cap_root, plan)?;
     for artifact in init_artifacts_for(LifecycleLayout::Native) {
-        let path = root.join(artifact.path);
         if matches!(artifact.kind, LifecycleArtifactKind::Directory) {
-            fs::create_dir_all(path)?;
+            cap_root.create_dir_all(Path::new(&artifact.path))?;
         }
     }
     for file in prepared {
-        if let Some(parent) = file.destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut destination = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&file.destination)
+        cap_root
+            .write_atomic(&file.destination_rel, &file.bytes, false)
             .map_err(|source_error| {
                 format!(
                     "failed to create migration destination {} without replacement: {source_error}",
                     file.destination.display()
                 )
             })?;
-        destination.write_all(&file.bytes).map_err(|source_error| {
-            format!(
-                "failed to write migration destination {}: {source_error}",
-                file.destination.display()
-            )
-        })?;
-        fs::set_permissions(&file.destination, file.permissions).map_err(|source_error| {
-            format!(
-                "failed to set migration destination permissions {}: {source_error}",
-                file.destination.display()
-            )
-        })?;
     }
     Ok(())
 }
@@ -243,4 +256,29 @@ fn migration_mutation_manifest(root: &Path, plan: &MigrationPlan, before: &Value
         "after": after,
         "manifest_hash": portable_json_hash(root, &serde_json::json!({"before": before, "after": after})),
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn migrate_rejects_symlinked_source_exfiltration() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-migrate-symlink-reject-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let secret = base.join("secret.key");
+        std::fs::create_dir_all(repo.join("openspec/specs")).unwrap();
+        std::fs::write(&secret, b"PRIVATE-KEY-DATA").unwrap();
+        symlink(&secret, repo.join("openspec/specs/leak.md")).unwrap();
+
+        let err =
+            collect_layout_migration_inputs(&repo, LifecycleLayout::LegacyOpenSpec).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

@@ -1,4 +1,4 @@
-use std::{fs, path::PathBuf};
+use std::path::PathBuf;
 
 use cairn_core::{
     blake3_hex, canonical_json_hash, validate_steel_action_envelope, SteelActionIssue,
@@ -7,6 +7,7 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 const NO_SCRIPT_HASH: &str = "none";
+const MAX_STEEL_SCRIPT_BYTES: u64 = 1024 * 1024;
 
 pub(super) struct ScriptEvaluation {
     pub(super) runtime_available: bool,
@@ -57,8 +58,12 @@ pub(super) fn evaluate_script_if_enabled(
         return evaluation;
     };
 
-    let script_bytes = match fs::read(script_path) {
-        Ok(bytes) => bytes,
+    let script_bytes = match crate::support::read_bounded_text_no_symlink(
+        script_path,
+        MAX_STEEL_SCRIPT_BYTES,
+        "Steel script envelope",
+    ) {
+        Ok(text) => text.into_bytes(),
         Err(_) => {
             let mut evaluation = ScriptEvaluation::disabled(requested_script_hash);
             evaluation.script_requested = true;

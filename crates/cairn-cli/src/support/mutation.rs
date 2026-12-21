@@ -106,18 +106,22 @@ pub(crate) fn sync_merge_bindings(root: &Path, snapshots: &[SyncMergeSnapshot]) 
     })
 }
 
+const MAX_SYNC_SPEC_BYTES: u64 = 16 * 1024 * 1024;
+
 pub(crate) fn execute_sync_snapshots(
     snapshots: &[SyncMergeSnapshot],
 ) -> Result<usize, Box<dyn Error>> {
     // Recheck every source and destination before the first write so a stale
     // semantic preflight cannot authorize a partially drifted operation set.
     for snapshot in snapshots {
-        let current_delta = fs::read_to_string(&snapshot.source).map_err(|source_error| {
-            format!(
-                "failed to re-read delta spec {}: {source_error}",
-                snapshot.source.display()
-            )
-        })?;
+        let current_delta =
+            read_bounded_text_no_symlink(&snapshot.source, MAX_SYNC_SPEC_BYTES, "delta spec")
+                .map_err(|source_error| {
+                    format!(
+                        "failed to re-read delta spec {}: {source_error}",
+                        snapshot.source.display()
+                    )
+                })?;
         if current_delta != snapshot.delta_markdown {
             return Err(format!(
                 "delta spec changed after sync preflight: {}",
@@ -125,17 +129,35 @@ pub(crate) fn execute_sync_snapshots(
             )
             .into());
         }
-        let current_accepted = if snapshot.destination.exists() {
-            Some(
-                fs::read_to_string(&snapshot.destination).map_err(|source_error| {
-                    format!(
-                        "failed to re-read accepted spec {}: {source_error}",
+        let current_accepted = match CapabilityRoot::open_file_parent(
+            CapabilityRootKind::Repository,
+            &snapshot.destination,
+            false,
+        ) {
+            Ok((dest_parent, dest_leaf)) => match dest_parent.metadata_nofollow(&dest_leaf) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(format!(
+                        "accepted spec destination must not be a symlink: {}",
                         snapshot.destination.display()
                     )
-                })?,
-            )
-        } else {
-            None
+                    .into());
+                }
+                Ok(_) => {
+                    let bytes = dest_parent
+                        .read_bounded(&dest_leaf, MAX_SYNC_SPEC_BYTES)
+                        .map_err(|source_error| {
+                            format!(
+                                "failed to re-read accepted spec {}: {source_error}",
+                                snapshot.destination.display()
+                            )
+                        })?;
+                    Some(String::from_utf8(bytes)?)
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
         };
         if current_accepted != snapshot.accepted_markdown {
             return Err(format!(
@@ -148,16 +170,26 @@ pub(crate) fn execute_sync_snapshots(
 
     let mut changed_files = 0;
     for snapshot in snapshots.iter().filter(|snapshot| snapshot.merge.changed) {
-        if let Some(parent) = snapshot.destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&snapshot.destination, &snapshot.merge.markdown).map_err(|source_error| {
+        let (dest_parent, dest_leaf) = CapabilityRoot::open_file_parent(
+            CapabilityRootKind::Repository,
+            &snapshot.destination,
+            true,
+        )
+        .map_err(|source_error| {
             format!(
-                "failed to sync {} to {}: {source_error}",
-                snapshot.source.display(),
+                "failed to open sync destination parent for {}: {source_error}",
                 snapshot.destination.display()
             )
         })?;
+        dest_parent
+            .write_atomic(&dest_leaf, snapshot.merge.markdown.as_bytes(), true)
+            .map_err(|source_error| {
+                format!(
+                    "failed to sync {} to {}: {source_error}",
+                    snapshot.source.display(),
+                    snapshot.destination.display()
+                )
+            })?;
         changed_files += 1;
     }
     Ok(changed_files)
@@ -203,23 +235,35 @@ pub(crate) fn execute_archive_plan_with_date(
 ) -> Result<PathBuf, Box<dyn Error>> {
     let source = PathBuf::from(change_path);
     let destination = resolve_archive_destination(root, layout, change, date_override)?;
-    if destination.exists() || destination.symlink_metadata().is_ok() {
-        return Err(format!(
-            "archive destination already exists: {}",
-            destination.display()
-        )
-        .into());
+    let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
+    let source_rel = cap_root.relative_from_display_path(&source)?;
+    let dest_rel = cap_root.relative_from_display_path(&destination)?;
+    if let Some(parent_rel) = dest_rel
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        cap_root.create_dir_all(parent_rel)?;
     }
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)?;
+    match cap_root.metadata_nofollow(&dest_rel) {
+        Ok(_) => {
+            return Err(format!(
+                "archive destination already exists: {}",
+                destination.display()
+            )
+            .into());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
-    fs::rename(&source, &destination).map_err(|source_error| {
-        format!(
-            "failed to archive {} to {}: {source_error}",
-            source.display(),
-            destination.display()
-        )
-    })?;
+    cap_root
+        .rename_nofollow(&source_rel, &cap_root, &dest_rel)
+        .map_err(|source_error| {
+            format!(
+                "failed to archive {} to {}: {source_error}",
+                source.display(),
+                destination.display()
+            )
+        })?;
     Ok(destination)
 }
 
@@ -287,4 +331,62 @@ pub(crate) fn archive_mutation_manifest(
         "after": after,
         "manifest_hash": portable_json_hash(root, &json!({"before": before, "after": after})),
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn archive_and_sync_reject_dangling_symlink_destinations() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-mutation-dangling-symlink-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let outside_target = base.join("outside-target");
+        let change_dir = repo.join(".cairn/changes/demo");
+        let archive_dir_path = repo.join(".cairn/archive");
+        fs::create_dir_all(&change_dir).unwrap();
+        fs::create_dir_all(&archive_dir_path).unwrap();
+        fs::write(change_dir.join("proposal.md"), "# Demo\n").unwrap();
+        symlink(&outside_target, archive_dir_path.join("2026-01-01-demo")).unwrap();
+
+        let archive_err = execute_archive_plan_with_date(
+            &repo,
+            LifecycleLayout::Native,
+            "demo",
+            &path_string(&change_dir),
+            Some("2026-01-01"),
+        )
+        .unwrap_err();
+        assert!(archive_err.to_string().contains("already exists"));
+        assert!(!outside_target.exists());
+
+        // Now verify sync rejects a dangling symlink destination.
+        let delta_file = change_dir.join("specs/auth/spec.md");
+        let dest_dir = repo.join(".cairn/specs/auth");
+        let dest_file = dest_dir.join("spec.md");
+        fs::create_dir_all(delta_file.parent().unwrap()).unwrap();
+        fs::create_dir_all(&dest_dir).unwrap();
+        let delta_md =
+            "# Auth\n\n## ADDED Requirements\n\n### Requirement: R1\n\nr[auth.r1] Must work.\n";
+        fs::write(&delta_file, delta_md).unwrap();
+        symlink(&outside_target, &dest_file).unwrap();
+        let merge = merge_delta_spec(None, delta_md, "auth");
+        let snapshot = SyncMergeSnapshot {
+            source: delta_file,
+            destination: dest_file,
+            delta_markdown: delta_md.to_string(),
+            accepted_markdown: None,
+            merge,
+        };
+        let sync_err = execute_sync_snapshots(&[snapshot]).unwrap_err();
+        assert!(sync_err.to_string().contains("symlink"));
+        assert!(!outside_target.exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }

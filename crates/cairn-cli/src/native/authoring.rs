@@ -1,6 +1,5 @@
 use std::{
     error::Error,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -21,32 +20,48 @@ use cairn_core::{
     WORKFLOW_ADMISSION_VERIFICATION, WORKFLOW_PATH_KIND_FILE, WORKFLOW_PATH_KIND_SPEC_DIRECTORY,
     WORKFLOW_PROFILE_SOURCE_CREATE, WORKFLOW_SPEC_EFFECT_NONE, WORKFLOW_TASK_LINK_ACCEPTANCE,
 };
+use cap_root_core::{AdmissionMode, RootRelativePath};
 use serde_json::{json, Value};
 
 use crate::support::{
     collect_archived_change_ids, detect_layout, file_content_manifest, has_flag,
-    load_policy_or_builtin_default, path_string, portable_json_hash, print_json, read_option,
-    read_string_option, reject_positional_arguments, reject_unknown_options,
-    reject_unknown_options_with_flags, safe_relative_path, scan_repo, with_portable_receipt_hash,
+    load_policy_or_builtin_default, path_string, portable_json_hash, print_json,
+    read_bounded_text_no_symlink, read_option, read_string_option, reject_positional_arguments,
+    reject_unknown_options, reject_unknown_options_with_flags, safe_relative_path, scan_repo,
+    with_portable_receipt_hash, CapabilityRoot, CapabilityRootKind,
 };
+
+const MAX_AUTHORING_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(crate) fn run_init(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     reject_unknown_options(&args, &["--root"])?;
     reject_positional_arguments(&args)?;
     let root = read_option(args, "--root", ".");
+    let cap_root = CapabilityRoot::open_or_create(CapabilityRootKind::Repository, &root)?;
     let artifacts = init_artifacts();
     let mut created = Vec::with_capacity(artifacts.len());
     let mut existing = Vec::with_capacity(artifacts.len());
     for artifact in artifacts {
-        let path = root.join(&artifact.path);
-        if path.exists() {
-            existing.push(artifact.path);
-        } else {
-            match artifact.kind {
-                LifecycleArtifactKind::Directory => fs::create_dir_all(&path)?,
-                LifecycleArtifactKind::File => write_new_file(&path, "")?,
+        let rel = Path::new(&artifact.path);
+        match cap_root.metadata_nofollow(rel) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "init refuses symlink at destination: {}",
+                    root.join(rel).display()
+                )
+                .into());
             }
-            created.push(artifact.path);
+            Ok(_) => {
+                existing.push(artifact.path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match artifact.kind {
+                    LifecycleArtifactKind::Directory => cap_root.create_dir_all(rel)?,
+                    LifecycleArtifactKind::File => cap_root.write_atomic(rel, b"", false)?,
+                }
+                created.push(artifact.path);
+            }
+            Err(error) => return Err(error.into()),
         }
     }
     print_json(json!({
@@ -91,8 +106,12 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
     let request = read_string_option(&args, "--request");
     let fleet_reuse = match read_string_option(&args, "--fleet-index") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("fleet_index: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_AUTHORING_INPUT_BYTES,
+                "fleet_index",
+            )
+            .map_err(|err| format!("fleet_index: failed to read {path}: {err}"))?;
             let inventory = FleetReuseInventory::from_json_str(&text)
                 .map_err(|err| format!("fleet_index ({path}): {err}"))?;
             Some(inventory.rank_matches(change, request.as_deref(), DEFAULT_FLEET_REUSE_LIMIT))
@@ -101,8 +120,12 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
     };
     let mneme_playbook = match read_string_option(&args, "--mneme-playbook") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("mneme_playbook: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_AUTHORING_INPUT_BYTES,
+                "mneme_playbook",
+            )
+            .map_err(|err| format!("mneme_playbook: failed to read {path}: {err}"))?;
             let playbook = MnemePlaybook::from_json_str(&text)
                 .map_err(|err| format!("mneme_playbook ({path}): {err}"))?;
             Some(playbook.entries)
@@ -111,8 +134,12 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
     };
     let kamacite_contracts = match read_string_option(&args, "--kamacite-receipt") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("kamacite_receipt: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_AUTHORING_INPUT_BYTES,
+                "kamacite_receipt",
+            )
+            .map_err(|err| format!("kamacite_receipt: failed to read {path}: {err}"))?;
             let inventory = KamaciteDomainTypesInventory::from_json_str(&text)
                 .map_err(|err| format!("kamacite_receipt ({path}): {err}"))?;
             Some(inventory.contracts)
@@ -121,8 +148,12 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
     };
     let kamacite_quantities = match read_string_option(&args, "--quantity-receipt") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("quantity_receipt: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_AUTHORING_INPUT_BYTES,
+                "quantity_receipt",
+            )
+            .map_err(|err| format!("quantity_receipt: failed to read {path}: {err}"))?;
             let inventory = KamaciteQuantitiesInventory::from_json_str(&text)
                 .map_err(|err| format!("quantity_receipt ({path}): {err}"))?;
             Some(inventory.quantities)
@@ -131,8 +162,12 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
     };
     let valence_cache = match read_string_option(&args, "--valence-cache") {
         Some(path) => {
-            let text = fs::read_to_string(&path)
-                .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
+            let text = read_bounded_text_no_symlink(
+                Path::new(&path),
+                MAX_AUTHORING_INPUT_BYTES,
+                "valence_cache",
+            )
+            .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
             let cache = ValenceVerificationCache::from_json_str(&text)
                 .map_err(|err| format!("valence_cache ({path}): {err}"))?;
             Some(cache)
@@ -181,31 +216,60 @@ fn create_change_with_profile_and_context(
     // r[impl cairn.lifecycle_workflow_profiles.selection.create]
     // r[impl cairn.lifecycle_workflow_profiles.selection.invalid]
     validate_change_name(change)?;
+    let cap_root = CapabilityRoot::open_or_create(CapabilityRootKind::Repository, root)?;
     let (selection, schema) =
         crate::workflow::select_workflow_profile_for_create(policy, profile_id)?;
     let change_root_relative = Path::new(&changes_dir(LifecycleLayout::Native)).join(change);
-    let change_root = root.join(&change_root_relative);
     preflight_existing_profile(
-        &change_root,
+        &cap_root,
+        &change_root_relative,
         &selection.profile_id,
         selection.profile_version,
         policy,
     )?;
 
+    // Validate all schema artifact output_paths before any filesystem mutation.
+    let mut validated_artifacts = Vec::with_capacity(schema.artifacts.len());
+    for artifact in &schema.artifacts {
+        let safe_output =
+            RootRelativePath::new(&artifact.output_path, AdmissionMode::NonEmptyRelative).map_err(
+                |err| {
+                    format!(
+                        "workflow artifact {} output_path {:?} escapes change root: {err}",
+                        artifact.id, artifact.output_path
+                    )
+                },
+            )?;
+        validated_artifacts.push((artifact, change_root_relative.join(safe_output.as_path())));
+    }
+
     let metadata_path_relative = change_root_relative.join("metadata.json");
-    let metadata_path = root.join(&metadata_path_relative);
-    let metadata = profile_metadata_value(&metadata_path, &schema)?;
+    let metadata = profile_metadata_value(&cap_root, &metadata_path_relative, &schema)?;
     let metadata_text = format!("{}\n", serde_json::to_string_pretty(&metadata)?);
     let mut created = Vec::with_capacity(schema.artifacts.len().saturating_add(2));
     let mut existing = Vec::with_capacity(schema.artifacts.len().saturating_add(2));
 
-    create_profile_directory(root, &change_root_relative, &mut created, &mut existing)?;
-    for artifact in &schema.artifacts {
-        let relative = change_root_relative.join(&artifact.output_path);
-        let path = root.join(&relative);
-        if path.exists() {
-            existing.push(path_string(relative));
-            continue;
+    create_profile_directory(
+        &cap_root,
+        &change_root_relative,
+        &mut created,
+        &mut existing,
+    )?;
+    for (artifact, relative) in validated_artifacts {
+        match cap_root.metadata_nofollow(&relative) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "change create refuses symlink destination: {}",
+                    root.join(&relative).display()
+                )
+                .into());
+            }
+            Ok(_) => {
+                existing.push(path_string(relative));
+                continue;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
         match artifact.path_kind.as_str() {
             WORKFLOW_PATH_KIND_FILE => {
@@ -230,9 +294,9 @@ fn create_change_with_profile_and_context(
                         );
                     }
                 }
-                write_new_file(&path, &content)?;
+                cap_root.write_atomic(&relative, content.as_bytes(), false)?;
             }
-            WORKFLOW_PATH_KIND_SPEC_DIRECTORY => fs::create_dir_all(&path)?,
+            WORKFLOW_PATH_KIND_SPEC_DIRECTORY => cap_root.create_dir_all(&relative)?,
             unsupported => {
                 return Err(
                     format!("unsupported workflow scaffold path kind: {unsupported}").into(),
@@ -241,17 +305,30 @@ fn create_change_with_profile_and_context(
         }
         created.push(path_string(relative));
     }
-    if metadata_path.exists() {
-        let current = fs::read_to_string(&metadata_path)?;
-        if current == metadata_text {
-            existing.push(path_string(metadata_path_relative.clone()));
-        } else {
-            fs::write(&metadata_path, &metadata_text)?;
+    match cap_root.metadata_nofollow(&metadata_path_relative) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "change create refuses symlink metadata destination: {}",
+                root.join(&metadata_path_relative).display()
+            )
+            .into());
+        }
+        Ok(_) => {
+            let current = String::from_utf8(
+                cap_root.read_bounded(&metadata_path_relative, MAX_AUTHORING_INPUT_BYTES)?,
+            )?;
+            if current == metadata_text {
+                existing.push(path_string(metadata_path_relative.clone()));
+            } else {
+                cap_root.write_atomic(&metadata_path_relative, metadata_text.as_bytes(), true)?;
+                created.push(path_string(metadata_path_relative.clone()));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            cap_root.write_atomic(&metadata_path_relative, metadata_text.as_bytes(), false)?;
             created.push(path_string(metadata_path_relative.clone()));
         }
-    } else {
-        write_new_file(&metadata_path, &metadata_text)?;
-        created.push(path_string(metadata_path_relative.clone()));
+        Err(error) => return Err(error.into()),
     }
     created.sort();
     existing.sort();
@@ -294,19 +371,39 @@ fn create_change_with_profile_and_context(
 }
 
 fn preflight_existing_profile(
-    change_root: &Path,
+    cap_root: &CapabilityRoot,
+    change_root_relative: &Path,
     profile_id: &str,
     profile_version: u64,
     policy: &Policy,
 ) -> Result<(), Box<dyn Error>> {
-    if !change_root.exists() {
-        return Ok(());
+    match cap_root.metadata_nofollow(change_root_relative) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "change directory must not be a symlink: {}",
+                change_root_relative.display()
+            )
+            .into());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
     }
-    let metadata_path = change_root.join("metadata.json");
-    let metadata_value = if metadata_path.exists() {
-        serde_json::from_str::<Value>(&fs::read_to_string(&metadata_path)?)?
-    } else {
-        json!({})
+    let metadata_rel = change_root_relative.join("metadata.json");
+    let metadata_value = match cap_root.metadata_nofollow(&metadata_rel) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "change metadata must not be a symlink: {}",
+                metadata_rel.display()
+            )
+            .into());
+        }
+        Ok(_) => {
+            let bytes = cap_root.read_bounded(&metadata_rel, MAX_AUTHORING_INPUT_BYTES)?;
+            serde_json::from_slice::<Value>(&bytes)?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error.into()),
     };
     let metadata = workflow_change_profile_metadata_from_value(&metadata_value)?;
     if let Some(existing) = metadata.workflow_profile {
@@ -315,7 +412,7 @@ fn preflight_existing_profile(
         }
         return Ok(());
     }
-    if change_contains_substantive_artifacts(change_root)? {
+    if change_contains_substantive_artifacts(cap_root, change_root_relative)? {
         return Err("cairn.workflow.profile.selection: cannot add or change a workflow profile after substantive authoring".into());
     }
     let fallback = cairn_core::select_workflow_profile(
@@ -329,20 +426,34 @@ fn preflight_existing_profile(
     Ok(())
 }
 
-fn change_contains_substantive_artifacts(change_root: &Path) -> Result<bool, Box<dyn Error>> {
-    let mut pending = vec![change_root.to_path_buf()];
+fn change_contains_substantive_artifacts(
+    cap_root: &CapabilityRoot,
+    change_root_relative: &Path,
+) -> Result<bool, Box<dyn Error>> {
+    let mut pending = vec![change_root_relative.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
-            let file_type = entry.file_type()?;
+        for entry in cap_root.entries(&directory)? {
+            let file_type = entry.file_type();
+            let child = directory.join(entry.file_name());
+            if file_type.is_symlink() {
+                return Err(format!(
+                    "change directory refuses symlink entry: {}",
+                    child.display()
+                )
+                .into());
+            }
             if file_type.is_dir() {
-                pending.push(entry.path());
+                pending.push(child);
                 continue;
             }
             if !file_type.is_file() || entry.file_name() == "metadata.json" {
                 continue;
             }
-            let text = fs::read_to_string(entry.path()).unwrap_or_default();
+            let text = cap_root
+                .read_bounded(&child, MAX_AUTHORING_INPUT_BYTES)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .unwrap_or_default();
             if workflow_markdown_is_structurally_present(&text) {
                 return Ok(true);
             }
@@ -352,13 +463,24 @@ fn change_contains_substantive_artifacts(change_root: &Path) -> Result<bool, Box
 }
 
 fn profile_metadata_value(
-    path: &Path,
+    cap_root: &CapabilityRoot,
+    metadata_rel: &Path,
     schema: &WorkflowSchemaPolicy,
 ) -> Result<Value, Box<dyn Error>> {
-    let mut value = if path.exists() {
-        serde_json::from_str::<Value>(&fs::read_to_string(path)?)?
-    } else {
-        json!({})
+    let mut value = match cap_root.metadata_nofollow(metadata_rel) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "change metadata must not be a symlink: {}",
+                metadata_rel.display()
+            )
+            .into());
+        }
+        Ok(_) => {
+            let bytes = cap_root.read_bounded(metadata_rel, MAX_AUTHORING_INPUT_BYTES)?;
+            serde_json::from_slice::<Value>(&bytes)?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error.into()),
     };
     let object = value
         .as_object_mut()
@@ -383,17 +505,27 @@ fn profile_metadata_value(
 }
 
 fn create_profile_directory(
-    root: &Path,
+    cap_root: &CapabilityRoot,
     relative: &Path,
     created: &mut Vec<String>,
     existing: &mut Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
-    let path = root.join(relative);
-    if path.exists() {
-        existing.push(path_string(relative));
-    } else {
-        fs::create_dir_all(&path)?;
-        created.push(path_string(relative));
+    match cap_root.metadata_nofollow(relative) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "change directory must not be a symlink: {}",
+                relative.display()
+            )
+            .into());
+        }
+        Ok(_) => {
+            existing.push(path_string(relative));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            cap_root.create_dir_all(relative)?;
+            created.push(path_string(relative));
+        }
+        Err(error) => return Err(error.into()),
     }
     Ok(())
 }
@@ -637,10 +769,11 @@ fn run_change_depend_edit(
         let Some(text) = &after_metadata_text else {
             return Err("valid dependency edit missing rendered metadata".into());
         };
-        if let Some(parent) = metadata_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&metadata_path, text)?;
+        let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &root)?;
+        let metadata_rel = Path::new(&changes_dir(selected.layout))
+            .join(change)
+            .join("metadata.json");
+        cap_root.write_atomic(&metadata_rel, text.as_bytes(), true)?;
         mutated = true;
     }
 
@@ -680,10 +813,33 @@ fn render_dependency_metadata_preserving_profile(
     dependencies: Vec<String>,
 ) -> Result<String, Box<dyn Error>> {
     let fallback = change_metadata_with_dependencies(change_status, dependencies.clone());
-    let mut value: Value = if metadata_path.is_file() {
-        serde_json::from_slice(&fs::read(metadata_path)?)?
-    } else {
-        serde_json::from_str(&render_change_metadata_json(&fallback)?)?
+    let mut value: Value = match CapabilityRoot::open_file_parent(
+        CapabilityRootKind::Repository,
+        metadata_path,
+        false,
+    ) {
+        Ok((parent, leaf)) => match parent.metadata_nofollow(&leaf) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "change metadata must not be a symlink: {}",
+                    metadata_path.display()
+                )
+                .into());
+            }
+            Ok(meta) if meta.is_file() => {
+                let bytes = parent.read_bounded(&leaf, MAX_AUTHORING_INPUT_BYTES)?;
+                serde_json::from_slice(&bytes)?
+            }
+            Ok(_) => serde_json::from_str(&render_change_metadata_json(&fallback)?)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                serde_json::from_str(&render_change_metadata_json(&fallback)?)?
+            }
+            Err(error) => return Err(error.into()),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::from_str(&render_change_metadata_json(&fallback)?)?
+        }
+        Err(error) => return Err(error.into()),
     };
     let object = value
         .as_object_mut()
@@ -734,8 +890,59 @@ fn dependency_edit_receipt(input: DependencyEditReceiptInput<'_>) -> Value {
 }
 
 pub(crate) fn write_new_file(path: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+    let (parent, leaf) =
+        CapabilityRoot::open_file_parent(CapabilityRootKind::Repository, path, true)?;
+    parent.write_atomic(&leaf, content.as_bytes(), false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn change_create_rejects_traversing_schema_output_path() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-authoring-output-path-escape-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let mut policy = load_policy_or_builtin_default(None).unwrap();
+        let first_schema = policy
+            .workflow_schemas
+            .first_mut()
+            .expect("default policy has workflow schema");
+        let profile_id = first_schema.id.clone();
+        first_schema.artifacts[0].output_path = "../../../../tmp/pwned".to_string();
+
+        let err =
+            create_change_with_profile(&base, "demo", Some(&profile_id), &policy).unwrap_err();
+        assert!(err.to_string().contains("escapes change root"));
+        assert!(!Path::new("/tmp/pwned").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
-    fs::write(path, content)
+
+    #[cfg(unix)]
+    #[test]
+    fn change_create_rejects_dangling_symlink_destination() {
+        use std::os::unix::fs::symlink;
+
+        let base = std::env::temp_dir().join(format!(
+            "cairn-authoring-dangling-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let outside = base.join("outside.md");
+        let change_dir = repo.join(".cairn/changes/demo");
+        std::fs::create_dir_all(&change_dir).unwrap();
+        symlink(&outside, change_dir.join("proposal.md")).unwrap();
+
+        let policy = load_policy_or_builtin_default(None).unwrap();
+        let err = create_change_with_profile(&repo, "demo", None, &policy).unwrap_err();
+        assert!(err.to_string().contains("symlink"));
+        assert!(!outside.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

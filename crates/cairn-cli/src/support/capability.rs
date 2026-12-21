@@ -3,7 +3,10 @@ use std::{
     fs, io,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static ATOMIC_STAGE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 // r[impl cairn.release_evidence.cap_std_boundary.dependency]
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -42,22 +45,50 @@ pub(crate) struct CapabilityDirEntry {
 
 impl CapabilityRoot {
     pub(crate) fn open(kind: CapabilityRootKind, path: &Path) -> io::Result<Self> {
-        let metadata = fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() {
-            return Err(capability_path_error());
-        }
-        let dir = Dir::open_ambient_dir(path, ambient_authority())?;
-        Ok(Self {
-            kind,
-            display_path: path.to_path_buf(),
-            dir,
-            budget: None,
-        })
+        Self::open_nofollow(kind, path)
     }
 
     pub(crate) fn open_or_create(kind: CapabilityRootKind, path: &Path) -> io::Result<Self> {
-        fs::create_dir_all(path)?;
-        Self::open(kind, path)
+        let absolute = std::path::absolute(path)?;
+        let anchor = absolute
+            .ancestors()
+            .last()
+            .ok_or_else(capability_path_error)?;
+        let mut directories = vec![Dir::open_ambient_dir(anchor, ambient_authority())?];
+        for component in absolute.components() {
+            match component {
+                Component::Normal(name) => {
+                    let parent = directories.last().ok_or_else(capability_path_error)?;
+                    let next = match parent.open_dir_nofollow(name) {
+                        Ok(dir) => dir,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            match parent.create_dir(name) {
+                                Ok(()) => {}
+                                Err(create_err)
+                                    if create_err.kind() == io::ErrorKind::AlreadyExists => {}
+                                Err(create_err) => return Err(create_err),
+                            }
+                            parent.open_dir_nofollow(name)?
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    directories.push(next);
+                }
+                Component::ParentDir if directories.len() > 1 => {
+                    directories.pop();
+                }
+                Component::ParentDir
+                | Component::CurDir
+                | Component::RootDir
+                | Component::Prefix(_) => {}
+            }
+        }
+        Ok(Self {
+            kind,
+            display_path: path.to_path_buf(),
+            dir: directories.pop().ok_or_else(capability_path_error)?,
+            budget: None,
+        })
     }
 
     pub(crate) fn open_file_parent(
@@ -226,11 +257,151 @@ impl CapabilityRoot {
 
     pub(crate) fn write_new(&self, relative: &Path, contents: &[u8]) -> io::Result<()> {
         let relative = self.relative(relative)?;
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        if let Ok(meta) = parent.symlink_metadata(&leaf) {
+            if meta.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "refusing symlink destination",
+                ));
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "destination already exists",
+            ));
+        }
         let mut options = cap_std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = self.dir.open_with(relative, &options)?;
+        options
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o644);
+        }
+        let mut file = parent.open_with(&leaf, &options)?;
         file.write_all(contents)?;
         file.sync_all()
+    }
+
+    pub(crate) fn write_atomic(
+        &self,
+        relative: &Path,
+        contents: &[u8],
+        replace: bool,
+    ) -> io::Result<()> {
+        let relative = self.relative(relative)?;
+        if relative == Path::new(".") {
+            return Err(capability_path_error());
+        }
+        if let Some(parent_rel) = relative
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            self.create_dir_all(parent_rel)?;
+        }
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        if let Ok(meta) = parent.symlink_metadata(&leaf) {
+            if meta.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "refusing symlink destination",
+                ));
+            }
+            if !replace {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "destination already exists",
+                ));
+            }
+        }
+        let leaf_str = leaf.to_str().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "atomic output path requires a UTF-8 file name",
+            )
+        })?;
+        let seq = ATOMIC_STAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let stage_name = format!(".{leaf_str}.cairn-tmp-{}-{seq}", std::process::id());
+        let stage_path = Path::new(&stage_name);
+        let mut options = cap_std::fs::OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.mode(0o644);
+        }
+        let mut stage_file = parent.open_with(stage_path, &options)?;
+        let write_result = stage_file
+            .write_all(contents)
+            .and_then(|()| stage_file.sync_all());
+        drop(stage_file);
+        if let Err(error) = write_result {
+            let _ = parent.remove_file(stage_path);
+            return Err(error);
+        }
+        let publish_result = if replace {
+            parent.rename(stage_path, &parent, &leaf)
+        } else {
+            match parent.hard_link(stage_path, &parent, &leaf) {
+                Ok(()) => {
+                    let _ = parent.remove_file(stage_path);
+                    Ok(())
+                }
+                Err(error) => {
+                    let _ = parent.remove_file(stage_path);
+                    Err(error)
+                }
+            }
+        };
+        if let Err(error) = publish_result {
+            let _ = parent.remove_file(stage_path);
+            return Err(error);
+        }
+        if let Ok(dir_handle) = parent.open(".") {
+            let _ = dir_handle.sync_all();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn rename_nofollow(
+        &self,
+        source_relative: &Path,
+        destination: &Self,
+        destination_relative: &Path,
+    ) -> io::Result<()> {
+        let source_relative = self.relative(source_relative)?;
+        let destination_relative = destination.relative(destination_relative)?;
+        let (src_parent, src_leaf) = self.nofollow_parent(&source_relative)?;
+        let src_meta = src_parent.symlink_metadata(&src_leaf)?;
+        if src_meta.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "refusing to move symlink source",
+            ));
+        }
+        if let Some(dst_parent_rel) = destination_relative
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            destination.create_dir_all(dst_parent_rel)?;
+        }
+        let (dst_parent, dst_leaf) = destination.nofollow_parent(&destination_relative)?;
+        match dst_parent.symlink_metadata(&dst_leaf) {
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "rename destination already exists",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        src_parent.rename(&src_leaf, &dst_parent, &dst_leaf)
     }
 
     #[cfg(unix)]
@@ -259,7 +430,34 @@ impl CapabilityRoot {
 
     pub(crate) fn create_dir_all(&self, relative: &Path) -> io::Result<()> {
         let relative = self.relative(relative)?;
-        self.dir.create_dir_all(relative)
+        if relative == Path::new(".") {
+            return Ok(());
+        }
+        let mut current = self.dir.try_clone()?;
+        for component in relative.components() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(name) => {
+                    current = match current.open_dir_nofollow(name) {
+                        Ok(dir) => dir,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            match current.create_dir(name) {
+                                Ok(()) => {}
+                                Err(create_err)
+                                    if create_err.kind() == io::ErrorKind::AlreadyExists => {}
+                                Err(create_err) => return Err(create_err),
+                            }
+                            current.open_dir_nofollow(name)?
+                        }
+                        Err(error) => return Err(error),
+                    };
+                }
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(capability_path_error())
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn metadata_nofollow(&self, relative: &Path) -> io::Result<cap_std::fs::Metadata> {
@@ -605,6 +803,50 @@ mod tests {
         let root = CapabilityRoot::open(CapabilityRootKind::Scan, &directory)?;
 
         assert!(root.read(Path::new("escape/inside.txt")).is_err());
+
+        fs::remove_dir_all(directory)?;
+        fs::remove_dir_all(outside)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_or_create_and_atomic_write_reject_symlinks_and_dangling_targets(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::symlink;
+
+        let directory = test_directory("atomic-symlink");
+        let outside = test_directory("atomic-symlink-outside");
+        remove_test_directory(&directory)?;
+        remove_test_directory(&outside)?;
+        fs::create_dir_all(&directory)?;
+        fs::create_dir_all(&outside)?;
+        symlink(&outside, directory.join("link-dir"))?;
+
+        assert!(CapabilityRoot::open_or_create(
+            CapabilityRootKind::Repository,
+            &directory.join("link-dir/nested")
+        )
+        .is_err());
+
+        let root = CapabilityRoot::open(CapabilityRootKind::Repository, &directory)?;
+        symlink(outside.join("pwned.txt"), directory.join("dangling.txt"))?;
+        assert!(root.write_new(Path::new("dangling.txt"), b"nope").is_err());
+        assert!(root
+            .write_atomic(Path::new("dangling.txt"), b"nope", true)
+            .is_err());
+        assert!(root
+            .write_atomic(Path::new("link-dir/pwned.txt"), b"nope", true)
+            .is_err());
+        assert!(!outside.join("pwned.txt").exists());
+
+        root.write_atomic(Path::new("nested/good.txt"), b"hello", false)?;
+        assert_eq!(root.read(Path::new("nested/good.txt"))?, b"hello");
+        assert!(root
+            .write_atomic(Path::new("nested/good.txt"), b"dup", false)
+            .is_err());
+        root.write_atomic(Path::new("nested/good.txt"), b"updated", true)?;
+        assert_eq!(root.read(Path::new("nested/good.txt"))?, b"updated");
 
         fs::remove_dir_all(directory)?;
         fs::remove_dir_all(outside)?;

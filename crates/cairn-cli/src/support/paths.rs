@@ -24,19 +24,53 @@ pub(crate) fn safe_relative_path(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
+const MAX_COLLECT_FILES: usize = 65_536;
+
 pub(crate) fn collect_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    collect_files_inner(root, true)
+}
+
+pub(crate) fn collect_files_skipping_symlinks(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    collect_files_inner(root, false)
+}
+
+fn collect_files_inner(root: &Path, reject_symlinks: bool) -> std::io::Result<Vec<PathBuf>> {
+    let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, root)?;
     let mut files = Vec::new();
-    let mut dirs = vec![root.to_path_buf()];
-    while let Some(current_dir) = dirs.pop() {
-        let entries = fs::read_dir(&current_dir)?.collect::<Result<Vec<_>, _>>()?;
-        files.reserve(entries.len());
-        dirs.reserve(entries.len());
+    let mut dirs = vec![PathBuf::from(".")];
+    let mut visited = 0usize;
+    while let Some(current_rel) = dirs.pop() {
+        let entries = capability.entries(&current_rel)?;
         for entry in entries {
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                dirs.push(path);
+            visited = visited.saturating_add(1);
+            if visited > MAX_COLLECT_FILES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "directory walk exceeds maximum file count",
+                ));
+            }
+            let file_type = entry.file_type();
+            let child_rel = if current_rel == Path::new(".") {
+                PathBuf::from(entry.file_name())
             } else {
-                files.push(path);
+                current_rel.join(entry.file_name())
+            };
+            if file_type.is_symlink() {
+                if reject_symlinks {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!(
+                            "refusing symlink in file walk: {}",
+                            root.join(&child_rel).display()
+                        ),
+                    ));
+                }
+                continue;
+            }
+            if file_type.is_dir() {
+                dirs.push(child_rel);
+            } else if file_type.is_file() {
+                files.push(root.join(child_rel));
             }
         }
     }
@@ -306,35 +340,7 @@ pub(crate) fn write_guarded_bytes(
 ) -> std::io::Result<()> {
     guarded_relative_path(relative)?;
     let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, root)?;
-    if let Some(parent) = relative
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        capability.create_dir_all(parent)?;
-    }
-    if capability
-        .symlink_metadata(relative)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false)
-    {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "observation output refuses a symlink destination",
-        ));
-    }
-    let file_name = relative
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "observation output path requires a UTF-8 file name",
-            )
-        })?;
-    let temporary = relative.with_file_name(format!(".{file_name}.cairn-observation-tmp"));
-    capability.write(&temporary, bytes)?;
-    capability.rename(&temporary, &capability, relative)?;
-    Ok(())
+    capability.write_atomic(relative, bytes, true)
 }
 
 pub(crate) fn read_evidence_bounded_file(
@@ -391,9 +397,10 @@ pub(crate) fn write_portable_json<T, E: std::fmt::Display>(
 ) -> Result<(), Box<dyn Error>> {
     let root = CapabilityRoot::open_or_create(CapabilityRootKind::LocalState, store)?;
     let portable = serialize(state).map_err(|e| e.to_string())?;
-    root.write(
+    root.write_atomic(
         &PathBuf::from(format!("{id}.portable.json")),
         portable.as_bytes(),
+        true,
     )?;
     Ok(())
 }

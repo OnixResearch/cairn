@@ -7,8 +7,8 @@ use std::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    collect_files, read_string_option, reject_positional_arguments, reject_unknown_options,
-    safe_relative_path,
+    collect_files_skipping_symlinks, read_string_option, reject_positional_arguments,
+    reject_unknown_options, safe_relative_path, CapabilityRoot, CapabilityRootKind,
 };
 
 pub(crate) fn run_rename_classification(args: Vec<String>) -> Result<(), Box<dyn Error>> {
@@ -35,10 +35,9 @@ pub(crate) fn run_rename_classification(args: Vec<String>) -> Result<(), Box<dyn
     });
     let rendered = serde_json::to_string_pretty(&report)? + "\n";
     if let Some(path) = output {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, &rendered)?;
+        let (parent, leaf) =
+            CapabilityRoot::open_file_parent(CapabilityRootKind::Repository, &path, true)?;
+        parent.write_atomic(&leaf, rendered.as_bytes(), true)?;
     }
     print!("{rendered}");
     if report["valid"].as_bool() == Some(true) {
@@ -50,7 +49,7 @@ pub(crate) fn run_rename_classification(args: Vec<String>) -> Result<(), Box<dyn
 
 fn rename_classification_occurrences(root: &Path) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut occurrences = Vec::new();
-    for path in collect_files(root)? {
+    for path in collect_files_skipping_symlinks(root)? {
         let relative = safe_relative_path(root, &path);
         if !rename_classification_is_text_file(&relative)
             || rename_classification_is_skipped(&relative)

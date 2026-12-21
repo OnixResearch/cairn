@@ -94,11 +94,12 @@ pub(crate) use mutation::{
     sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
 };
 pub(crate) use paths::{
-    collect_files, file_content_manifest, is_safe_relative_reference, path_string,
-    portable_json_hash, portable_text, read_bounded_json_no_symlink, read_bounded_text_no_symlink,
-    read_evidence_bounded_file, read_existing_bounded_text_no_symlink, read_guarded_bytes,
-    read_optional_regular_utf8, read_portable_json, resolve_under_root, safe_relative_path,
-    tree_content_paths, write_guarded_bytes, write_portable_json,
+    collect_files, collect_files_skipping_symlinks, file_content_manifest,
+    is_safe_relative_reference, path_string, portable_json_hash, portable_text,
+    read_bounded_json_no_symlink, read_bounded_text_no_symlink, read_evidence_bounded_file,
+    read_existing_bounded_text_no_symlink, read_guarded_bytes, read_optional_regular_utf8,
+    read_portable_json, resolve_under_root, safe_relative_path, tree_content_paths,
+    write_guarded_bytes, write_portable_json,
 };
 pub(crate) use receipts::{
     print_json, with_portable_content_hash_receipt, with_portable_receipt_hash, with_receipt_hash,
