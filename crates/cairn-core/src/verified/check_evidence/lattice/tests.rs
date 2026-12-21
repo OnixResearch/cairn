@@ -126,3 +126,13 @@ fn queued_running_and_unknown_native_states_are_never_executed_tests() {
         assert!(!admitted.completion_eligible);
     }
 }
+
+#[test]
+fn prefixed_blake3_digest_requires_b3_prefix_and_lowercase_hex() {
+    let lower = "a".repeat(DIGEST_DIGITS);
+    let upper = "A".repeat(DIGEST_DIGITS);
+    assert!(prefixed_blake3_digest(&format!("b3:{lower}")));
+    assert!(!prefixed_blake3_digest(&lower));
+    assert!(!prefixed_blake3_digest(&format!("b3:{upper}")));
+    assert!(!prefixed_blake3_digest("b3:abcd"));
+}

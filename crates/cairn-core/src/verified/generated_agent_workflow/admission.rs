@@ -184,7 +184,7 @@ fn validate_command_catalog(
     }
     for (index, command) in policy.command_catalog.iter().enumerate() {
         let path = format!("generated_agent_workflow_policy.command_catalog[{index}]");
-        if !valid_id(&command.id) || !ids.insert(command.id.clone()) {
+        if !valid_workflow_slug(&command.id) || !ids.insert(command.id.clone()) {
             issues.push(issue(
                 super::model::GENERATED_AGENT_WORKFLOW_ISSUE_ENTRY,
                 format!("{path}.id"),
@@ -286,7 +286,7 @@ fn validate_entry_guide(
         || entry.profiles.len() > policy.bounds.max_list_items
         || !unique_nonempty(&entry.profiles)
         || entry.profiles.iter().any(|profile| {
-            !valid_id(profile) || !bounded_text(profile, policy.bounds.max_text_bytes)
+            !valid_workflow_slug(profile) || !bounded_text(profile, policy.bounds.max_text_bytes)
         })
     {
         issues.push(issue(
@@ -449,7 +449,7 @@ fn validate_command_classes(
     let mut permissions = std::collections::BTreeMap::new();
     for (index, command) in policy.command_classes.iter().enumerate() {
         let path = format!("generated_agent_workflow_policy.command_classes[{index}]");
-        if !valid_id(&command.id)
+        if !valid_workflow_slug(&command.id)
             || permissions
                 .insert(command.id.clone(), command.permission.clone())
                 .is_some()
@@ -629,7 +629,7 @@ fn validate_descriptor_shape(
     ids: &mut std::collections::BTreeSet<String>,
     issues: &mut Vec<super::model::GeneratedWorkflowIssue>,
 ) {
-    if !valid_id(&descriptor.id)
+    if !valid_workflow_slug(&descriptor.id)
         || !ids.insert(descriptor.id.clone())
         || descriptor.version < MINIMUM_DESCRIPTOR_VERSION
     {
@@ -702,10 +702,10 @@ fn validate_adapters(
                     && adapter.directory_suffix.is_empty()
             }
         };
-        if !valid_id(&adapter.id)
+        if !valid_workflow_slug(&adapter.id)
             || !ids.insert(adapter.id.clone())
             || adapter.version < MINIMUM_ADAPTER_VERSION
-            || !safe_path_fragment(&adapter.file_prefix)
+            || !valid_workflow_slug(&adapter.file_prefix)
             || adapter.max_files == 0
             || adapter.max_files > policy.bounds.max_files_per_adapter
             || !expected_shape
@@ -739,16 +739,7 @@ fn bounded_text(value: &str, max_bytes: usize) -> bool {
     !value.is_empty() && value.len() <= max_bytes && !value.contains('\0')
 }
 
-fn valid_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.chars().all(|character| {
-            character.is_ascii_lowercase()
-                || character.is_ascii_digit()
-                || matches!(character, '-' | '_')
-        })
-}
-
-fn safe_path_fragment(value: &str) -> bool {
+fn valid_workflow_slug(value: &str) -> bool {
     !value.is_empty()
         && value.chars().all(|character| {
             character.is_ascii_lowercase()

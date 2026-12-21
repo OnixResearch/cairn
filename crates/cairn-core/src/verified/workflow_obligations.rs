@@ -381,7 +381,7 @@ fn bounded_text(value: &str, max_bytes: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max_bytes && !value.contains('\0')
 }
 
-fn valid_id(value: &str) -> bool {
+fn valid_obligation_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 96
         && value.chars().all(|character| {
@@ -585,7 +585,7 @@ fn validate_predicates(
     let mut predicates = BTreeMap::new();
     for (index, predicate) in policy.evidence_predicates.iter().enumerate() {
         let path = format!("workflow_obligation_policy.evidence_predicates[{index}]");
-        if !valid_id(&predicate.id)
+        if !valid_obligation_id(&predicate.id)
             || predicates
                 .insert(predicate.id.clone(), predicate.clone())
                 .is_some()
@@ -624,7 +624,7 @@ fn validate_observation_model(
     issues: &mut Vec<WorkflowObligationIssue>,
 ) {
     let model = &policy.observation_model;
-    if !valid_id(&model.id)
+    if !valid_obligation_id(&model.id)
         || model.evidence_kinds.is_empty()
         || model
             .evidence_kinds
@@ -651,7 +651,7 @@ fn validate_definitions(
     let mut ids = BTreeSet::new();
     for (index, definition) in policy.definitions.iter().enumerate() {
         let path = format!("workflow_obligation_policy.definitions[{index}]");
-        if !valid_id(&definition.id) || !ids.insert(definition.id.clone()) {
+        if !valid_obligation_id(&definition.id) || !ids.insert(definition.id.clone()) {
             issues.push(issue(
                 WORKFLOW_OBLIGATION_ISSUE_POLICY,
                 format!("{path}.id"),
@@ -777,7 +777,7 @@ fn validate_expr(
             }
             let mut alternative_ids = BTreeSet::new();
             for alternative in alternatives {
-                if !valid_id(&alternative.id)
+                if !valid_obligation_id(&alternative.id)
                     || !alternative_ids.insert(alternative.id.clone())
                     || alternative.obligations.is_empty()
                 {
@@ -837,7 +837,7 @@ fn validate_preconditions(
     let mut ids = BTreeSet::new();
     for (index, precondition) in definition.action_preconditions.iter().enumerate() {
         let field = format!("{path}.action_preconditions[{index}]");
-        if !valid_id(&precondition.id)
+        if !valid_obligation_id(&precondition.id)
             || !ids.insert(precondition.id.clone())
             || !descriptor.command_classes.contains(&precondition.action)
         {
@@ -873,7 +873,7 @@ fn validate_expected_observations(
 ) {
     let mut ids = BTreeSet::new();
     for (index, expected) in definition.expected_observations.iter().enumerate() {
-        if !valid_id(&expected.id)
+        if !valid_obligation_id(&expected.id)
             || !ids.insert(expected.id.clone())
             || !descriptor.command_classes.contains(&expected.command_class)
             || !predicates.contains_key(&expected.predicate)
@@ -903,7 +903,7 @@ fn validate_progress_facts(
         ));
     }
     for (index, fact) in definition.progress_facts.iter().enumerate() {
-        if !valid_id(&fact.id)
+        if !valid_obligation_id(&fact.id)
             || !ids.insert(fact.id.clone())
             || !bounded_text(&fact.description, policy.bounds.max_text_bytes)
         {
@@ -934,13 +934,13 @@ fn validate_exceptions(
     }
     for (index, exception) in definition.exceptions.iter().enumerate() {
         let field = format!("{path}.exceptions[{index}]");
-        if !valid_id(&exception.id)
+        if !valid_obligation_id(&exception.id)
             || !ids.insert(exception.id.clone())
             || !node_ids.contains(&exception.node)
             || exception.exception_id.trim().is_empty()
             || exception.scope_rule_id.trim().is_empty()
             || !digest(&exception.policy_identity)
-            || !valid_id(&exception.control.id)
+            || !valid_obligation_id(&exception.control.id)
             || !bounded_text(&exception.control.description, policy.bounds.max_text_bytes)
             || !matches!(
                 predicates.get(&exception.control.evidence_predicate),
@@ -964,7 +964,7 @@ fn validate_temporal(
     let Some(extension) = &definition.temporal else {
         return;
     };
-    if !valid_id(&extension.id)
+    if !valid_obligation_id(&extension.id)
         || extension.trace_id.trim().is_empty()
         || extension.first_event.trim().is_empty()
         || extension.second_event.trim().is_empty()

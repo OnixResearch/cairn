@@ -452,10 +452,10 @@ pub fn safe_relative_path(value: &str) -> bool {
     if value.is_empty() || value.starts_with('/') || value.contains('\\') {
         return false;
     }
-    value.split('/').all(safe_path_component)
+    value.split('/').all(archive_file_segment)
 }
 
-fn safe_path_component(value: &str) -> bool {
+fn archive_file_segment(value: &str) -> bool {
     !value.is_empty()
         && value != "."
         && value != ".."
@@ -721,4 +721,22 @@ fn build_mutation_manifest(
             .then_with(|| left.kind.cmp(&right.kind))
     });
     actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_relative_path;
+
+    #[test]
+    fn safe_relative_path_allows_archive_filenames_and_rejects_traversal() {
+        assert!(safe_relative_path(".cairn/archive/ledger.json"));
+        assert!(safe_relative_path("docs/README.md"));
+        assert!(!safe_relative_path(""));
+        assert!(!safe_relative_path("."));
+        assert!(!safe_relative_path(".."));
+        assert!(!safe_relative_path("a/../b"));
+        assert!(!safe_relative_path("/etc/passwd"));
+        assert!(!safe_relative_path("a\\b"));
+        assert!(!safe_relative_path("a//b"));
+    }
 }

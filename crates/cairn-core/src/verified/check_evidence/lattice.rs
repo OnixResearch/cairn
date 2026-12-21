@@ -44,6 +44,7 @@ const NODE_STATES: [&str; 8] = [
 ];
 const LABEL_BYTES: usize = 128;
 const SOURCE_BYTES: usize = 256;
+#[cfg(test)]
 const DIGEST_DIGITS: usize = 64;
 const CAPABILITY_ITEMS: u64 = 256;
 const NATIVE_NODES: u64 = 4096;
@@ -76,8 +77,8 @@ pub fn admit_lattice_json(value: &Value) -> Result<LatticeAdmission, ProducerIss
         a.schema == "lattice.workflow-accepted.v1"
             && a.request_identity == r.identity
             && a.idempotency_key == r.idempotency_key
-            && digest(&a.workflow_identity)
-            && digest(&a.execution_identity),
+            && prefixed_blake3_digest(&a.workflow_identity)
+            && prefixed_blake3_digest(&a.execution_identity),
     )?;
     require(
         o.schema == "lattice.workflow-observation.v1"
@@ -95,15 +96,15 @@ pub fn admit_lattice_json(value: &Value) -> Result<LatticeAdmission, ProducerIss
                 && node.terminal == (terminal(&node.state) || node.state == "skipped")
                 && node.successful == matches!(node.state.as_str(), "completed" | "skipped")
                 && terminal(&node.state) == node.receipt_identity.is_some()
-                && digest(&node.adapter_identity)
-                && optional_digest(&node.receipt_identity),
+                && prefixed_blake3_digest(&node.adapter_identity)
+                && optional_prefixed_blake3_digest(&node.receipt_identity),
         )?;
     }
     require(
         EXECUTION_STATES.contains(&o.state.as_str())
             && o.terminal == terminal(&o.state)
             && o.receipt_identity.is_some() == o.terminal
-            && optional_digest(&o.receipt_identity),
+            && optional_prefixed_blake3_digest(&o.receipt_identity),
     )?;
     let all_terminal = o.nodes.iter().all(|node| node.terminal);
     let consistent = match o.state.as_str() {
@@ -131,7 +132,7 @@ pub fn admit_lattice_json(value: &Value) -> Result<LatticeAdmission, ProducerIss
         require(
             previous.is_none_or(|old| old < key)
                 && r.graph.nodes.iter().any(|node| node.id == log.node_id)
-                && digest(&log.reference_identity)
+                && prefixed_blake3_digest(&log.reference_identity)
                 && log.bytes <= r.observation.maximum_log_read_bytes,
         )?;
         previous = Some(key);
@@ -189,8 +190,8 @@ fn validate_request(p: &Profile, r: &Request) -> Result<(), ProducerIssue> {
             && r.graph.schema == "lattice.workflow-graph.v1"
             && r.profile_identity == identity::profile(p)
             && p.platforms.contains(&r.platform)
-            && digest(&r.idempotency_key)
-            && r.kiln.values().iter().all(|v| digest(v))
+            && prefixed_blake3_digest(&r.idempotency_key)
+            && r.kiln.values().iter().all(|v| prefixed_blake3_digest(v))
             && (!r.controls.cancel || p.controls.cancel)
             && (!r.controls.pause || p.controls.pause)
             && (!r.controls.resume || p.controls.resume),
@@ -240,7 +241,7 @@ fn validate_request(p: &Profile, r: &Request) -> Result<(), ProducerIssue> {
                 && p.node_kinds.contains(&node.kind)
                 && p.effect_classes.contains(&node.effect_class)
                 && p.adapter_kinds.contains(&node.adapter_kind)
-                && digest(&node.operation_identity),
+                && prefixed_blake3_digest(&node.operation_identity),
         )?;
     }
     for edge in &g.edges {
@@ -279,16 +280,13 @@ fn ordered<T: Ord>(values: &[T]) -> bool {
 fn terminal(state: &str) -> bool {
     matches!(state, "completed" | "failed" | "cancelled")
 }
-fn digest(value: &str) -> bool {
-    value.strip_prefix("b3:").is_some_and(|hex| {
-        hex.len() == DIGEST_DIGITS
-            && hex
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+fn prefixed_blake3_digest(value: &str) -> bool {
+    value
+        .strip_prefix("b3:")
+        .is_some_and(content_identity_core::is_blake3_hex)
 }
-fn optional_digest(value: &Option<String>) -> bool {
-    value.as_deref().is_none_or(digest)
+fn optional_prefixed_blake3_digest(value: &Option<String>) -> bool {
+    value.as_deref().is_none_or(prefixed_blake3_digest)
 }
 fn label(value: &str) -> bool {
     !value.is_empty()
