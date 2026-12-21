@@ -1,0 +1,27 @@
+# OnixResearch/cairn architectural contracts, crate layers, and gate invariants.
+# Checked zero-write via `mneme check docs/architecture.mneme --strict --json`.
+
+scope project:cairn-architecture
+
+declare functional crate_layer
+declare functional lifecycle_root
+declare inertial unsafe_policy
+
+propose c_cairn_core: cairn-core crate_layer pure-core source "Cargo.toml"
+ratify c_cairn_core by architecture-owner because "Pure specification, change lifecycle, and policy evaluation core"
+
+propose c_cairn_gate_contract: cairn-gate-contract crate_layer pure-core source "Cargo.toml"
+ratify c_cairn_gate_contract by architecture-owner because "Pure gate receipt schemas and contract types"
+
+propose c_cairn_radicle_cob: cairn-radicle-cob crate_layer vcs-adapter source "Cargo.toml"
+ratify c_cairn_radicle_cob by architecture-owner because "Radicle collaborative object change transport adapter"
+
+propose c_cairn_cli: cairn-cli crate_layer cli-shell source "Cargo.toml"
+ratify c_cairn_cli by architecture-owner because "Imperative CLI, MCP host, and zero-write Mneme contract validator"
+
+propose c_lifecycle_root: repo lifecycle_root dot-cairn source "Cargo.toml"
+ratify c_lifecycle_root by architecture-owner because "Canonical lifecycle package lives under .cairn/"
+
+event e_unsafe_forbid at 2026-12-21T00:00:00Z accepted { sets repo unsafe_policy forbidden; }
+
+rule pure_core_crate(C) :- assertion(C, crate_layer, "pure-core", A).

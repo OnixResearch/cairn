@@ -11,6 +11,7 @@ use std::error::Error;
 mod authoring;
 mod contracts;
 mod json;
+mod mneme_check;
 mod read;
 mod validate;
 

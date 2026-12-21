@@ -22,17 +22,42 @@ pub(crate) fn run_validate(
     // r[impl cairn.supersede.rust_nickel_only_gates.gates]
     reject_unknown_options_with_repeats(
         &args,
-        &["--root", "--policy", "--cross-repo-evidence"],
-        &["--strict", "--advisory"],
+        &["--root", "--policy", "--cross-repo-evidence", "--mneme-bin"],
+        &["--strict", "--advisory", "--mneme-check"],
         &["--cross-repo-evidence"],
     )?;
     reject_positional_arguments(&args)?;
     let root = read_option(args.clone(), "--root", ".");
     let selected_policy = crate::project_policy::load(&root, &args)?;
     let fail_closed = validate_should_fail_closed(&args);
+    let run_mneme_check = has_flag(&args, "--mneme-check")
+        || std::env::var("CAIRN_MNEME_CHECK")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let mneme_bin = args
+        .windows(2)
+        .find(|pair| pair[0] == "--mneme-bin")
+        .map(|pair| pair[1].clone());
     let cross_repo_evidence = read_repeated_path_options(&args, "--cross-repo-evidence");
     let mut value =
         validation_with_policy(root.clone(), &selected_policy.policy, &cross_repo_evidence)?;
+    if run_mneme_check {
+        let mneme_report =
+            super::mneme_check::validate_mneme_contracts(&root, mneme_bin.as_deref());
+        if !mneme_report.issues.is_empty() {
+            if let Some(issues) = value.get_mut("issues").and_then(Value::as_array_mut) {
+                for issue in &mneme_report.issues {
+                    issues.push(Value::String(issue.clone()));
+                }
+            }
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("valid".to_string(), Value::Bool(false));
+            }
+        }
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("mneme_check".to_string(), mneme_report.to_json());
+        }
+    }
     value["policy_selection"] = selected_policy.selection;
     if let Some(object) = value.as_object_mut() {
         object.remove("receipt_hash");
