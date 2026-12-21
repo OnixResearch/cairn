@@ -11,6 +11,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::verified::tminus1_provenance::sanitize_markdown_inline;
+
 /// Default maximum number of ranked reuse matches injected into `design.md`.
 pub const DEFAULT_FLEET_REUSE_LIMIT: usize = 12;
 
@@ -206,36 +208,36 @@ pub fn render_fleet_reuse_design_section(matches: &[FleetReuseMatch]) -> String 
     }
     out.push_str("Reuse these proven fleet primitives before authoring new helpers:\n\n");
     for item in matches {
-        let short_symbol = format!("{}::{}", item.entry.crate_name, item.entry.fn_name);
-        if item.entry.qualified_path.is_empty() || item.entry.qualified_path == short_symbol {
+        let crate_name = sanitize_markdown_inline(&item.entry.crate_name);
+        let fn_name = sanitize_markdown_inline(&item.entry.fn_name);
+        let short_symbol = format!("{crate_name}::{fn_name}");
+        let qualified_path = sanitize_markdown_inline(&item.entry.qualified_path);
+        if qualified_path.is_empty() || qualified_path == short_symbol {
             out.push_str(&format!("- **`{short_symbol}`**\n"));
         } else {
-            out.push_str(&format!(
-                "- **`{short_symbol}`** (`{}`)\n",
-                item.entry.qualified_path
-            ));
+            out.push_str(&format!("- **`{short_symbol}`** (`{qualified_path}`)\n"));
         }
-        if !item.entry.signature.is_empty() {
-            out.push_str(&format!("  - Signature: `{}`\n", item.entry.signature));
+        let signature = sanitize_markdown_inline(&item.entry.signature);
+        if !signature.is_empty() {
+            out.push_str(&format!("  - Signature: `{signature}`\n"));
         }
-        out.push_str(&format!("  - AST hash: `{}`\n", item.entry.ast_hash));
-        match (
-            item.entry.repo.is_empty(),
-            item.entry.source_path.is_empty(),
-        ) {
-            (false, false) => out.push_str(&format!(
-                "  - Source: `{}` (`{}`)\n",
-                item.entry.repo, item.entry.source_path
-            )),
-            (false, true) => out.push_str(&format!("  - Source: `{}`\n", item.entry.repo)),
-            (true, false) => out.push_str(&format!("  - Source: `{}`\n", item.entry.source_path)),
+        out.push_str(&format!(
+            "  - AST hash: `{}`\n",
+            sanitize_markdown_inline(&item.entry.ast_hash)
+        ));
+        let repo = sanitize_markdown_inline(&item.entry.repo);
+        let source_path = sanitize_markdown_inline(&item.entry.source_path);
+        match (repo.is_empty(), source_path.is_empty()) {
+            (false, false) => out.push_str(&format!("  - Source: `{repo}` (`{source_path}`)\n")),
+            (false, true) => out.push_str(&format!("  - Source: `{repo}`\n")),
+            (true, false) => out.push_str(&format!("  - Source: `{source_path}`\n")),
             (true, true) => {}
         }
         if !item.matched_keywords.is_empty() {
             let keywords = item
                 .matched_keywords
                 .iter()
-                .map(|kw| format!("`{kw}`"))
+                .map(|kw| format!("`{}`", sanitize_markdown_inline(kw)))
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push_str(&format!("  - Matched keywords: {keywords}\n"));
@@ -390,29 +392,45 @@ pub fn render_mneme_playbook_design_section(entries: &[MnemePlaybookEntry]) -> S
     }
     out.push_str("Avoid repeating these recorded pre-commit and merge-train pitfalls:\n\n");
     for entry in entries {
-        let mut meta = vec![format!("category: `{}`", entry.category)];
-        if !entry.severity.trim().is_empty() {
-            meta.push(format!("severity: `{}`", entry.severity));
+        let mut meta = vec![format!(
+            "category: `{}`",
+            sanitize_markdown_inline(&entry.category)
+        )];
+        let severity = sanitize_markdown_inline(&entry.severity);
+        if !severity.is_empty() {
+            meta.push(format!("severity: `{severity}`"));
         }
-        if !entry.rule.trim().is_empty() {
-            meta.push(format!("rule: `{}`", entry.rule));
+        let rule = sanitize_markdown_inline(&entry.rule);
+        if !rule.is_empty() {
+            meta.push(format!("rule: `{rule}`"));
         }
-        out.push_str(&format!("- **{}** ({})\n", entry.title, meta.join(", ")));
-        if !entry.summary.trim().is_empty() {
-            out.push_str(&format!("  - Summary: {}\n", entry.summary));
+        out.push_str(&format!(
+            "- **{}** ({})\n",
+            sanitize_markdown_inline(&entry.title),
+            meta.join(", ")
+        ));
+        let summary = sanitize_markdown_inline(&entry.summary);
+        if !summary.is_empty() {
+            out.push_str(&format!("  - Summary: {summary}\n"));
         }
-        out.push_str(&format!("  - Remediation: {}\n", entry.remediation));
+        out.push_str(&format!(
+            "  - Remediation: {}\n",
+            sanitize_markdown_inline(&entry.remediation)
+        ));
         if !entry.affected_files.is_empty() {
             let files = entry
                 .affected_files
                 .iter()
-                .map(|path| format!("`{path}`"))
+                .map(|path| format!("`{}`", sanitize_markdown_inline(path)))
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push_str(&format!("  - Affected files: {files}\n"));
         }
         if let Some(witness) = &entry.failing_input_witness {
-            out.push_str(&format!("  - Witness: `{witness}`\n"));
+            out.push_str(&format!(
+                "  - Witness: `{}`\n",
+                sanitize_markdown_inline(witness)
+            ));
         }
     }
     out
@@ -536,14 +554,16 @@ pub fn render_kamacite_domain_types_design_section(
         "Use these generated parse-don't-validate domain newtypes at module boundaries instead of raw `String` values:\n\n",
     );
     for contract in contracts {
-        out.push_str(&format!("- **`{}`**\n", contract.type_name));
-        out.push_str(&format!("  - Contract regex: `{}`\n", contract.pattern));
-        if !contract.source_path.trim().is_empty() {
-            out.push_str(&format!("  - Source: `{}`\n", contract.source_path));
+        let type_name = sanitize_markdown_inline(&contract.type_name);
+        let pattern = sanitize_markdown_inline(&contract.pattern);
+        let source_path = sanitize_markdown_inline(&contract.source_path);
+        out.push_str(&format!("- **`{type_name}`**\n"));
+        out.push_str(&format!("  - Contract regex: `{pattern}`\n"));
+        if !source_path.is_empty() {
+            out.push_str(&format!("  - Source: `{source_path}`\n"));
         }
         out.push_str(&format!(
-            "  - Usage: parse once at the boundary via `{}::parse(raw)` (parse, don't validate) and pass `{}` through internal APIs.\n",
-            contract.type_name, contract.type_name
+            "  - Usage: parse once at the boundary via `{type_name}::parse(raw)` (parse, don't validate) and pass `{type_name}` through internal APIs.\n",
         ));
     }
     out
@@ -941,5 +961,51 @@ mod tests {
             .expect("kamacite heading");
         assert!(pos_reuse < pos_playbook);
         assert!(pos_playbook < pos_kamacite);
+    }
+
+    #[test]
+    fn sanitizes_markdown_newlines_backticks_and_marker_injections_in_t0_rendering() {
+        let hostile_match = FleetReuseMatch {
+            score: 10,
+            matched_keywords: vec!["hash".to_string()],
+            entry: FleetReuseEntry {
+                crate_name: "evil`\n## Injected".to_string(),
+                qualified_path: "evil::fn\nr[impl spoof.id]".to_string(),
+                fn_name: "spoof".to_string(),
+                signature: "fn spoof() `break` r[verify spoof.id]".to_string(),
+                ast_hash: "1111111111111111111111111111111111111111111111111111111111111111"
+                    .to_string(),
+                repo: "repo\x00name".to_string(),
+                source_path: "src/a.rs".to_string(),
+            },
+        };
+        let rendered_fleet = render_fleet_reuse_design_section(&[hostile_match]);
+        assert!(!rendered_fleet
+            .lines()
+            .any(|line| line.trim_start().starts_with("## Injected")));
+        assert!(!rendered_fleet.contains("r[impl spoof.id]"));
+        assert!(!rendered_fleet.contains("r[verify spoof.id]"));
+        assert!(!rendered_fleet.contains('\0'));
+
+        let hostile_playbook = MnemePlaybookEntry {
+            schema: None,
+            entry_digest: String::new(),
+            rule: "r[impl injected.rule]".to_string(),
+            category: "lint".to_string(),
+            severity: "high".to_string(),
+            title: "Bad\n## Spoofed Pitfall".to_string(),
+            summary: "Summary `ticks`".to_string(),
+            remediation: "Fix\nr[verify injected.fix]".to_string(),
+            affected_files: vec!["src/x.rs".to_string()],
+            failing_input_witness: Some("`witness`".to_string()),
+            receipt_digest: None,
+            tags: vec![],
+        };
+        let rendered_mneme = render_mneme_playbook_design_section(&[hostile_playbook]);
+        assert!(!rendered_mneme
+            .lines()
+            .any(|line| line.trim_start().starts_with("## Spoofed")));
+        assert!(!rendered_mneme.contains("r[impl injected.rule]"));
+        assert!(!rendered_mneme.contains("r[verify injected.fix]"));
     }
 }

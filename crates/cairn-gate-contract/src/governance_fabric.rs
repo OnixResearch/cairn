@@ -521,6 +521,12 @@ pub enum GovernanceFabricContractError {
     MissingChunkReference {
         chunk_digest: String,
     },
+    UnreferencedChunk {
+        chunk_digest: String,
+    },
+    ByteAccountingOverflow {
+        field: &'static str,
+    },
     ByteAccountingMismatch {
         field: &'static str,
         expected: u64,
@@ -579,6 +585,15 @@ impl core::fmt::Display for GovernanceFabricContractError {
                     formatter,
                     "archived scoped-claim references missing chunk digest `{chunk_digest}`"
                 )
+            }
+            Self::UnreferencedChunk { chunk_digest } => {
+                write!(
+                    formatter,
+                    "scoped-claim archive pack contains unreferenced chunk digest `{chunk_digest}`"
+                )
+            }
+            Self::ByteAccountingOverflow { field } => {
+                write!(formatter, "byte accounting overflow while summing `{field}`")
             }
             Self::ByteAccountingMismatch {
                 field,
@@ -729,6 +744,25 @@ pub fn validate_revision_evidence_transfer(
             expected,
             actual: verdict.attestation_digest.clone(),
         });
+    }
+    Ok(())
+}
+
+/// Validates [`RevisionEvidenceTransferV1`] against a caller-supplied trusted policy set
+/// of admitted qualification rules (preventing untrusted inputs from self-admitting rules).
+// r[impl derive.cairn_gov.evidence_transfer]
+pub fn validate_revision_evidence_transfer_with_policy(
+    verdict: &RevisionEvidenceTransferV1,
+    trusted_policy_rules: &BTreeSet<String>,
+) -> Result<(), GovernanceFabricContractError> {
+    validate_revision_evidence_transfer(verdict)?;
+    if verdict.decision == EvidenceTransferDecision::Transferred {
+        if !trusted_policy_rules.contains(&verdict.qualification_rule) {
+            return Err(GovernanceFabricContractError::InvalidPolicyInvariant {
+                detail: "transferred qualification_rule is not admitted by trusted policy",
+            });
+        }
+        require_pinned_ref("wasm_pack_digest", &verdict.wasm_pack_digest)?;
     }
     Ok(())
 }
@@ -966,10 +1000,16 @@ pub fn validate_consistency_refinement_verdict(
     let all_mandatory_consistent = MANDATORY_CONSISTENCY_QUERIES
         .iter()
         .all(|query| seen_queries.get(query) == Some(&"consistent"));
+    let all_queries_consistent = seen_queries.values().all(|status| *status == "consistent");
 
     if verdict.consistency_passed && !all_mandatory_consistent {
         return Err(GovernanceFabricContractError::InvalidPolicyInvariant {
             detail: "consistency_passed cannot be true unless all mandatory consistency queries are consistent",
+        });
+    }
+    if verdict.consistency_passed && !all_queries_consistent {
+        return Err(GovernanceFabricContractError::InvalidPolicyInvariant {
+            detail: "consistency_passed cannot be true when any reported consistency query is not consistent",
         });
     }
     if verdict.all_obligations_verified && !every_binding_verified {
@@ -1086,7 +1126,11 @@ pub fn validate_scoped_claim_archive_pack(
         }
         prev_chunk = Some(chunk.chunk_digest.as_str());
         chunk_sizes.insert(chunk.chunk_digest.as_str(), chunk.byte_length);
-        sum_dedup = sum_dedup.saturating_add(chunk.byte_length);
+        sum_dedup = sum_dedup.checked_add(chunk.byte_length).ok_or(
+            GovernanceFabricContractError::ByteAccountingOverflow {
+                field: "deduplicated_bytes",
+            },
+        )?;
     }
 
     if pack.deduplicated_bytes != sum_dedup {
@@ -1099,6 +1143,7 @@ pub fn validate_scoped_claim_archive_pack(
 
     let mut prev_claim: Option<&str> = None;
     let mut sum_uncompressed: u64 = 0;
+    let mut referenced_chunks = BTreeSet::new();
     for entry in &pack.entries {
         require_hex64("entries.claim_id", &entry.claim_id)?;
         require_schema(&entry.claim_schema, SCOPED_CLAIM_ENTRY_SCHEMA_V1)?;
@@ -1122,7 +1167,12 @@ pub fn validate_scoped_claim_archive_pack(
                     chunk_digest: chunk_digest.clone(),
                 });
             };
-            entry_bytes = entry_bytes.saturating_add(*size);
+            referenced_chunks.insert(chunk_digest.as_str());
+            entry_bytes = entry_bytes.checked_add(*size).ok_or(
+                GovernanceFabricContractError::ByteAccountingOverflow {
+                    field: "entries.payload_bytes",
+                },
+            )?;
         }
         if entry.payload_bytes != entry_bytes {
             return Err(GovernanceFabricContractError::ByteAccountingMismatch {
@@ -1131,7 +1181,19 @@ pub fn validate_scoped_claim_archive_pack(
                 actual: entry.payload_bytes,
             });
         }
-        sum_uncompressed = sum_uncompressed.saturating_add(entry.payload_bytes);
+        sum_uncompressed = sum_uncompressed.checked_add(entry.payload_bytes).ok_or(
+            GovernanceFabricContractError::ByteAccountingOverflow {
+                field: "uncompressed_bytes",
+            },
+        )?;
+    }
+
+    for chunk_digest in chunk_sizes.keys() {
+        if !referenced_chunks.contains(chunk_digest) {
+            return Err(GovernanceFabricContractError::UnreferencedChunk {
+                chunk_digest: String::from(*chunk_digest),
+            });
+        }
     }
 
     if pack.uncompressed_bytes != sum_uncompressed {
@@ -1296,7 +1358,6 @@ pub fn compute_floating_cairn_sync_tip_digest(tip: &FloatingCairnSyncTipV1) -> S
         update_str(&mut hasher, change_id);
     }
 
-    hasher.update(&[u8::from(tip.early_cutoff_reused)]);
     update_str(&mut hasher, &tip.accepted_specs_digest);
     String::from(hasher.finalize().to_hex().as_str())
 }
@@ -1767,5 +1828,173 @@ mod tests {
                 field: "archived_change_ids",
             })
         );
+    }
+
+    #[test]
+    fn floating_sync_tip_digest_ignores_early_cutoff_cache_flag() {
+        let mut tip_cold = FloatingCairnSyncTipV1 {
+            schema_version: FLOATING_CAIRN_SYNC_TIP_SCHEMA_V1.to_string(),
+            base_specs_digest: hex64('1'),
+            archived_change_ids: vec!["change-a".to_string()],
+            early_cutoff_reused: false,
+            accepted_specs_digest: hex64('2'),
+            tip_digest: hex64('0'),
+        };
+        tip_cold.tip_digest = compute_floating_cairn_sync_tip_digest(&tip_cold);
+
+        let mut tip_warm = tip_cold.clone();
+        tip_warm.early_cutoff_reused = true;
+        assert_eq!(
+            compute_floating_cairn_sync_tip_digest(&tip_cold),
+            compute_floating_cairn_sync_tip_digest(&tip_warm)
+        );
+        assert_eq!(validate_floating_cairn_sync_tip(&tip_warm), Ok(()));
+    }
+
+    #[test]
+    fn archive_pack_rejects_u64_overflow_and_unreferenced_chunks() {
+        let mut overflow_pack = ScopedClaimArchivePackV1 {
+            schema_version: SCOPED_CLAIM_ARCHIVE_PACK_SCHEMA_V1.to_string(),
+            profile: SCOPED_CLAIM_LOSSLESS_PROFILE_V1.to_string(),
+            change_id: "change-overflow".to_string(),
+            entries: vec![ArchivedScopedClaimEntryV1 {
+                claim_id: hex64('1'),
+                claim_schema: SCOPED_CLAIM_ENTRY_SCHEMA_V1.to_string(),
+                receipt_digest: hex64('2'),
+                chunk_digests: vec![hex64('a'), hex64('b')],
+                payload_digest: hex64('3'),
+                payload_bytes: u64::MAX,
+            }],
+            dedup_chunks: vec![
+                ArchiveChunkRefV1 {
+                    chunk_digest: hex64('a'),
+                    byte_length: u64::MAX,
+                    iroh_blob_ref: pinned_b3('a'),
+                },
+                ArchiveChunkRefV1 {
+                    chunk_digest: hex64('b'),
+                    byte_length: 1,
+                    iroh_blob_ref: pinned_b3('b'),
+                },
+            ],
+            uncompressed_bytes: u64::MAX,
+            deduplicated_bytes: u64::MAX,
+            pack_root_digest: hex64('0'),
+        };
+        overflow_pack.pack_root_digest = compute_scoped_claim_archive_pack_root(&overflow_pack);
+        assert_eq!(
+            validate_scoped_claim_archive_pack(&overflow_pack),
+            Err(GovernanceFabricContractError::ByteAccountingOverflow {
+                field: "deduplicated_bytes",
+            })
+        );
+
+        let mut orphan_pack = ScopedClaimArchivePackV1 {
+            schema_version: SCOPED_CLAIM_ARCHIVE_PACK_SCHEMA_V1.to_string(),
+            profile: SCOPED_CLAIM_LOSSLESS_PROFILE_V1.to_string(),
+            change_id: "change-orphan".to_string(),
+            entries: vec![ArchivedScopedClaimEntryV1 {
+                claim_id: hex64('1'),
+                claim_schema: SCOPED_CLAIM_ENTRY_SCHEMA_V1.to_string(),
+                receipt_digest: hex64('2'),
+                chunk_digests: vec![hex64('a')],
+                payload_digest: hex64('3'),
+                payload_bytes: 10,
+            }],
+            dedup_chunks: vec![
+                ArchiveChunkRefV1 {
+                    chunk_digest: hex64('a'),
+                    byte_length: 10,
+                    iroh_blob_ref: pinned_b3('a'),
+                },
+                ArchiveChunkRefV1 {
+                    chunk_digest: hex64('b'),
+                    byte_length: 5,
+                    iroh_blob_ref: pinned_b3('b'),
+                },
+            ],
+            uncompressed_bytes: 10,
+            deduplicated_bytes: 15,
+            pack_root_digest: hex64('0'),
+        };
+        orphan_pack.pack_root_digest = compute_scoped_claim_archive_pack_root(&orphan_pack);
+        assert_eq!(
+            validate_scoped_claim_archive_pack(&orphan_pack),
+            Err(GovernanceFabricContractError::UnreferencedChunk {
+                chunk_digest: hex64('b'),
+            })
+        );
+    }
+
+    #[test]
+    fn consistency_verdict_rejects_inconsistent_extra_query_and_policy_enforces_transfer_rules() {
+        let mut verdict = ConsistencyRefinementVerdictV1 {
+            schema_version: CONSISTENCY_REFINEMENT_VERDICT_SCHEMA_V1.to_string(),
+            spec_tree_digest: hex64('1'),
+            consistency_passed: true,
+            query_results: vec![
+                ConsistencyQueryResultV1 {
+                    query: "assumptions_satisfiable".to_string(),
+                    status: "consistent".to_string(),
+                },
+                ConsistencyQueryResultV1 {
+                    query: "activation_reachable".to_string(),
+                    status: "consistent".to_string(),
+                },
+                ConsistencyQueryResultV1 {
+                    query: "guarantees_compatible".to_string(),
+                    status: "consistent".to_string(),
+                },
+                ConsistencyQueryResultV1 {
+                    query: "guarantee_constraining".to_string(),
+                    status: "consistent".to_string(),
+                },
+                ConsistencyQueryResultV1 {
+                    query: "extra_domain_invariant".to_string(),
+                    status: "inconsistent".to_string(),
+                },
+            ],
+            refinement_bindings: vec![RefinementProofBindingV1 {
+                edge_id: "edge-1".to_string(),
+                relation: "verified_candidate".to_string(),
+                proof_checker: ProofCheckerKindV1::NobleLean4TripleKernel,
+                obligation_digest: hex64('2'),
+                proof_receipt_digest: hex64('3'),
+                verified: true,
+            }],
+            all_obligations_verified: true,
+            admitted: true,
+            blocking_reasons: vec![],
+            verdict_digest: hex64('0'),
+        };
+        verdict.verdict_digest = compute_consistency_refinement_verdict_digest(&verdict);
+        assert!(matches!(
+            validate_consistency_refinement_verdict(&verdict),
+            Err(GovernanceFabricContractError::InvalidPolicyInvariant { .. })
+        ));
+
+        let mut transfer = RevisionEvidenceTransferV1 {
+            schema_version: REVISION_EVIDENCE_TRANSFER_SCHEMA_V1.to_string(),
+            source_tree_id: hex64('1'),
+            rebased_tree_id: hex64('2'),
+            qualification_rule: "untrusted.self_admitted.v1".to_string(),
+            wasm_pack_digest: pinned_b3('a'),
+            observable_preserving: true,
+            decision: EvidenceTransferDecision::Transferred,
+            transferred_receipts: vec![TransferredReceiptRef {
+                kind: TransferredReceiptKind::Octet,
+                check_id: "octet.purity".to_string(),
+                receipt_digest: hex64('3'),
+            }],
+            invalidated_receipts: vec![],
+            reason: "self admitted".to_string(),
+            attestation_digest: hex64('0'),
+        };
+        transfer.attestation_digest = compute_revision_evidence_transfer_attestation(&transfer);
+        let trusted = BTreeSet::from(["mantle.wasm.observable-preserving.v1".to_string()]);
+        assert!(matches!(
+            validate_revision_evidence_transfer_with_policy(&transfer, &trusted),
+            Err(GovernanceFabricContractError::InvalidPolicyInvariant { .. })
+        ));
     }
 }

@@ -561,15 +561,47 @@ pub enum GovernanceFabricError {
     },
     #[error("cyclic semantic invalidation detected across changes: {cycle_changes:?}")]
     CyclicSemanticInvalidation { cycle_changes: Vec<String> },
+    #[error(
+        "concurrent changes `{first_change}` and `{second_change}` both modify file `{file_path}`"
+    )]
+    OverlappingTouchedFiles {
+        file_path: String,
+        first_change: String,
+        second_change: String,
+    },
+    #[error(
+        "conflicting guaranteed interface `{interface}` between `{first_change}` (`{first_signature}`) and `{second_change}` (`{second_signature}`)"
+    )]
+    ConflictingGuaranteedInterface {
+        interface: String,
+        first_change: String,
+        first_signature: String,
+        second_change: String,
+        second_signature: String,
+    },
     #[error("chunk size must be greater than zero")]
     InvalidChunkSize,
     #[error("missing Iroh CAS chunk `{chunk_digest}` during lossless archive verification")]
     MissingArchiveChunk { chunk_digest: String },
+    #[error("unreferenced Iroh CAS chunk `{chunk_digest}` in archive pack manifest")]
+    UnreferencedArchiveChunk { chunk_digest: String },
     #[error("corrupted Iroh CAS chunk `{chunk_digest}`: recomputed digest `{actual}`")]
     CorruptedArchiveChunk {
         chunk_digest: String,
         actual: String,
     },
+    #[error("byte accounting overflow while summing `{field}`")]
+    ByteAccountingOverflow { field: &'static str },
+    #[error("byte accounting mismatch for `{field}`: expected {expected}, found {actual}")]
+    ByteAccountingMismatch {
+        field: &'static str,
+        expected: u64,
+        actual: u64,
+    },
+    #[error("entries in `{field}` are not in canonical sorted order")]
+    NonCanonicalOrder { field: &'static str },
+    #[error("governance fabric policy invariant violated: {detail}")]
+    InvalidPolicyInvariant { detail: &'static str },
     #[error(
         "reconstructed payload mismatch for claim `{claim_id}`: expected `{expected}`, found `{actual}`"
     )]
@@ -612,6 +644,17 @@ pub enum GovernanceFabricError {
 // r[impl derive.cairn_gov.evidence_transfer]
 pub fn evaluate_revision_evidence_transfer(
     input: &RevisionEvidenceTransferInput,
+) -> Result<RevisionEvidenceTransferV1, GovernanceFabricError> {
+    evaluate_revision_evidence_transfer_with_policy(input, &input.admitted_transfer_rules)
+}
+
+/// Engine 1 (policy-separated): Evaluates qualified cross-revision evidence transfer
+/// against an explicit caller-supplied `trusted_policy_rules` set so untrusted inputs
+/// cannot self-admit transfer qualification rules.
+// r[impl derive.cairn_gov.evidence_transfer]
+pub fn evaluate_revision_evidence_transfer_with_policy(
+    input: &RevisionEvidenceTransferInput,
+    trusted_policy_rules: &BTreeSet<String>,
 ) -> Result<RevisionEvidenceTransferV1, GovernanceFabricError> {
     require_hex64("source_tree_id", &input.source_tree_id)?;
     require_hex64("rebased_tree_id", &input.rebased_tree_id)?;
@@ -680,10 +723,12 @@ pub fn evaluate_revision_evidence_transfer(
             input.revision_relation.tag()
         ));
     } else if let Some(qual) = &input.qualification {
-        if qual.rule_id.trim().is_empty() || !input.admitted_transfer_rules.contains(&qual.rule_id)
+        if qual.rule_id.trim().is_empty()
+            || !trusted_policy_rules.contains(&qual.rule_id)
+            || !input.admitted_transfer_rules.contains(&qual.rule_id)
         {
             invalidation_reason = Some(format!(
-                "transfer qualification rule `{}` is not explicitly admitted (default-off)",
+                "transfer qualification rule `{}` is not explicitly admitted by trusted policy (default-off)",
                 qual.rule_id
             ));
         } else if qual.sensitivity_projection.is_empty()
@@ -815,17 +860,26 @@ pub fn evaluate_concurrent_change_footprints(
             }
 
             if id_a < id_b {
+                if let Some(overlap_file) = change_a
+                    .touched_files
+                    .intersection(&change_b.touched_files)
+                    .next()
+                {
+                    return Err(GovernanceFabricError::OverlappingTouchedFiles {
+                        file_path: overlap_file.clone(),
+                        first_change: (*id_a).to_string(),
+                        second_change: (*id_b).to_string(),
+                    });
+                }
                 for (iface, sig_a) in &change_a.guaranteed_interfaces {
                     if let Some(sig_b) = change_b.guaranteed_interfaces.get(iface) {
                         if sig_a != sig_b {
-                            let key = ((*id_a).to_string(), (*id_b).to_string(), iface.clone());
-                            edge_map.entry(key).or_insert_with(|| ReplayTrainOrderingEdgeV1 {
-                                before_change_id: (*id_a).to_string(),
-                                after_change_id: (*id_b).to_string(),
-                                invalidated_interface: iface.clone(),
-                                reason: format!(
-                                    "conflicting guaranteed interface `{iface}` between `{id_a}` (`{sig_a}`) and `{id_b}` (`{sig_b}`)"
-                                ),
+                            return Err(GovernanceFabricError::ConflictingGuaranteedInterface {
+                                interface: iface.clone(),
+                                first_change: (*id_a).to_string(),
+                                first_signature: sig_a.clone(),
+                                second_change: (*id_b).to_string(),
+                                second_signature: sig_b.clone(),
                             });
                         }
                     }
@@ -909,6 +963,24 @@ pub fn evaluate_consistency_and_refinement(
                     query.tag()
                 ));
             }
+        }
+    }
+
+    for (query, status) in &input.query_outcomes {
+        if MANDATORY_QUERIES.contains(query) {
+            continue;
+        }
+        query_results.push(ConsistencyQueryResultV1 {
+            query: query.tag().to_string(),
+            status: status.tag().to_string(),
+        });
+        if *status != AnalysisStatus::Consistent {
+            consistency_passed = false;
+            blocking_reasons.push(format!(
+                "consistency query `{}` reported `{}`",
+                query.tag(),
+                status.tag()
+            ));
         }
     }
 
@@ -1084,8 +1156,16 @@ pub fn pack_scoped_claim_archive(
             chunk_digests.push(chunk_digest);
         }
         let payload_digest = blake3::hash(&claim.canonical_payload).to_hex().to_string();
-        let payload_bytes = u64::try_from(claim.canonical_payload.len()).unwrap_or(u64::MAX);
-        uncompressed_bytes = uncompressed_bytes.saturating_add(payload_bytes);
+        let payload_bytes = u64::try_from(claim.canonical_payload.len()).map_err(|_| {
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "entries.payload_bytes",
+            }
+        })?;
+        uncompressed_bytes = uncompressed_bytes.checked_add(payload_bytes).ok_or(
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "uncompressed_bytes",
+            },
+        )?;
 
         entries.push(ArchivedScopedClaimEntryV1 {
             claim_id: claim.claim_id.clone(),
@@ -1100,8 +1180,16 @@ pub fn pack_scoped_claim_archive(
     let mut dedup_chunks = Vec::with_capacity(iroh_cas_chunks.len());
     let mut deduplicated_bytes: u64 = 0;
     for (chunk_digest, bytes) in &iroh_cas_chunks {
-        let byte_length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        deduplicated_bytes = deduplicated_bytes.saturating_add(byte_length);
+        let byte_length = u64::try_from(bytes.len()).map_err(|_| {
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "dedup_chunks.byte_length",
+            }
+        })?;
+        deduplicated_bytes = deduplicated_bytes.checked_add(byte_length).ok_or(
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "deduplicated_bytes",
+            },
+        )?;
         dedup_chunks.push(ArchiveChunkRefV1 {
             chunk_digest: chunk_digest.clone(),
             byte_length,
@@ -1127,13 +1215,13 @@ pub fn pack_scoped_claim_archive(
     })
 }
 
-/// Engine 4b: Verifies a [`ScopedClaimArchivePackV1`] manifest and Iroh-CAS chunks
-/// fail-closed, reconstructing every claim's exact canonical payload bytes.
+/// Validates a [`ScopedClaimArchivePackV1`] manifest fail-closed: enforces canonical
+/// ordering, duplicate rejection, checked byte accounting (zero saturating overflow),
+/// exact `referenced_chunks == dedup_chunks`, and `pack_root_digest` integrity.
 // r[impl derive.cairn_gov.iroh_archive]
-pub fn verify_and_unpack_scoped_claim_archive(
+pub fn validate_scoped_claim_archive_pack(
     manifest: &ScopedClaimArchivePackV1,
-    iroh_cas_chunks: &BTreeMap<String, Vec<u8>>,
-) -> Result<BTreeMap<String, Vec<u8>>, GovernanceFabricError> {
+) -> Result<(), GovernanceFabricError> {
     require_schema(
         &manifest.schema_version,
         SCOPED_CLAIM_ARCHIVE_PACK_SCHEMA_V1,
@@ -1146,6 +1234,121 @@ pub fn verify_and_unpack_scoped_claim_archive(
     }
     require_non_empty_text("change_id", &manifest.change_id)?;
     require_hex64("pack_root_digest", &manifest.pack_root_digest)?;
+    if manifest.entries.is_empty() {
+        return Err(GovernanceFabricError::EmptyInput { field: "entries" });
+    }
+
+    let mut chunk_sizes: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut prev_chunk: Option<&str> = None;
+    let mut sum_dedup: u64 = 0;
+    for chunk in &manifest.dedup_chunks {
+        require_hex64("dedup_chunks.chunk_digest", &chunk.chunk_digest)?;
+        if !is_pinned_blake3_ref(&chunk.iroh_blob_ref) {
+            return Err(GovernanceFabricError::InvalidPinnedPackRef {
+                field: "dedup_chunks.iroh_blob_ref",
+            });
+        }
+        let expected_blob_ref = format!("{BLAKE3_REF_PREFIX}{}", chunk.chunk_digest);
+        if chunk.iroh_blob_ref != expected_blob_ref {
+            return Err(GovernanceFabricError::InvalidPolicyInvariant {
+                detail: "iroh_blob_ref must equal b3:<chunk_digest>",
+            });
+        }
+        if let Some(prev) = prev_chunk {
+            if chunk.chunk_digest.as_str() == prev {
+                return Err(GovernanceFabricError::DuplicateIdentifier {
+                    field: "dedup_chunks",
+                    id: chunk.chunk_digest.clone(),
+                });
+            }
+            if chunk.chunk_digest.as_str() < prev {
+                return Err(GovernanceFabricError::NonCanonicalOrder {
+                    field: "dedup_chunks",
+                });
+            }
+        }
+        prev_chunk = Some(chunk.chunk_digest.as_str());
+        chunk_sizes.insert(chunk.chunk_digest.as_str(), chunk.byte_length);
+        sum_dedup = sum_dedup.checked_add(chunk.byte_length).ok_or(
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "deduplicated_bytes",
+            },
+        )?;
+    }
+
+    if manifest.deduplicated_bytes != sum_dedup {
+        return Err(GovernanceFabricError::ByteAccountingMismatch {
+            field: "deduplicated_bytes",
+            expected: sum_dedup,
+            actual: manifest.deduplicated_bytes,
+        });
+    }
+
+    let mut prev_claim: Option<&str> = None;
+    let mut sum_uncompressed: u64 = 0;
+    let mut referenced_chunks: BTreeSet<&str> = BTreeSet::new();
+    for entry in &manifest.entries {
+        require_hex64("entries.claim_id", &entry.claim_id)?;
+        require_schema(&entry.claim_schema, CLAIM_SCHEMA_V1)?;
+        require_hex64("entries.receipt_digest", &entry.receipt_digest)?;
+        require_hex64("entries.payload_digest", &entry.payload_digest)?;
+        if let Some(prev) = prev_claim {
+            if entry.claim_id.as_str() == prev {
+                return Err(GovernanceFabricError::DuplicateIdentifier {
+                    field: "entries",
+                    id: entry.claim_id.clone(),
+                });
+            }
+            if entry.claim_id.as_str() < prev {
+                return Err(GovernanceFabricError::NonCanonicalOrder { field: "entries" });
+            }
+        }
+        prev_claim = Some(entry.claim_id.as_str());
+
+        let mut entry_bytes: u64 = 0;
+        for chunk_digest in &entry.chunk_digests {
+            require_hex64("entries.chunk_digests", chunk_digest)?;
+            let Some(size) = chunk_sizes.get(chunk_digest.as_str()) else {
+                return Err(GovernanceFabricError::MissingArchiveChunk {
+                    chunk_digest: chunk_digest.clone(),
+                });
+            };
+            referenced_chunks.insert(chunk_digest.as_str());
+            entry_bytes = entry_bytes.checked_add(*size).ok_or(
+                GovernanceFabricError::ByteAccountingOverflow {
+                    field: "entries.payload_bytes",
+                },
+            )?;
+        }
+        if entry.payload_bytes != entry_bytes {
+            return Err(GovernanceFabricError::ByteAccountingMismatch {
+                field: "entries.payload_bytes",
+                expected: entry_bytes,
+                actual: entry.payload_bytes,
+            });
+        }
+        sum_uncompressed = sum_uncompressed.checked_add(entry.payload_bytes).ok_or(
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "uncompressed_bytes",
+            },
+        )?;
+    }
+
+    for chunk_digest in chunk_sizes.keys() {
+        if !referenced_chunks.contains(chunk_digest) {
+            return Err(GovernanceFabricError::UnreferencedArchiveChunk {
+                chunk_digest: (*chunk_digest).to_string(),
+            });
+        }
+    }
+
+    if manifest.uncompressed_bytes != sum_uncompressed {
+        return Err(GovernanceFabricError::ByteAccountingMismatch {
+            field: "uncompressed_bytes",
+            expected: sum_uncompressed,
+            actual: manifest.uncompressed_bytes,
+        });
+    }
 
     let expected_root = compute_scoped_claim_archive_pack_root(manifest);
     if manifest.pack_root_digest != expected_root {
@@ -1154,6 +1357,17 @@ pub fn verify_and_unpack_scoped_claim_archive(
             actual: manifest.pack_root_digest.clone(),
         });
     }
+    Ok(())
+}
+
+/// Engine 4b: Verifies a [`ScopedClaimArchivePackV1`] manifest and Iroh-CAS chunks
+/// fail-closed, reconstructing every claim's exact canonical payload bytes.
+// r[impl derive.cairn_gov.iroh_archive]
+pub fn verify_and_unpack_scoped_claim_archive(
+    manifest: &ScopedClaimArchivePackV1,
+    iroh_cas_chunks: &BTreeMap<String, Vec<u8>>,
+) -> Result<BTreeMap<String, Vec<u8>>, GovernanceFabricError> {
+    validate_scoped_claim_archive_pack(manifest)?;
 
     for chunk_ref in &manifest.dedup_chunks {
         let Some(bytes) = iroh_cas_chunks.get(&chunk_ref.chunk_digest) else {
@@ -1161,6 +1375,18 @@ pub fn verify_and_unpack_scoped_claim_archive(
                 chunk_digest: chunk_ref.chunk_digest.clone(),
             });
         };
+        let actual_len = u64::try_from(bytes.len()).map_err(|_| {
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "dedup_chunks.byte_length",
+            }
+        })?;
+        if actual_len != chunk_ref.byte_length {
+            return Err(GovernanceFabricError::ByteAccountingMismatch {
+                field: "dedup_chunks.byte_length",
+                expected: chunk_ref.byte_length,
+                actual: actual_len,
+            });
+        }
         let recomputed = blake3::hash(bytes).to_hex().to_string();
         if recomputed != chunk_ref.chunk_digest {
             return Err(GovernanceFabricError::CorruptedArchiveChunk {
@@ -1172,7 +1398,6 @@ pub fn verify_and_unpack_scoped_claim_archive(
 
     let mut unpacked = BTreeMap::new();
     for entry in &manifest.entries {
-        require_schema(&entry.claim_schema, CLAIM_SCHEMA_V1)?;
         let mut payload = Vec::new();
         for chunk_digest in &entry.chunk_digests {
             let Some(bytes) = iroh_cas_chunks.get(chunk_digest) else {
@@ -1189,6 +1414,18 @@ pub fn verify_and_unpack_scoped_claim_archive(
             }
             payload.extend_from_slice(bytes);
         }
+        let actual_payload_len = u64::try_from(payload.len()).map_err(|_| {
+            GovernanceFabricError::ByteAccountingOverflow {
+                field: "entries.payload_bytes",
+            }
+        })?;
+        if actual_payload_len != entry.payload_bytes {
+            return Err(GovernanceFabricError::ByteAccountingMismatch {
+                field: "entries.payload_bytes",
+                expected: entry.payload_bytes,
+                actual: actual_payload_len,
+            });
+        }
         let actual_digest = blake3::hash(&payload).to_hex().to_string();
         if actual_digest != entry.payload_digest {
             return Err(GovernanceFabricError::ArchivePayloadMismatch {
@@ -1197,7 +1434,12 @@ pub fn verify_and_unpack_scoped_claim_archive(
                 actual: actual_digest,
             });
         }
-        unpacked.insert(entry.claim_id.clone(), payload);
+        if unpacked.insert(entry.claim_id.clone(), payload).is_some() {
+            return Err(GovernanceFabricError::DuplicateIdentifier {
+                field: "entries",
+                id: entry.claim_id.clone(),
+            });
+        }
     }
 
     Ok(unpacked)
@@ -1354,7 +1596,7 @@ pub fn compute_floating_cairn_sync_tip(
     let mut all_paths: BTreeSet<String> = base_specs.keys().cloned().collect();
     let mut merged_additions: BTreeMap<String, BTreeMap<String, (String, String)>> =
         BTreeMap::new();
-    let mut merged_removals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut merged_removals: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
 
     for (change_id, delta) in &ordered_deltas {
         for (spec_path, reqs) in &delta.added_requirements {
@@ -1383,20 +1625,45 @@ pub fn compute_floating_cairn_sync_tip(
             let target = merged_removals.entry(spec_path.clone()).or_default();
             for req_id in removed {
                 require_non_empty_text("archived_deltas.removed_requirement_id", req_id)?;
-                target.insert(req_id.clone());
+                target
+                    .entry(req_id.clone())
+                    .or_insert_with(|| (*change_id).to_string());
+            }
+        }
+    }
+
+    // Fail closed whenever (added ∩ removed) != ∅ for the same (spec_path, requirement_id).
+    for (spec_path, added_reqs) in &merged_additions {
+        if let Some(removed_reqs) = merged_removals.get(spec_path) {
+            for (req_id, (adder_change, _)) in added_reqs {
+                if let Some(remover_change) = removed_reqs.get(req_id) {
+                    let (first_change, second_change) = if adder_change <= remover_change {
+                        (adder_change.clone(), remover_change.clone())
+                    } else {
+                        (remover_change.clone(), adder_change.clone())
+                    };
+                    return Err(GovernanceFabricError::SpecDeltaConflict {
+                        spec_path: spec_path.clone(),
+                        requirement_id: req_id.clone(),
+                        first_change,
+                        second_change,
+                    });
+                }
             }
         }
     }
 
     let mut materialized_specs = BTreeMap::new();
     for spec_path in all_paths {
-        let mut buf = base_specs.get(&spec_path).cloned().unwrap_or_default();
-        let removals = merged_removals.get(&spec_path);
+        let base_bytes = base_specs.get(&spec_path).cloned().unwrap_or_default();
+        let mut buf = match merged_removals.get(&spec_path) {
+            Some(removals) if !removals.is_empty() => {
+                remove_requirements_from_base_spec(&base_bytes, removals)
+            }
+            _ => base_bytes,
+        };
         if let Some(reqs) = merged_additions.get(&spec_path) {
             for (req_id, (_, req_text)) in reqs {
-                if removals.is_some_and(|set| set.contains(req_id)) {
-                    continue;
-                }
                 if !buf.is_empty() && !buf.ends_with(b"\n") {
                     buf.push(b'\n');
                 }
@@ -1622,9 +1889,38 @@ pub fn compute_floating_cairn_sync_tip_digest(tip: &FloatingCairnSyncTipV1) -> S
         update_str(&mut hasher, change_id);
     }
 
-    hasher.update(&[u8::from(tip.early_cutoff_reused)]);
     update_str(&mut hasher, &tip.accepted_specs_digest);
     hasher.finalize().to_hex().to_string()
+}
+
+fn remove_requirements_from_base_spec(
+    base_bytes: &[u8],
+    removals: &BTreeMap<String, String>,
+) -> Vec<u8> {
+    let Ok(text) = core::str::from_utf8(base_bytes) else {
+        return base_bytes.to_vec();
+    };
+    let mut output = String::with_capacity(text.len());
+    for segment in text.split_inclusive('\n') {
+        let line = segment.trim_end_matches(['\r', '\n']);
+        let is_removed = removals
+            .keys()
+            .any(|req_id| line_declares_requirement(line, req_id));
+        if !is_removed {
+            output.push_str(segment);
+        }
+    }
+    output.into_bytes()
+}
+
+fn line_declares_requirement(line: &str, req_id: &str) -> bool {
+    let marker = format!("r[{req_id}]");
+    let trimmed = line.trim_start();
+    trimmed == marker
+        || trimmed.starts_with(&format!("{marker} "))
+        || trimmed.starts_with(&format!("{marker}\t"))
+        || trimmed.starts_with(&format!("{marker}:"))
+        || line.contains(&format!(" {marker}"))
 }
 
 fn compute_spec_tree_digest(specs: &BTreeMap<String, Vec<u8>>) -> String {
@@ -2394,6 +2690,237 @@ mod tests {
         assert!(matches!(
             conflict_err,
             GovernanceFabricError::SpecDeltaConflict { .. }
+        ));
+    }
+
+    #[test]
+    fn floating_sync_removes_base_requirements_rejects_add_remove_conflict_and_ignores_cutoff_flag()
+    {
+        let base_specs = BTreeMap::from([(
+            "specs/auth/spec.md".to_string(),
+            b"# Auth Spec\nr[auth.legacy] Legacy token check.\nr[auth.strict] Strict check.\n"
+                .to_vec(),
+        )]);
+
+        let remove_legacy = ArchivedSpecChangeDelta {
+            change_id: "change-remove".to_string(),
+            added_requirements: BTreeMap::new(),
+            removed_requirements: BTreeMap::from([(
+                "specs/auth/spec.md".to_string(),
+                BTreeSet::from(["auth.legacy".to_string()]),
+            )]),
+        };
+        let cold = compute_floating_cairn_sync_tip(
+            &base_specs,
+            std::slice::from_ref(&remove_legacy),
+            None,
+        )
+        .expect("removal succeeds");
+        let rendered = String::from_utf8(
+            cold.materialized_specs
+                .get("specs/auth/spec.md")
+                .cloned()
+                .unwrap_or_default(),
+        )
+        .expect("utf8");
+        assert!(!rendered.contains("r[auth.legacy]"));
+        assert!(rendered.contains("r[auth.strict]"));
+
+        // Early-cutoff cache flag MUST NOT perturb content-addressed tip_digest.
+        let warm = compute_floating_cairn_sync_tip(
+            &base_specs,
+            std::slice::from_ref(&remove_legacy),
+            Some(&cold.tip.accepted_specs_digest),
+        )
+        .expect("warm cutoff succeeds");
+        assert!(!cold.tip.early_cutoff_reused);
+        assert!(warm.tip.early_cutoff_reused);
+        assert_eq!(cold.tip.tip_digest, warm.tip.tip_digest);
+
+        // Concurrent add + remove of same requirement fails closed with SpecDeltaConflict.
+        let add_legacy = ArchivedSpecChangeDelta {
+            change_id: "change-add".to_string(),
+            added_requirements: BTreeMap::from([(
+                "specs/auth/spec.md".to_string(),
+                BTreeMap::from([("auth.legacy".to_string(), "Re-added.".to_string())]),
+            )]),
+            removed_requirements: BTreeMap::new(),
+        };
+        let err_ab = compute_floating_cairn_sync_tip(
+            &base_specs,
+            &[add_legacy.clone(), remove_legacy.clone()],
+            None,
+        )
+        .expect_err("add/remove conflict");
+        let err_ba =
+            compute_floating_cairn_sync_tip(&base_specs, &[remove_legacy, add_legacy], None)
+                .expect_err("add/remove conflict reversed");
+        assert_eq!(err_ab, err_ba);
+        assert!(matches!(
+            err_ab,
+            GovernanceFabricError::SpecDeltaConflict { .. }
+        ));
+    }
+
+    #[test]
+    fn evidence_transfer_with_policy_rejects_untrusted_self_admitted_rules() {
+        let src = hex64('1');
+        let rebased = hex64('2');
+        let input = RevisionEvidenceTransferInput {
+            source_tree_id: src.clone(),
+            rebased_tree_id: rebased,
+            revision_class: RevisionClass::Editorial,
+            revision_relation: RevisionRelation::Equivalent,
+            derivation_mode: RecipeDerivationMode::HermeticRecipe,
+            qualification: Some(QualifiedTransformReceipt {
+                rule_id: "attacker.self_admitted.v1".to_string(),
+                wasm_pack_digest: pinned_b3('a'),
+                preserved_observables: BTreeSet::from([
+                    "ast.hir".to_string(),
+                    "abi.v1".to_string(),
+                ]),
+                sensitivity_projection: BTreeSet::from([
+                    "ast.hir".to_string(),
+                    "abi.v1".to_string(),
+                ]),
+            }),
+            admitted_transfer_rules: BTreeSet::from(["attacker.self_admitted.v1".to_string()]),
+            receipts: sample_receipts(&src),
+        };
+        let trusted_policy_rules =
+            BTreeSet::from(["mantle.wasm.rustfmt.observable-preserving.v1".to_string()]);
+        let verdict =
+            evaluate_revision_evidence_transfer_with_policy(&input, &trusted_policy_rules)
+                .expect("evaluates fail-closed");
+        assert_eq!(verdict.decision, EvidenceTransferDecision::Invalidated);
+        assert!(verdict.transferred_receipts.is_empty());
+        assert_eq!(verdict.invalidated_receipts.len(), 3);
+    }
+
+    #[test]
+    fn concurrent_footprints_reject_overlapping_files_and_conflicting_guarantees() {
+        let a = ChangeSemanticFootprint {
+            change_id: "change-a".to_string(),
+            touched_files: BTreeSet::from(["src/shared.rs".to_string()]),
+            assumed_interfaces: BTreeMap::new(),
+            guaranteed_interfaces: BTreeMap::new(),
+            invalidated_interfaces: BTreeSet::new(),
+        };
+        let b = ChangeSemanticFootprint {
+            change_id: "change-b".to_string(),
+            touched_files: BTreeSet::from(["src/shared.rs".to_string()]),
+            assumed_interfaces: BTreeMap::new(),
+            guaranteed_interfaces: BTreeMap::new(),
+            invalidated_interfaces: BTreeSet::new(),
+        };
+        let overlap_err = evaluate_concurrent_change_footprints(&[a, b])
+            .expect_err("overlapping touched_files must fail closed");
+        assert!(matches!(
+            overlap_err,
+            GovernanceFabricError::OverlappingTouchedFiles { .. }
+        ));
+
+        let g1 = ChangeSemanticFootprint {
+            change_id: "change-1".to_string(),
+            touched_files: BTreeSet::from(["src/a.rs".to_string()]),
+            assumed_interfaces: BTreeMap::new(),
+            guaranteed_interfaces: BTreeMap::from([(
+                "api::Protocol".to_string(),
+                "v2-alpha".to_string(),
+            )]),
+            invalidated_interfaces: BTreeSet::new(),
+        };
+        let g2 = ChangeSemanticFootprint {
+            change_id: "change-2".to_string(),
+            touched_files: BTreeSet::from(["src/b.rs".to_string()]),
+            assumed_interfaces: BTreeMap::new(),
+            guaranteed_interfaces: BTreeMap::from([(
+                "api::Protocol".to_string(),
+                "v2-beta".to_string(),
+            )]),
+            invalidated_interfaces: BTreeSet::new(),
+        };
+        let conflict_err = evaluate_concurrent_change_footprints(&[g1, g2])
+            .expect_err("conflicting guaranteed_interfaces must be an explicit conflict");
+        assert!(matches!(
+            conflict_err,
+            GovernanceFabricError::ConflictingGuaranteedInterface { .. }
+        ));
+    }
+
+    #[test]
+    fn archive_pack_verification_rejects_overflow_orphans_duplicates_and_length_mismatch() {
+        let claim = ScopedClaimArchivePayload {
+            claim_id: hex64('c'),
+            claim_schema: CLAIM_SCHEMA_V1.to_string(),
+            receipt_digest: hex64('9'),
+            canonical_payload: b"lossless-payload".to_vec(),
+        };
+        let packed = pack_scoped_claim_archive("change-1", 16, &[claim]).expect("packs");
+
+        // 1. Duplicate claim_id rejected.
+        let mut dup = packed.manifest.clone();
+        dup.entries.push(dup.entries[0].clone());
+        dup.uncompressed_bytes *= 2;
+        dup.pack_root_digest = compute_scoped_claim_archive_pack_root(&dup);
+        assert!(matches!(
+            verify_and_unpack_scoped_claim_archive(&dup, &packed.iroh_cas_chunks),
+            Err(GovernanceFabricError::DuplicateIdentifier { .. })
+        ));
+
+        // 2. Unreferenced orphan chunk rejected.
+        let mut orphan = packed.manifest.clone();
+        let orphan_bytes = b"orphan".to_vec();
+        let orphan_digest = blake3::hash(&orphan_bytes).to_hex().to_string();
+        orphan.dedup_chunks.push(ArchiveChunkRefV1 {
+            chunk_digest: orphan_digest.clone(),
+            byte_length: 6,
+            iroh_blob_ref: format!("{BLAKE3_REF_PREFIX}{orphan_digest}"),
+        });
+        orphan
+            .dedup_chunks
+            .sort_by(|l, r| l.chunk_digest.cmp(&r.chunk_digest));
+        orphan.deduplicated_bytes += 6;
+        orphan.pack_root_digest = compute_scoped_claim_archive_pack_root(&orphan);
+        let mut chunks_with_orphan = packed.iroh_cas_chunks.clone();
+        chunks_with_orphan.insert(orphan_digest, orphan_bytes);
+        assert!(matches!(
+            verify_and_unpack_scoped_claim_archive(&orphan, &chunks_with_orphan),
+            Err(GovernanceFabricError::UnreferencedArchiveChunk { .. })
+        ));
+
+        // 3. u64 overflow in dedup_chunks rejected (never saturates).
+        let mut overflow = packed.manifest.clone();
+        overflow.dedup_chunks.push(ArchiveChunkRefV1 {
+            chunk_digest: hex64('f'),
+            byte_length: u64::MAX,
+            iroh_blob_ref: pinned_b3('f'),
+        });
+        overflow
+            .dedup_chunks
+            .sort_by(|l, r| l.chunk_digest.cmp(&r.chunk_digest));
+        overflow.deduplicated_bytes = u64::MAX;
+        overflow.pack_root_digest = compute_scoped_claim_archive_pack_root(&overflow);
+        assert_eq!(
+            validate_scoped_claim_archive_pack(&overflow),
+            Err(GovernanceFabricError::ByteAccountingOverflow {
+                field: "deduplicated_bytes",
+            })
+        );
+
+        // 4. Chunk byte_length mismatch against actual CAS bytes rejected.
+        let mut bad_len = packed.manifest.clone();
+        bad_len.dedup_chunks[0].byte_length = 999;
+        bad_len.deduplicated_bytes = 999;
+        bad_len.entries[0].payload_bytes = 999;
+        bad_len.uncompressed_bytes = 999;
+        bad_len.pack_root_digest = compute_scoped_claim_archive_pack_root(&bad_len);
+        assert!(matches!(
+            verify_and_unpack_scoped_claim_archive(&bad_len, &packed.iroh_cas_chunks),
+            Err(GovernanceFabricError::ByteAccountingMismatch {
+                field: "dedup_chunks.byte_length",
+                ..
+            })
         ));
     }
 }

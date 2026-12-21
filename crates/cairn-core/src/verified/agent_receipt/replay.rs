@@ -2,11 +2,14 @@
 pub(super) fn replay_evidence_issues(
     object: &serde_json::Map<String, serde_json::Value>,
 ) -> Vec<super::types::AgentRunGateIssue> {
-    let Some(evidence) = object
-        .get("replay_evidence")
-        .and_then(serde_json::Value::as_object)
-    else {
+    let Some(raw_evidence) = object.get("replay_evidence") else {
         return Vec::new();
+    };
+    let Some(evidence) = raw_evidence.as_object() else {
+        return vec![super::common::issue(
+            "replay_evidence.invalid_type",
+            "replay_evidence must be a JSON object when present",
+        )];
     };
     let mut issues = Vec::new();
     let replay_hash = evidence

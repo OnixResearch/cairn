@@ -348,21 +348,46 @@ fn evaluate_normalized(
         }
     }
 
+    // Propagate prerequisite blocks transitively to fixed-point over A -> B -> C chains.
+    let mut effective_passing = base_passing.clone();
+    for _ in 0..=contract.required_checks.len() {
+        let mut newly_blocked = Vec::new();
+        for check in &contract.required_checks {
+            if !effective_passing.contains(&check.check_id) {
+                continue;
+            }
+            if check
+                .prerequisites
+                .iter()
+                .any(|prerequisite| !effective_passing.contains(prerequisite))
+            {
+                newly_blocked.push(check.check_id.clone());
+            }
+        }
+        if newly_blocked.is_empty() {
+            break;
+        }
+        for check_id in newly_blocked {
+            effective_passing.remove(&check_id);
+            statuses.insert(check_id, "blocked".to_string());
+        }
+    }
+
     let mut passed = Vec::new();
     for check in &contract.required_checks {
         if !base_passing.contains(&check.check_id) {
             continue;
         }
-        let unsatisfied = check
-            .prerequisites
-            .iter()
-            .filter(|prerequisite| !base_passing.contains(*prerequisite))
-            .cloned()
-            .collect::<Vec<_>>();
-        if unsatisfied.is_empty() {
+        if effective_passing.contains(&check.check_id) {
             passed.push(check.check_id.clone());
         } else {
             statuses.insert(check.check_id.clone(), "blocked".to_string());
+            let unsatisfied = check
+                .prerequisites
+                .iter()
+                .filter(|prerequisite| !effective_passing.contains(*prerequisite))
+                .cloned()
+                .collect::<Vec<_>>();
             for prerequisite in unsatisfied {
                 diagnostics.push(diagnostic(
                     "verification_result.prerequisite_not_passing",
@@ -1150,5 +1175,75 @@ mod tests {
     fn blake3_hex_rejects_uppercase_digests() {
         assert!(is_blake3_hex(&"a".repeat(64)));
         assert!(!is_blake3_hex(&"A".repeat(64)));
+    }
+
+    #[test]
+    fn prerequisite_block_propagates_transitively_across_chain_a_b_c() {
+        let cmd_a = vec!["cargo".to_string(), "check".to_string()];
+        let cmd_b = vec!["cargo".to_string(), "test".to_string()];
+        let cmd_c = vec!["cargo".to_string(), "clippy".to_string()];
+        let required_checks = vec![
+            AgentRequiredCheck {
+                check_id: "check_a".to_string(),
+                command_hash: authoritative_command_hash(&cmd_a),
+                command: cmd_a.clone(),
+                prerequisites: vec![],
+            },
+            AgentRequiredCheck {
+                check_id: "check_b".to_string(),
+                command_hash: authoritative_command_hash(&cmd_b),
+                command: cmd_b.clone(),
+                prerequisites: vec!["check_a".to_string()],
+            },
+            AgentRequiredCheck {
+                check_id: "check_c".to_string(),
+                command_hash: authoritative_command_hash(&cmd_c),
+                command: cmd_c.clone(),
+                prerequisites: vec!["check_b".to_string()],
+            },
+        ];
+        let selection_hash = authoritative_selection_hash(&required_checks);
+        let contract = serde_json::json!({
+            "schema": AUTHORITATIVE_SCHEMA,
+            "repository_id": "cairn",
+            "registry_id": "default",
+            "registry_hash": HASH_A,
+            "selection_hash": selection_hash,
+            "policy_hash": HASH_B,
+            "final_subject_hash": HASH_C,
+            "required_checks": required_checks,
+        });
+        let make_row = |id: &str, status: &str, cmd: &Vec<String>| {
+            serde_json::json!({
+                "check_id": id,
+                "status": status,
+                "command": cmd,
+                "command_hash": authoritative_command_hash(cmd),
+                "subject_hash": HASH_C,
+                "registry_hash": HASH_A,
+                "selection_hash": selection_hash,
+                "policy_hash": HASH_B,
+                "evidence_hash": HASH_A,
+                "execution_receipt_hash": HASH_B,
+                "artifacts": [],
+                "diagnostic": null,
+            })
+        };
+        let results = serde_json::json!([
+            make_row("check_a", "failed", &cmd_a),
+            make_row("check_b", "passed", &cmd_b),
+            make_row("check_c", "passed", &cmd_c),
+        ]);
+        let report = evaluate_authoritative_agent_completion(&contract, &results, HASH_C, HASH_B);
+        assert!(!report.valid);
+        assert!(report.passed_checks.is_empty());
+        assert!(report
+            .non_passing_checks
+            .iter()
+            .any(|row| row.check_id == "check_b" && row.status == "blocked"));
+        assert!(report
+            .non_passing_checks
+            .iter()
+            .any(|row| row.check_id == "check_c" && row.status == "blocked"));
     }
 }

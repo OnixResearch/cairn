@@ -1442,3 +1442,46 @@ fn evidence_size_budget_validates_limits_and_emits_nix_source_filter() {
         vec!["Cargo.toml", "crates"]
     );
 }
+
+#[test]
+fn rejects_typos_in_closed_policy_enum_fields() {
+    let base: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../cairn-policy/generated/cairn-policy.json"
+    ))
+    .expect("generated policy parses");
+
+    let mut bad_strictness = base.clone();
+    bad_strictness["task_marker_policy"]["strictness"] = serde_json::json!("strcit");
+    assert!(matches!(
+        validate_policy_json(bad_strictness),
+        Err(PolicyError::InvalidField("task_marker_policy.strictness"))
+    ));
+
+    let mut bad_marker_kind = base.clone();
+    bad_marker_kind["task_marker_policy"]["markers"][0]["kind"] = serde_json::json!("litreal");
+    assert!(matches!(
+        validate_policy_json(bad_marker_kind),
+        Err(PolicyError::InvalidField("task_marker_policy.markers.kind"))
+    ));
+
+    let mut bad_stage = base.clone();
+    bad_stage["gate_policy"]["stages"][0] = serde_json::json!("proposla");
+    assert!(matches!(
+        validate_policy_json(bad_stage),
+        Err(PolicyError::InvalidField("gate_policy.stages"))
+    ));
+
+    let mut bad_scope = base.clone();
+    bad_scope["gate_policy"]["finding"]["scope"] = serde_json::json!("bogus");
+    assert!(matches!(
+        validate_policy_json(bad_scope),
+        Err(PolicyError::InvalidField("gate_policy.finding.scope"))
+    ));
+
+    let mut bad_promoted = base;
+    bad_promoted["gate_policy"]["finding"]["promoted"] = serde_json::json!("maybe");
+    assert!(matches!(
+        validate_policy_json(bad_promoted),
+        Err(PolicyError::InvalidField("gate_policy.finding.promoted"))
+    ));
+}

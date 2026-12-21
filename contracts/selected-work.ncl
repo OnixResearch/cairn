@@ -15,6 +15,8 @@ let ReferenceId = std.contract.from_predicate (fun value =>
 let Locator = std.contract.from_predicate (fun value =>
   std.is_string value && std.string.length value > 0 && std.string.length value <= 4096
   && std.string.is_match "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" value
+  && !(std.string.is_match "(^|/)\\.\\.?(/|$)" value)
+  && !(std.string.is_match "//" value)
   && std.array.all (fun part => part != "." && part != "..") (std.string.split "/" value)
 ) in
 let ObligationId = std.contract.from_predicate (fun value =>

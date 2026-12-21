@@ -25,11 +25,14 @@ pub(super) fn receipt_hash_issues(
     receipt: &serde_json::Value,
     object: &serde_json::Map<String, serde_json::Value>,
 ) -> Vec<super::types::AgentRunGateIssue> {
-    let Some(stated_hash) = object
-        .get("receipt_hash")
-        .and_then(serde_json::Value::as_str)
-    else {
+    let Some(raw_hash) = object.get("receipt_hash") else {
         return Vec::new();
+    };
+    let Some(stated_hash) = raw_hash.as_str() else {
+        return vec![super::common::issue(
+            "receipt.invalid_hash_type",
+            "receipt_hash must be a BLAKE3 hex string when present",
+        )];
     };
     let expected_hash = agent_run_receipt_hash(receipt);
     let stated = crate::verified::nominal_identity::Blake3Digest::<

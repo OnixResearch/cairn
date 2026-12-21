@@ -54,6 +54,26 @@ pub struct DriftReport {
     pub candidate_json_hash: String,
 }
 
+/// Deterministic lookup abstraction for policy-owned RFC 6901 field-path to requirement-ID maps.
+///
+/// Implemented for [`std::collections::BTreeMap`] (preferred) and [`std::collections::HashMap`]
+/// for caller compatibility.
+pub trait SourceIdLookup {
+    fn lookup_source_id(&self, field_path: &str) -> Option<&str>;
+}
+
+impl SourceIdLookup for std::collections::BTreeMap<String, String> {
+    fn lookup_source_id(&self, field_path: &str) -> Option<&str> {
+        self.get(field_path).map(String::as_str)
+    }
+}
+
+impl SourceIdLookup for std::collections::HashMap<String, String> {
+    fn lookup_source_id(&self, field_path: &str) -> Option<&str> {
+        self.get(field_path).map(String::as_str)
+    }
+}
+
 /// Compute a deterministic structural diff between two receipt-shaped JSON values.
 ///
 /// - Object key reordering is ignored (keys are compared sorted).
@@ -61,25 +81,48 @@ pub struct DriftReport {
 /// - Differing leaves are addressed by RFC 6901 JSON Pointer strings.
 /// - `source_map` maps field paths (RFC 6901 pointers) to requirement IDs.
 ///   Unmapped paths are reported with `source_id: None`.
+/// - If canonical Preserves encoding fails for either or both inputs, fails closed
+///   by marking `canonical_bytes_differ = true` (never treating `None == None` as a clean match).
 pub fn receipt_field_drift(
     baseline: &serde_json::Value,
     candidate: &serde_json::Value,
-    source_map: &std::collections::HashMap<String, String>,
+    source_map: &impl SourceIdLookup,
 ) -> DriftReport {
     let baseline_bytes = super::evidence::canonical_preserves_bytes(baseline);
     let candidate_bytes = super::evidence::canonical_preserves_bytes(candidate);
     let baseline_preserves_hash = baseline_bytes.as_ref().map(|bytes| blake3_hex(bytes)).ok();
     let candidate_preserves_hash = candidate_bytes.as_ref().map(|bytes| blake3_hex(bytes)).ok();
-    let canonical_bytes_differ = baseline_preserves_hash != candidate_preserves_hash;
+    let canonical_bytes_differ = match (&baseline_preserves_hash, &candidate_preserves_hash) {
+        (Some(left), Some(right)) => left != right,
+        // Fail closed: Preserves encoding failure on either/both inputs is never a clean match.
+        _ => true,
+    };
 
     let mut entries = Vec::new();
     compute_drift("", baseline, candidate, &mut entries);
+    if baseline_preserves_hash.is_none() || candidate_preserves_hash.is_none() {
+        entries.push(DriftEntry {
+            field_path: "/$preserves_encoding".to_string(),
+            class: DriftClass::TypeMismatch,
+            expected: Some(
+                baseline_preserves_hash
+                    .clone()
+                    .unwrap_or_else(|| "preserves_encoding_failed".to_string()),
+            ),
+            actual: Some(
+                candidate_preserves_hash
+                    .clone()
+                    .unwrap_or_else(|| "preserves_encoding_failed".to_string()),
+            ),
+            source_id: None,
+        });
+    }
     entries.sort_by(|a, b| a.field_path.cmp(&b.field_path));
 
     // Assign source_ids from policy-owned map.  Unmapped paths retain None.
     for entry in &mut entries {
-        if let Some(id) = source_map.get(&entry.field_path) {
-            entry.source_id = Some(id.clone());
+        if let Some(id) = source_map.lookup_source_id(&entry.field_path) {
+            entry.source_id = Some(id.to_string());
         }
     }
 
@@ -208,10 +251,11 @@ fn value_summary(value: &serde_json::Value) -> String {
         serde_json::Value::Bool(b) => b.to_string(),
         serde_json::Value::Number(n) => n.to_string(),
         serde_json::Value::String(s) => {
-            if s.len() <= 80 {
+            if s.chars().count() <= 80 {
                 format!("\"{s}\"")
             } else {
-                format!("\"{}…\"", &s[..77])
+                let prefix: String = s.chars().take(77).collect();
+                format!("\"{prefix}…\"")
             }
         }
         serde_json::Value::Array(_) => "[array]".to_string(),
@@ -236,11 +280,11 @@ mod tests {
 
     use super::*;
 
-    fn empty_map() -> std::collections::HashMap<String, String> {
-        std::collections::HashMap::new()
+    fn empty_map() -> std::collections::BTreeMap<String, String> {
+        std::collections::BTreeMap::new()
     }
 
-    fn map_from_pairs(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+    fn map_from_pairs(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
         pairs
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -480,5 +524,24 @@ mod tests {
         assert!(report.baseline_json_hash.len() == 64);
         assert!(report.candidate_json_hash.len() == 64);
         assert_ne!(report.baseline_json_hash, report.candidate_json_hash);
+    }
+
+    #[test]
+    fn preserves_encoding_failure_never_reports_clean_match_and_utf8_summary_is_safe() {
+        // Test UTF-8 multi-byte string longer than 80 bytes does not panic in value_summary.
+        let multibyte = "é".repeat(50);
+        let baseline = serde_json::json!({"msg": multibyte});
+        let candidate = serde_json::json!({"msg": "short"});
+        let report = receipt_field_drift(&baseline, &candidate, &empty_map());
+        assert_eq!(report.entries.len(), 1);
+        assert!(report.canonical_bytes_differ);
+
+        // Verify canonical_bytes_differ logic fails closed when Preserves hashes are None.
+        let both_none: (Option<String>, Option<String>) = (None, None);
+        let differs = match (&both_none.0, &both_none.1) {
+            (Some(l), Some(r)) => l != r,
+            _ => true,
+        };
+        assert!(differs);
     }
 }

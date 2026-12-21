@@ -202,4 +202,47 @@ mod tests {
             .iter()
             .any(|issue| issue.code == "plan.no_mutation_plan_with_side_effects"));
     }
+
+    #[test]
+    fn rejects_non_string_receipt_hash_and_non_object_replay_evidence_fail_closed() {
+        let mut null_hash = positive_agent_run_fixture();
+        null_hash["receipt_hash"] = serde_json::Value::Null;
+        let report = evaluate_agent_run_completion(&null_hash);
+        assert!(!report.valid);
+        assert!(report
+            .issues
+            .iter()
+            .any(|issue| issue.code == "receipt.invalid_hash_type"));
+
+        let mut num_hash = positive_agent_run_fixture();
+        num_hash["receipt_hash"] = serde_json::json!(42);
+        let num_report = evaluate_agent_run_completion(&num_hash);
+        assert!(!num_report.valid);
+        assert!(num_report
+            .issues
+            .iter()
+            .any(|issue| issue.code == "receipt.invalid_hash_type"));
+
+        let mut null_replay = positive_agent_run_fixture();
+        null_replay["replay_evidence"] = serde_json::Value::Null;
+        let hash = agent_run_receipt_hash(&null_replay);
+        null_replay["receipt_hash"] = serde_json::Value::String(hash);
+        let replay_report = evaluate_agent_run_completion(&null_replay);
+        assert!(!replay_report.valid);
+        assert!(replay_report
+            .issues
+            .iter()
+            .any(|issue| issue.code == "replay_evidence.invalid_type"));
+
+        let mut str_replay = positive_agent_run_fixture();
+        str_replay["replay_evidence"] = serde_json::json!("ok");
+        let hash = agent_run_receipt_hash(&str_replay);
+        str_replay["receipt_hash"] = serde_json::Value::String(hash);
+        let str_report = evaluate_agent_run_completion(&str_replay);
+        assert!(!str_report.valid);
+        assert!(str_report
+            .issues
+            .iter()
+            .any(|issue| issue.code == "replay_evidence.invalid_type"));
+    }
 }

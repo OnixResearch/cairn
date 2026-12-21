@@ -8,8 +8,6 @@ pub const AUTHENTICATED_EVIDENCE_CANONICALIZATION_CORRECTED_V1: &str =
     "valence.preserves-integrity.corrected.v1";
 pub const AUTHENTICATED_EVIDENCE_BOUNDARY: &str = "Authenticated readiness proves measured-byte linkage, configured producer authorization, and lifecycle-policy conformance only; it does not prove source correctness, verifier soundness, build correctness, semantic equivalence, runtime authority, or universal release fitness";
 
-const BLAKE3_HEX_LENGTH: usize = 64;
-const ED25519_PUBLIC_KEY_HEX_LENGTH: usize = 64;
 const MAX_MEASUREMENTS_COUNT: usize = 16;
 const MAX_PARENT_IDENTITIES_COUNT: usize = 16;
 const MAX_POLICY_EXPORTS_COUNT: usize = 16;
@@ -670,13 +668,13 @@ fn validate_trusted_producers(
             ));
         }
         if producer.algorithm != AUTHENTICATED_EVIDENCE_SIGNATURE_ALGORITHM_ED25519
-            || producer.public_key_hex.len() != ED25519_PUBLIC_KEY_HEX_LENGTH
-            || !is_lower_hex(&producer.public_key_hex)
+            || !content_identity_core::is_blake3_hex(&producer.public_key_hex)
+            || producer.public_key_hex.bytes().all(|byte| byte == b'0')
         {
             issues.push(issue(
                 "authenticated_inputs.trusted_key_malformed",
                 &format!("policy.trusted_producers[{index}].public_key_hex"),
-                "an Ed25519 public key as 64 lowercase hexadecimal characters",
+                "a non-zero Ed25519 public key as 64 lowercase hexadecimal characters",
                 &producer.public_key_hex,
             ));
         }
@@ -779,17 +777,34 @@ fn validate_required_component(
         ));
     }
     match report {
-        Some(report) if report.passed && report.authentication_hash.is_some() => {}
-        Some(report) => issues.push(issue(
-            "authenticated_inputs.release_gate_failed",
-            &format!("release.{kind}.authentication"),
-            "passing authenticated evidence",
-            if report.passed {
-                "missing hash"
-            } else {
-                "failed"
-            },
-        )),
+        Some(report) => {
+            if report.evidence_kind != kind {
+                issues.push(issue(
+                    "authenticated_inputs.release_gate_kind_mismatch",
+                    &format!("release.{kind}.evidence_kind"),
+                    kind,
+                    &report.evidence_kind,
+                ));
+            }
+            let has_canonical_hash = report
+                .authentication_hash
+                .as_deref()
+                .is_some_and(content_identity_core::is_blake3_hex);
+            if !report.passed || !has_canonical_hash {
+                issues.push(issue(
+                    "authenticated_inputs.release_gate_failed",
+                    &format!("release.{kind}.authentication"),
+                    "passing authenticated evidence with canonical 64-hex authentication_hash",
+                    if !report.passed {
+                        "failed"
+                    } else if report.authentication_hash.is_none() {
+                        "missing hash"
+                    } else {
+                        "malformed hash"
+                    },
+                ));
+            }
+        }
         None => issues.push(issue(
             "authenticated_inputs.release_gate_missing",
             &format!("release.{kind}.authentication"),
@@ -800,7 +815,7 @@ fn validate_required_component(
 }
 
 fn validate_hash(value: &str, field_path: &str, issues: &mut Vec<AuthenticatedEvidenceIssue>) {
-    if value.len() != BLAKE3_HEX_LENGTH || !is_lower_hex(value) {
+    if !content_identity_core::is_blake3_hex(value) {
         issues.push(issue(
             "authenticated_inputs.digest_malformed",
             field_path,
@@ -825,13 +840,6 @@ fn reject_placeholder_hash(
             value,
         ));
     }
-}
-
-fn is_lower_hex(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .chars()
-            .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
 }
 
 fn validate_count(
@@ -874,6 +882,7 @@ fn issue(code: &str, field_path: &str, expected: &str, actual: &str) -> Authenti
 mod tests {
     use super::*;
 
+    const BLAKE3_HEX_LENGTH: usize = 64;
     const HASH_A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const HASH_B: &str = "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0";
     const HASH_C: &str = "23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01";
@@ -1094,10 +1103,65 @@ mod tests {
     }
 
     #[test]
-    fn is_lower_hex_rejects_empty_and_uppercase_inputs() {
-        assert!(!is_lower_hex(""));
-        assert!(!is_lower_hex("ABCDEF"));
-        assert!(!is_lower_hex("0123456789abcdefG"));
-        assert!(is_lower_hex("0123456789abcdef"));
+    fn canonical_hex_rejects_empty_short_and_uppercase_inputs() {
+        assert!(!content_identity_core::is_blake3_hex(""));
+        assert!(!content_identity_core::is_blake3_hex(&"A".repeat(64)));
+        assert!(!content_identity_core::is_blake3_hex("0123456789abcdef"));
+        assert!(!content_identity_core::is_blake3_hex(&format!(
+            "{}g",
+            "0".repeat(63)
+        )));
+        assert!(content_identity_core::is_blake3_hex(HASH_A));
+    }
+
+    #[test]
+    fn release_gate_rejects_swapped_evidence_kind_malformed_hash_and_all_zero_pubkey() {
+        let stack = evaluate_authenticated_evidence(&policy(), &input());
+        let mut function = evaluate_authenticated_evidence(&policy(), &function_input());
+        assert!(stack.passed);
+        assert!(function.passed);
+
+        // Passing stack report in the function_address slot MUST fail closed.
+        let swapped = evaluate_authenticated_release_gate(
+            &policy(),
+            &AuthenticatedReleaseGateInput {
+                stack_provenance_mode: "required",
+                function_address_mode: "required",
+                stack_provenance: Some(&stack),
+                function_address: Some(&stack),
+            },
+        );
+        assert!(!swapped.passed);
+        assert!(swapped
+            .issues
+            .iter()
+            .any(|issue| issue.code == "authenticated_inputs.release_gate_kind_mismatch"));
+
+        // Passing non-canonical authentication_hash MUST fail closed.
+        function.authentication_hash = Some("not-a-blake3-hash".to_string());
+        let bad_hash = evaluate_authenticated_release_gate(
+            &policy(),
+            &AuthenticatedReleaseGateInput {
+                stack_provenance_mode: "required",
+                function_address_mode: "required",
+                stack_provenance: Some(&stack),
+                function_address: Some(&function),
+            },
+        );
+        assert!(!bad_hash.passed);
+        assert!(bad_hash
+            .issues
+            .iter()
+            .any(|issue| issue.code == "authenticated_inputs.release_gate_failed"));
+
+        // All-zero placeholder trusted producer pubkey MUST fail closed.
+        let mut zero_policy = policy();
+        zero_policy.trusted_producers[0].public_key_hex = "0".repeat(64);
+        let zero_report = evaluate_authenticated_evidence(&zero_policy, &input());
+        assert!(!zero_report.passed);
+        assert!(zero_report
+            .issues
+            .iter()
+            .any(|issue| issue.code == "authenticated_inputs.trusted_key_malformed"));
     }
 }

@@ -44,8 +44,44 @@ pub fn validate_policy_json(value: serde_json::Value) -> Result<super::Policy, s
     let developer_loop_policy = developer_loop::from_value(&value)?;
     let generated_agent_workflow_policy = generated_agent_workflow_policy(&value)?;
     let task_marker = super::fields::task_marker_fields(&value)?;
+    if !matches!(task_marker.strictness.as_str(), "strict" | "warn" | "off") {
+        return Err(super::PolicyError::InvalidField(
+            "task_marker_policy.strictness",
+        ));
+    }
     let task_marker_tokens = super::fields::task_markers(&value)?;
+    if task_marker_tokens.iter().any(|marker| {
+        !matches!(
+            marker.kind.as_str(),
+            "literal" | "depends-prefix" | "task-id-prefix" | "task-predecessor-prefix"
+        )
+    }) {
+        return Err(super::PolicyError::InvalidField(
+            "task_marker_policy.markers.kind",
+        ));
+    }
     let gate = super::fields::gate_fields(&value)?;
+    if gate.stages.iter().any(|stage| {
+        !matches!(
+            stage.as_str(),
+            "proposal" | "design" | "tasks" | "implementation" | "archive"
+        )
+    }) {
+        return Err(super::PolicyError::InvalidField("gate_policy.stages"));
+    }
+    if !matches!(
+        gate.finding_scope.as_str(),
+        "proposal" | "spec" | "design" | "tasks" | "review" | "tooling"
+    ) {
+        return Err(super::PolicyError::InvalidField(
+            "gate_policy.finding.scope",
+        ));
+    }
+    if !matches!(gate.finding_promoted.as_str(), "yes" | "no") {
+        return Err(super::PolicyError::InvalidField(
+            "gate_policy.finding.promoted",
+        ));
+    }
     if !task_marker_tokens
         .iter()
         .any(|marker| marker.id == gate.substance.dependency_marker_id)
