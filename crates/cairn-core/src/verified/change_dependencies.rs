@@ -18,7 +18,12 @@ pub const EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID: &str =
     "change_dependency.metadata.external_depends_on.invalid_id";
 pub const EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE: &str =
     "change_dependency.external_duplicate_dependency";
+pub const DEPENDENCY_ISSUE_METADATA_INVALID: &str = "change_dependency.metadata.invalid";
+pub const DEPENDENCY_ISSUE_ACTIVE_ARCHIVE_CONFLICT: &str =
+    "change_dependency.active_archive_conflict";
 pub const DEPENDENCY_BLOCKER_UNSATISFIED: &str = "change_dependency.unsatisfied_dependency";
+pub const EXTERNAL_DEPENDENCY_BLOCKER_UNSATISFIED: &str =
+    "change_dependency.unsatisfied_external_dependency";
 pub const DEPENDENCY_EDIT_ISSUE_CHANGE_UNKNOWN: &str = "change_dependency.authoring.unknown_change";
 pub const DEPENDENCY_EDIT_ISSUE_METADATA_INVALID: &str =
     "change_dependency.authoring.invalid_metadata";
@@ -183,10 +188,11 @@ fn validate_repo_segment(segment: &str, label: &str) -> Result<(), String> {
     Ok(())
 }
 
-struct GraphBuildContext {
+struct GraphBuildContext<'a> {
     known_set: std::collections::BTreeSet<String>,
     active_set: std::collections::BTreeSet<String>,
     archived_set: std::collections::BTreeSet<String>,
+    satisfied_external: &'a std::collections::BTreeSet<String>,
     nodes: std::collections::BTreeMap<String, ChangeDependencyNode>,
     edges: Vec<ChangeDependencyEdge>,
     external_nodes: std::collections::BTreeMap<String, ExternalDependencyNode>,
@@ -634,6 +640,18 @@ pub fn build_change_dependency_graph(
     changes: &[crate::verified::repo::ChangeStatus],
     archived_changes: &[String],
 ) -> ChangeDependencyGraph {
+    let empty_external = std::collections::BTreeSet::new();
+    build_change_dependency_graph_with_external_evidence(changes, archived_changes, &empty_external)
+}
+
+/// Build and validate the change dependency graph, treating any
+/// `external_depends_on` entry not present in `satisfied_external_dependencies`
+/// as an explicit readiness blocker (fail-closed by default).
+pub fn build_change_dependency_graph_with_external_evidence(
+    changes: &[crate::verified::repo::ChangeStatus],
+    archived_changes: &[String],
+    satisfied_external_dependencies: &std::collections::BTreeSet<String>,
+) -> ChangeDependencyGraph {
     // r[impl cairn.change_dependency_graph.graph_validation]
     // r[impl cairn.change_dependency_graph.trellis_primitives]
     // r[impl cairn.change_dependency_graph.trellis_primitives.portable]
@@ -650,6 +668,7 @@ pub fn build_change_dependency_graph(
         known_set,
         active_set,
         archived_set,
+        satisfied_external: satisfied_external_dependencies,
         nodes: initial_nodes(&active_names),
         edges: Vec::new(),
         external_nodes: std::collections::BTreeMap::new(),
@@ -658,7 +677,24 @@ pub fn build_change_dependency_graph(
         issues: Vec::new(),
     };
 
+    for overlapping in context.active_set.intersection(&context.archived_set) {
+        context.issues.push(ChangeDependencyIssue {
+            change: overlapping.clone(),
+            code: DEPENDENCY_ISSUE_ACTIVE_ARCHIVE_CONFLICT.to_string(),
+            dependency: None,
+            message: format!("change {overlapping} is present in both active and archived sets"),
+        });
+    }
+
     for change in sorted_changes(changes) {
+        for metadata_issue in &change.metadata_issues {
+            context.issues.push(ChangeDependencyIssue {
+                change: change.name.clone(),
+                code: DEPENDENCY_ISSUE_METADATA_INVALID.to_string(),
+                dependency: None,
+                message: metadata_issue.clone(),
+            });
+        }
         let declared_dependencies = sorted_dependencies(&change.metadata.depends_on);
         let unique_dependencies =
             unique_dependencies(&declared_dependencies, &change.name, &mut context.issues);
@@ -704,6 +740,7 @@ pub fn build_change_dependency_graph(
             .cmp(&right.change)
             .then(left.code.cmp(&right.code))
             .then(left.dependency.cmp(&right.dependency))
+            .then(left.message.cmp(&right.message))
     });
 
     mark_dependency_readiness(&mut context.nodes, &context.issues);
@@ -739,6 +776,13 @@ pub fn dependency_blockers_for_change(
             blockers.push(format!(
                 "{change_name}: {DEPENDENCY_BLOCKER_UNSATISFIED}: dependency {dependency} is not archived"
             ));
+        }
+        for external in &node.external_dependencies {
+            if !node.satisfied_dependencies.contains(external) {
+                blockers.push(format!(
+                    "{change_name}: {EXTERNAL_DEPENDENCY_BLOCKER_UNSATISFIED}: external dependency {external} is not satisfied"
+                ));
+            }
         }
     }
     blockers.extend(
@@ -845,7 +889,11 @@ fn unique_dependencies(
     unique
 }
 
-fn record_dependency_edge(change_name: &str, dependency: &str, context: &mut GraphBuildContext) {
+fn record_dependency_edge(
+    change_name: &str,
+    dependency: &str,
+    context: &mut GraphBuildContext<'_>,
+) {
     if dependency == change_name {
         context.issues.push(ChangeDependencyIssue {
             change: change_name.to_string(),
@@ -919,7 +967,7 @@ fn unique_external_dependencies(
 fn record_external_dependency_edge(
     change_name: &str,
     external_dependency: &str,
-    context: &mut GraphBuildContext,
+    context: &mut GraphBuildContext<'_>,
 ) {
     let parsed = match validate_external_dependency_ref(external_dependency) {
         Ok(parsed) => parsed,
@@ -936,6 +984,10 @@ fn record_external_dependency_edge(
     if let Some(node) = context.nodes.get_mut(change_name) {
         node.external_dependencies
             .push(external_dependency.to_string());
+        if context.satisfied_external.contains(external_dependency) {
+            node.satisfied_dependencies
+                .push(external_dependency.to_string());
+        }
     }
     context
         .external_nodes
@@ -979,7 +1031,13 @@ fn mark_dependency_readiness(
         .map(|issue| issue.change.clone())
         .collect::<std::collections::BTreeSet<_>>();
     for node in nodes.values_mut() {
-        node.dependency_ready = node.blocked_by.is_empty() && !issue_changes.contains(&node.name);
+        let has_unsatisfied_external = node
+            .external_dependencies
+            .iter()
+            .any(|external| !node.satisfied_dependencies.contains(external));
+        node.dependency_ready = node.blocked_by.is_empty()
+            && !has_unsatisfied_external
+            && !issue_changes.contains(&node.name);
     }
 }
 
@@ -1316,5 +1374,71 @@ mod tests {
             .issues
             .iter()
             .any(|issue| issue.code == EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE));
+    }
+
+    #[test]
+    fn unresolved_external_depends_on_blocks_readiness_until_evidenced() {
+        let mut consumer = change("consumer", &[]);
+        consumer.metadata.external_depends_on =
+            vec!["OnixResearch/vein:fleet-leaf-index".to_string()];
+
+        // Default graph fails closed: unresolved external dependency blocks readiness.
+        let blocked_graph = build_change_dependency_graph(std::slice::from_ref(&consumer), &[]);
+        assert!(blocked_graph.valid);
+        assert!(blocked_graph
+            .node("consumer")
+            .is_some_and(|node| !node.dependency_ready));
+        let blockers = dependency_blockers_for_change(&blocked_graph, "consumer");
+        assert!(blockers
+            .iter()
+            .any(|b| b.contains(EXTERNAL_DEPENDENCY_BLOCKER_UNSATISFIED)
+                && b.contains("OnixResearch/vein:fleet-leaf-index")));
+        let next = next_ready_change(&blocked_graph);
+        assert_eq!(next.ready, None);
+        assert_eq!(next.blocked.len(), 1);
+
+        // Passing verified external evidence satisfies the dependency and unblocks readiness.
+        let mut satisfied = std::collections::BTreeSet::new();
+        satisfied.insert("OnixResearch/vein:fleet-leaf-index".to_string());
+        let ready_graph =
+            build_change_dependency_graph_with_external_evidence(&[consumer], &[], &satisfied);
+        assert!(ready_graph.valid);
+        assert!(ready_graph
+            .node("consumer")
+            .is_some_and(|node| node.dependency_ready));
+        assert!(dependency_blockers_for_change(&ready_graph, "consumer").is_empty());
+        assert_eq!(
+            next_ready_change(&ready_graph).ready,
+            Some("consumer".to_string())
+        );
+    }
+
+    #[test]
+    fn metadata_issues_and_active_archive_overlap_fail_closed() {
+        let mut malformed = change("broken", &[]);
+        malformed
+            .metadata_issues
+            .push("broken: metadata.json is not valid JSON".to_string());
+        let graph = build_change_dependency_graph(&[malformed], &[]);
+        assert!(!graph.valid);
+        assert!(graph
+            .node("broken")
+            .is_some_and(|node| !node.dependency_ready));
+        assert!(graph
+            .issues
+            .iter()
+            .any(|issue| issue.code == DEPENDENCY_ISSUE_METADATA_INVALID));
+        assert!(!dependency_blockers_for_change(&graph, "broken").is_empty());
+
+        let overlap =
+            build_change_dependency_graph(&[change("alpha", &[])], &["alpha".to_string()]);
+        assert!(!overlap.valid);
+        assert!(overlap
+            .node("alpha")
+            .is_some_and(|node| !node.dependency_ready));
+        assert!(overlap
+            .issues
+            .iter()
+            .any(|issue| issue.code == DEPENDENCY_ISSUE_ACTIVE_ARCHIVE_CONFLICT));
     }
 }

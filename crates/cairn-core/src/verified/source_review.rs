@@ -336,6 +336,7 @@ pub fn signing_request(
     policy.validate()?;
     validate_links(&claim, policy)?;
     let key = decode_hex::<32>(&public_key_hex)?;
+    validate_verifying_key(&key)?;
     let statement = ArtifactStatement {
         schema: STATEMENT_SCHEMA_V1.to_owned(),
         scope: claim.scope(policy.verifier_context.clone())?,
@@ -372,9 +373,10 @@ pub fn signing_request_bytes(request: &SourceReviewSigningRequest) -> Result<Vec
         "statement_scope_mismatch",
     )?;
     require(request.generation > 0, "key_generation_stale")?;
+    let public_key = decode_hex::<32>(&request.public_key_hex)?;
+    validate_verifying_key(&public_key)?;
     require(
-        request.statement.key_identity
-            == public_key_identity(&decode_hex::<32>(&request.public_key_hex)?),
+        request.statement.key_identity == public_key_identity(&public_key),
         "public_key_identity_mismatch",
     )?;
     let bytes = canonical_statement_bytes(&request.statement)
@@ -465,6 +467,13 @@ fn validate_signer(
         "author_key_excluded",
     )
 }
+fn validate_verifying_key(key: &[u8; 32]) -> Result<ed25519_dalek::VerifyingKey> {
+    let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(key)
+        .map_err(|_| SourceReviewError("weak_or_invalid_public_key".to_owned()))?;
+    require(!verifying_key.is_weak(), "weak_or_invalid_public_key")?;
+    Ok(verifying_key)
+}
+
 fn verify_row(
     review: &SignedSourceReview,
     policy: &SourceReviewVerificationPolicy,
@@ -474,7 +483,17 @@ fn verify_row(
     require(review.statement.scope == scope, "statement_scope_mismatch")?;
     validate_signer(&review.statement, review.generation, policy)?;
     let key = decode_hex::<32>(&review.public_key_hex)?;
+    let verifying_key = validate_verifying_key(&key)?;
     let signature = decode_hex::<64>(&review.signature_hex)?;
+    let statement_bytes = canonical_statement_bytes(&review.statement)
+        .map_err(|_| SourceReviewError("statement_invalid".to_owned()))?;
+    let dalek_signature = ed25519_dalek::Signature::from_bytes(&signature);
+    require(
+        verifying_key
+            .verify_strict(&statement_bytes, &dalek_signature)
+            .is_ok(),
+        "signature_authentication_failed",
+    )?;
     let mut single_key_policy = policy.authentication_policy.clone();
     single_key_policy.threshold = 1;
     let decision = verify_and_evaluate(
@@ -514,6 +533,7 @@ impl SourceReviewAttachment {
         for review in self.reviews.drain(..) {
             review.claim.validate()?;
             let public_key = decode_hex::<32>(&review.public_key_hex)?;
+            validate_verifying_key(&public_key)?;
             decode_hex::<64>(&review.signature_hex)?;
             require(
                 review.statement.key_identity == public_key_identity(&public_key),
@@ -567,7 +587,8 @@ pub fn verify(
     }
     Ok(SourceReviewReport {
         schema: "cairn.source-review-verification.v1",
-        outcome: if approved.len() >= usize::from(policy.required_approvals) {
+        outcome: if rejected.is_empty() && approved.len() >= usize::from(policy.required_approvals)
+        {
             SourceReviewOutcome::AcceptedManualReview
         } else {
             SourceReviewOutcome::Insufficient

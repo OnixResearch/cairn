@@ -187,6 +187,10 @@ pub enum RecipeVerificationError {
         bundle_digest: String,
         failed_checks: Vec<String>,
     },
+    MissingOctetBundle,
+    EmptyPassedOctetChecks {
+        bundle_digest: String,
+    },
     InvalidOctetCheckName {
         field: &'static str,
     },
@@ -195,6 +199,11 @@ pub enum RecipeVerificationError {
     FodExpectedTreeMismatch {
         claimed_tree_id: String,
         expected_tree_id: String,
+    },
+    FodReplayTreeMismatch {
+        drv_id: String,
+        claimed_tree_id: String,
+        replayed_tree_id: String,
     },
     PartitionPolicyViolation {
         mode: RecipeDerivationMode,
@@ -258,6 +267,15 @@ impl core::fmt::Display for RecipeVerificationError {
                     failed_checks.len()
                 )
             }
+            Self::MissingOctetBundle => {
+                formatter.write_str("verified_derived receipt is missing required octet_bundle")
+            }
+            Self::EmptyPassedOctetChecks { bundle_digest } => {
+                write!(
+                    formatter,
+                    "octet check bundle `{bundle_digest}` must report at least one passed check"
+                )
+            }
             Self::InvalidOctetCheckName { field } => {
                 write!(formatter, "invalid octet check name in `{field}`")
             }
@@ -274,6 +292,16 @@ impl core::fmt::Display for RecipeVerificationError {
                 write!(
                     formatter,
                     "FOD expected_tree_id `{expected_tree_id}` does not match claimed_tree_id `{claimed_tree_id}`"
+                )
+            }
+            Self::FodReplayTreeMismatch {
+                drv_id,
+                claimed_tree_id,
+                replayed_tree_id,
+            } => {
+                write!(
+                    formatter,
+                    "FOD replay mismatch for derivation `{drv_id}`: claimed `{claimed_tree_id}` != replayed `{replayed_tree_id}`"
                 )
             }
             Self::PartitionPolicyViolation { mode, partition } => {
@@ -330,6 +358,11 @@ pub fn validate_octet_check_bundle(
         return Err(RecipeVerificationError::OctetChecksFailed {
             bundle_digest: bundle.bundle_digest.clone(),
             failed_checks: bundle.failed_checks.clone(),
+        });
+    }
+    if bundle.passed_checks.is_empty() {
+        return Err(RecipeVerificationError::EmptyPassedOctetChecks {
+            bundle_digest: bundle.bundle_digest.clone(),
         });
     }
     Ok(())
@@ -420,6 +453,9 @@ pub fn validate_recipe_verification_receipt(
                     partition: receipt.review_partition,
                 });
             }
+            if receipt.octet_bundle.is_none() {
+                return Err(RecipeVerificationError::MissingOctetBundle);
+            }
         }
         RecipeDerivationMode::PijulResidual => {
             if receipt.fod_provenance.is_some() {
@@ -452,6 +488,13 @@ pub fn validate_recipe_verification_receipt(
                 return Err(RecipeVerificationError::FodExpectedTreeMismatch {
                     claimed_tree_id: receipt.claimed_tree_id.clone(),
                     expected_tree_id: fod.expected_tree_id.clone(),
+                });
+            }
+            if receipt.replayed_tree_id != receipt.claimed_tree_id {
+                return Err(RecipeVerificationError::FodReplayTreeMismatch {
+                    drv_id: receipt.drv_id.clone(),
+                    claimed_tree_id: receipt.claimed_tree_id.clone(),
+                    replayed_tree_id: receipt.replayed_tree_id.clone(),
                 });
             }
         }
@@ -507,12 +550,19 @@ pub fn partition_review_surface(
         }
     }
 
+    verified_mechanical_drvs.sort();
+    residual_review_drvs.sort();
+    fod_inference_drvs.sort();
+
+    let mut sorted_receipts: Vec<&RecipeVerificationReceiptV1> = receipts.iter().collect();
+    sorted_receipts.sort_by(|left, right| left.drv_id.cmp(&right.drv_id));
+
     let manual_review_required = !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
     let surface_digest = compute_surface_digest(
         &verified_mechanical_drvs,
         &residual_review_drvs,
         &fod_inference_drvs,
-        receipts,
+        &sorted_receipts,
         manual_review_required,
     );
 
@@ -555,7 +605,7 @@ fn compute_surface_digest(
     verified_mechanical_drvs: &[String],
     residual_review_drvs: &[String],
     fod_inference_drvs: &[String],
-    receipts: &[RecipeVerificationReceiptV1],
+    receipts: &[&RecipeVerificationReceiptV1],
     manual_review_required: bool,
 ) -> String {
     let mut hasher = blake3::Hasher::new();
@@ -784,6 +834,87 @@ mod tests {
             assert_eq!(summary.fod_inference_drvs, vec![hex64('9')]);
             assert!(summary.manual_review_required);
             assert!(is_canonical_blake3_hex(&summary.surface_digest));
+        }
+    }
+
+    #[test]
+    fn rejects_verified_derived_without_octet_bundle_or_with_empty_passed_checks() {
+        let mut missing_bundle = valid_hermetic_receipt();
+        missing_bundle.octet_bundle = None;
+        missing_bundle.attestation_digest = compute_recipe_attestation_digest(&missing_bundle);
+        assert_eq!(
+            validate_recipe_verification_receipt(&missing_bundle),
+            Err(RecipeVerificationError::MissingOctetBundle)
+        );
+        assert_eq!(
+            partition_review_surface(&[missing_bundle]),
+            Err(RecipeVerificationError::MissingOctetBundle)
+        );
+
+        let mut empty_passed = valid_hermetic_receipt();
+        empty_passed.octet_bundle = Some(OctetCheckBundleBinding {
+            bundle_digest: hex64('4'),
+            passed_checks: vec![],
+            failed_checks: vec![],
+        });
+        empty_passed.attestation_digest = compute_recipe_attestation_digest(&empty_passed);
+        assert_eq!(
+            validate_recipe_verification_receipt(&empty_passed),
+            Err(RecipeVerificationError::EmptyPassedOctetChecks {
+                bundle_digest: hex64('4'),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_fod_inference_when_replayed_tree_differs_from_claimed_tree() {
+        let mut fod = RecipeVerificationReceiptV1 {
+            schema_version: RECIPE_VERIFICATION_RECEIPT_SCHEMA_V1.to_string(),
+            drv_id: hex64('9'),
+            mode: RecipeDerivationMode::FodInference,
+            claimed_tree_id: hex64('d'),
+            replayed_tree_id: hex64('e'),
+            recipe_digest: hex64('2'),
+            tool_closure_digest: hex64('3'),
+            review_partition: ReviewSurfacePartition::FodPinnedBoundary,
+            fod_provenance: Some(FodProvenanceBinding {
+                expected_tree_id: hex64('d'),
+                prompt_digest: hex64('5'),
+                model_weights_blake3: hex64('6'),
+                seed: 7,
+            }),
+            octet_bundle: None,
+            attestation_digest: hex64('0'),
+        };
+        fod.attestation_digest = compute_recipe_attestation_digest(&fod);
+        assert_eq!(
+            validate_recipe_verification_receipt(&fod),
+            Err(RecipeVerificationError::FodReplayTreeMismatch {
+                drv_id: hex64('9'),
+                claimed_tree_id: hex64('d'),
+                replayed_tree_id: hex64('e'),
+            })
+        );
+    }
+
+    #[test]
+    fn surface_digest_is_order_independent_across_receipt_permutations() {
+        let mut r1 = valid_hermetic_receipt();
+        r1.drv_id = hex64('a');
+        r1.attestation_digest = compute_recipe_attestation_digest(&r1);
+
+        let mut r2 = valid_hermetic_receipt();
+        r2.drv_id = hex64('1');
+        r2.attestation_digest = compute_recipe_attestation_digest(&r2);
+
+        let forward = partition_review_surface(&[r1.clone(), r2.clone()]);
+        let reversed = partition_review_surface(&[r2, r1]);
+        assert_eq!(forward, reversed);
+        if let Ok(summary) = forward {
+            assert_eq!(
+                summary.verified_mechanical_drvs,
+                vec![hex64('1'), hex64('a')]
+            );
         }
     }
 }

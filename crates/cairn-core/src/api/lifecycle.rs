@@ -30,19 +30,21 @@ pub use crate::verified::archive_compaction::{
     LOSSLESS_PACK_PROFILE, LOSSY_SUMMARY_PROFILE,
 };
 pub use crate::verified::change_dependencies::{
-    build_change_dependency_graph, change_dependency_issue_messages,
-    change_metadata_with_dependencies, dependency_blockers_for_change, next_ready_change,
-    normalized_change_dependencies, plan_change_dependency_edit,
-    render_change_dependency_graph_dot, render_change_dependency_graph_mermaid,
-    render_change_metadata_json, validate_external_dependency_ref, ChangeDependencyBlockedChange,
-    ChangeDependencyEdge, ChangeDependencyEditAction, ChangeDependencyEditPlan,
-    ChangeDependencyGraph, ChangeDependencyIssue, ChangeDependencyNextReady, ChangeDependencyNode,
-    ExternalDependencyEdge, ExternalDependencyNode, ExternalDependencyRef,
-    DEPENDENCY_BLOCKER_UNSATISFIED, DEPENDENCY_EDIT_ISSUE_CHANGE_UNKNOWN,
-    DEPENDENCY_EDIT_ISSUE_METADATA_INVALID, DEPENDENCY_EDIT_ISSUE_NOT_DECLARED,
+    build_change_dependency_graph, build_change_dependency_graph_with_external_evidence,
+    change_dependency_issue_messages, change_metadata_with_dependencies,
+    dependency_blockers_for_change, next_ready_change, normalized_change_dependencies,
+    plan_change_dependency_edit, render_change_dependency_graph_dot,
+    render_change_dependency_graph_mermaid, render_change_metadata_json,
+    validate_external_dependency_ref, ChangeDependencyBlockedChange, ChangeDependencyEdge,
+    ChangeDependencyEditAction, ChangeDependencyEditPlan, ChangeDependencyGraph,
+    ChangeDependencyIssue, ChangeDependencyNextReady, ChangeDependencyNode, ExternalDependencyEdge,
+    ExternalDependencyNode, ExternalDependencyRef, DEPENDENCY_BLOCKER_UNSATISFIED,
+    DEPENDENCY_EDIT_ISSUE_CHANGE_UNKNOWN, DEPENDENCY_EDIT_ISSUE_METADATA_INVALID,
+    DEPENDENCY_EDIT_ISSUE_NOT_DECLARED, DEPENDENCY_ISSUE_ACTIVE_ARCHIVE_CONFLICT,
     DEPENDENCY_ISSUE_CYCLE, DEPENDENCY_ISSUE_DUPLICATE, DEPENDENCY_ISSUE_EMPTY_ID,
     DEPENDENCY_ISSUE_INVALID_ID, DEPENDENCY_ISSUE_INVALID_ITEM, DEPENDENCY_ISSUE_INVALID_TYPE,
-    DEPENDENCY_ISSUE_SELF, DEPENDENCY_ISSUE_UNKNOWN, EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE,
+    DEPENDENCY_ISSUE_METADATA_INVALID, DEPENDENCY_ISSUE_SELF, DEPENDENCY_ISSUE_UNKNOWN,
+    EXTERNAL_DEPENDENCY_BLOCKER_UNSATISFIED, EXTERNAL_DEPENDENCY_ISSUE_DUPLICATE,
     EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID, EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID,
     EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM, EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE,
 };
@@ -111,11 +113,12 @@ pub use crate::verified::readiness::{
     WORKFLOW_READINESS_POLICY_BOUNDS, WORKFLOW_READINESS_POLICY_INVALID,
 };
 pub use crate::verified::tminus1_provenance::{
-    inject_tminus1_quantities_and_valence_into_design,
+    compute_valence_contract_bundle_hash, inject_tminus1_quantities_and_valence_into_design,
     render_tminus1_quantities_and_valence_design_section, KamaciteQuantitiesInventory,
-    KamaciteQuantityContract, ValenceCacheEntry, ValenceContractCacheMatch,
-    ValenceProvenanceSummary, ValenceVerificationCache, KAMACITE_QUANTITIES_SCHEMA_V1,
-    TMINUS1_QUANTITIES_VALENCE_DESIGN_HEADING, VALENCE_VERIFICATION_CACHE_SCHEMA_V1,
+    KamaciteQuantityContract, TrustedValencePubkey, ValenceCacheEntry, ValenceContractCacheMatch,
+    ValenceProvenanceSummary, ValenceReceiptAttestation, ValenceVerificationCache,
+    KAMACITE_QUANTITIES_SCHEMA_V1, TMINUS1_QUANTITIES_VALENCE_DESIGN_HEADING,
+    VALENCE_VERIFICATION_CACHE_SCHEMA_V1,
 };
 #[rustfmt::skip]
 root_type_compatibility! {

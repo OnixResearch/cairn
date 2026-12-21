@@ -160,6 +160,14 @@ fn sync_blockers(
         )),
     }
     reasons.extend(dependency_blockers.iter().cloned());
+    for metadata_issue in &change.metadata_issues {
+        let prefix = format!("{}:", change.name);
+        if metadata_issue.starts_with(&prefix) {
+            reasons.push(metadata_issue.clone());
+        } else {
+            reasons.push(format!("{}: {metadata_issue}", change.name));
+        }
+    }
     reasons.sort();
     reasons.dedup();
     reasons
@@ -171,7 +179,9 @@ fn archive_blockers(
     spec_effect: &str,
 ) -> Vec<String> {
     let mut reasons = sync_blockers(change, dependency_blockers, spec_effect);
-    if let Some(message) = incomplete_tasks_blocker(change.name.as_str(), change.task_counts) {
+    if let Some(message) =
+        incomplete_tasks_blocker(change.name.as_str(), change.has_tasks, change.task_counts)
+    {
         reasons.push(message);
     }
     reasons.sort();
@@ -197,9 +207,22 @@ fn required_artifact_blockers(change: &crate::verified::repo::ChangeStatus) -> V
 
 fn incomplete_tasks_blocker(
     change: &str,
+    has_tasks: bool,
     counts: Option<crate::verified::repo::TaskCounts>,
 ) -> Option<String> {
-    let counts = counts?;
+    if !has_tasks {
+        return None;
+    }
+    let Some(counts) = counts else {
+        return Some(format!(
+            "{change}: tasks not archive-ready (task counts unavailable)"
+        ));
+    };
+    if counts.total == 0 {
+        return Some(format!(
+            "{change}: tasks not archive-ready (tasks.md contains no tasks)"
+        ));
+    }
     if counts.todo == 0 && counts.in_progress == 0 && counts.unmarked == 0 {
         return None;
     }
@@ -352,5 +375,51 @@ mod tests {
         assert!(archive_plan.blocked);
         assert!(archive_plan.actions.is_empty());
         assert_eq!(archive_plan.reasons, blockers);
+    }
+
+    #[test]
+    fn fails_closed_when_tasks_unparsed_empty_or_metadata_invalid() {
+        let mut missing_counts = complete_change();
+        missing_counts.task_counts = None;
+        let plan = build_archive_plan(&missing_counts);
+        assert!(plan.blocked);
+        assert!(plan.actions.is_empty());
+        assert!(plan
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("task counts unavailable")));
+
+        let mut empty_tasks = complete_change();
+        empty_tasks.task_counts = Some(crate::verified::repo::TaskCounts {
+            total: 0,
+            done: 0,
+            in_progress: 0,
+            todo: 0,
+            unmarked: 0,
+        });
+        let plan = build_archive_plan(&empty_tasks);
+        assert!(plan.blocked);
+        assert!(plan.actions.is_empty());
+        assert!(plan
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("contains no tasks")));
+
+        let mut bad_metadata = complete_change();
+        bad_metadata
+            .metadata_issues
+            .push("demo: metadata.json contains unknown field `depend_on`".to_string());
+        let sync_plan = build_sync_plan(&bad_metadata);
+        assert!(sync_plan.blocked);
+        assert!(sync_plan
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("unknown field `depend_on`")));
+        let archive_plan = build_archive_plan(&bad_metadata);
+        assert!(archive_plan.blocked);
+        assert!(archive_plan
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("unknown field `depend_on`")));
     }
 }

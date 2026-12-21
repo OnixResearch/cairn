@@ -149,4 +149,41 @@ mod tests {
         assert_eq!(detail.title.as_deref(), Some("Demo"));
         assert!(detail.markdown.contains("Requirement"));
     }
+
+    #[test]
+    fn rejects_unknown_metadata_keys_and_impossible_calendar_dates() {
+        let (_, issues) = parse_change_metadata("demo", Some(r#"{"depend_on": ["prereq"]}"#));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.contains("unknown field `depend_on`")),
+            "expected unknown field issue, got: {issues:?}"
+        );
+
+        let mut bad_month = ChangeStatus {
+            name: "demo".to_string(),
+            path: ".cairn/changes/demo".to_string(),
+            has_proposal: true,
+            has_design: true,
+            has_tasks: true,
+            delta_specs: Vec::new(),
+            executable_contracts: Vec::new(),
+            task_counts: None,
+            metadata: ChangeMetadata {
+                target_date: Some("2026-13-01".to_string()),
+                ..ChangeMetadata::default()
+            },
+            metadata_issues: Vec::new(),
+        };
+        assert!(!validate_change_metadata_policy(&bad_month, &[], &[], &[]).is_empty());
+
+        bad_month.metadata.target_date = Some("2026-02-30".to_string());
+        assert!(!validate_change_metadata_policy(&bad_month, &[], &[], &[]).is_empty());
+
+        bad_month.metadata.target_date = Some("2024-02-29".to_string());
+        assert!(validate_change_metadata_policy(&bad_month, &[], &[], &[]).is_empty());
+
+        bad_month.metadata.target_date = Some("2025-02-29".to_string());
+        assert!(!validate_change_metadata_policy(&bad_month, &[], &[], &[]).is_empty());
+    }
 }

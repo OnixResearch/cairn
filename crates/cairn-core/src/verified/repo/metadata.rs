@@ -28,6 +28,29 @@ pub fn parse_change_metadata(
     };
 
     let mut issues = Vec::new();
+    let mut unknown_keys: Vec<&String> = object
+        .keys()
+        .filter(|key| {
+            !matches!(
+                key.as_str(),
+                "groups"
+                    | "target_date"
+                    | "status"
+                    | "depends_on"
+                    | "external_depends_on"
+                    | "cross_repo_dependencies"
+                    | "workflow_profile"
+                    | "spec_effect"
+                    | "spec_effect_rationale"
+            )
+        })
+        .collect();
+    unknown_keys.sort();
+    for key in unknown_keys {
+        issues.push(format!(
+            "{change_name}: metadata.json contains unknown field `{key}`"
+        ));
+    }
     let groups = match object.get("groups") {
         None => Vec::new(),
         Some(value) => string_array(value).unwrap_or_else(|| {
@@ -187,13 +210,37 @@ fn optional_string(
 
 fn is_yyyy_mm_dd(value: &str) -> bool {
     let bytes = value.as_bytes();
-    bytes.len() == 10
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && bytes
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
             .iter()
             .enumerate()
             .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+    {
+        return false;
+    }
+    let Some(year) = value.get(0..4).and_then(|s| s.parse::<u16>().ok()) else {
+        return false;
+    };
+    let Some(month) = value.get(5..7).and_then(|s| s.parse::<u8>().ok()) else {
+        return false;
+    };
+    let Some(day) = value.get(8..10).and_then(|s| s.parse::<u8>().ok()) else {
+        return false;
+    };
+    if !(1..=12).contains(&month) {
+        return false;
+    }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=max_day).contains(&day)
 }
 
 pub fn validate_change_metadata_policy(

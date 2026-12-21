@@ -35,10 +35,7 @@ const ASCII_DELETE: u8 = 127;
 /// Returns `true` iff `value` is a canonical 64-character lowercase hexadecimal BLAKE3 digest.
 #[must_use]
 pub fn is_canonical_blake3_hex(value: &str) -> bool {
-    value.len() == CANONICAL_BLAKE3_HEX_LENGTH
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    content_identity_core::is_blake3_hex(value)
 }
 
 /// Derivation mode declared for a commit in a Cairn change range.
@@ -196,6 +193,10 @@ pub enum RecipeVerificationError {
         bundle_digest: String,
         failed_checks: Vec<String>,
     },
+    #[error("verified_derived receipt is missing required octet_bundle")]
+    MissingOctetBundle,
+    #[error("octet check bundle `{bundle_digest}` must report at least one passed check")]
+    EmptyPassedOctetChecks { bundle_digest: String },
     #[error("invalid octet check name in `{field}`")]
     InvalidOctetCheckName { field: &'static str },
     #[error("fod_inference receipt is missing required FOD provenance")]
@@ -209,6 +210,18 @@ pub enum RecipeVerificationError {
         claimed_tree_id: String,
         expected_tree_id: String,
     },
+    #[error(
+        "FOD replay mismatch for derivation `{drv_id}`: claimed `{claimed_tree_id}` != replayed `{replayed_tree_id}`"
+    )]
+    FodReplayTreeMismatch {
+        drv_id: String,
+        claimed_tree_id: String,
+        replayed_tree_id: String,
+    },
+    #[error("invalid source tree path `{path}`")]
+    InvalidTreePath { path: String },
+    #[error("duplicate source tree path `{path}`")]
+    DuplicateTreePath { path: String },
     #[error("derivation mode `{}` cannot be partitioned as `{}`", mode.as_str(), partition.as_str())]
     PartitionPolicyViolation {
         mode: RecipeDerivationMode,
@@ -222,13 +235,41 @@ pub enum RecipeVerificationError {
     EmptyChangeRange,
 }
 
+/// Validates a relative source tree path fail-closed (no empty, absolute,
+/// traversal `..`/`.`, backslash, `//`, or control bytes).
+fn validate_relative_tree_path(path: &str) -> Result<(), RecipeVerificationError> {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path
+            .bytes()
+            .any(|byte| byte < ASCII_CONTROL_END_EXCLUSIVE || byte == ASCII_DELETE)
+        || path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(RecipeVerificationError::InvalidTreePath {
+            path: path.to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Computes a deterministic canonical lowercase 64-hex BLAKE3 digest over a set of
-/// `(relative_path, content_bytes)` entries sorted by relative path.
-#[must_use]
-pub fn compute_canonical_tree_digest(entries: &[(&str, &[u8])]) -> String {
+/// `(relative_path, content_bytes)` entries sorted by relative path, failing closed
+/// on duplicate, empty, traversal (`..`/`.`), or absolute paths.
+pub fn compute_canonical_tree_digest_checked(
+    entries: &[(&str, &[u8])],
+) -> Result<String, RecipeVerificationError> {
     let mut ordered = BTreeMap::new();
     for (path, content) in entries {
-        ordered.insert(*path, *content);
+        validate_relative_tree_path(path)?;
+        if ordered.insert(*path, *content).is_some() {
+            return Err(RecipeVerificationError::DuplicateTreePath {
+                path: (*path).to_string(),
+            });
+        }
     }
 
     let mut hasher = blake3::Hasher::new();
@@ -239,7 +280,16 @@ pub fn compute_canonical_tree_digest(entries: &[(&str, &[u8])]) -> String {
         update_len_u64(&mut hasher, content.len());
         hasher.update(content);
     }
-    hasher.finalize().to_hex().to_string()
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Computes a deterministic canonical lowercase 64-hex BLAKE3 digest over a set of
+/// `(relative_path, content_bytes)` entries sorted by relative path, failing closed
+/// on duplicate or invalid paths.
+pub fn compute_canonical_tree_digest(
+    entries: &[(&str, &[u8])],
+) -> Result<String, RecipeVerificationError> {
+    compute_canonical_tree_digest_checked(entries)
 }
 
 /// Validates a single [`OctetCheckBundleBinding`] fail-closed.
@@ -269,6 +319,11 @@ pub fn validate_octet_check_bundle(
         return Err(RecipeVerificationError::OctetChecksFailed {
             bundle_digest: bundle.bundle_digest.clone(),
             failed_checks: bundle.failed_checks.clone(),
+        });
+    }
+    if bundle.passed_checks.is_empty() {
+        return Err(RecipeVerificationError::EmptyPassedOctetChecks {
+            bundle_digest: bundle.bundle_digest.clone(),
         });
     }
     Ok(())
@@ -385,6 +440,9 @@ pub fn verify_recipe_replay(
                     replayed_tree_id: observation.replayed_tree_id.clone(),
                 });
             }
+            if claim.octet_bundle.is_none() {
+                return Err(RecipeVerificationError::MissingOctetBundle);
+            }
             ReviewSurfacePartition::VerifiedDerived
         }
         RecipeDerivationMode::PijulResidual => {
@@ -407,6 +465,13 @@ pub fn verify_recipe_replay(
                 return Err(RecipeVerificationError::FodExpectedTreeMismatch {
                     claimed_tree_id: claim.claimed_tree_id.clone(),
                     expected_tree_id: fod.expected_tree_id.clone(),
+                });
+            }
+            if observation.replayed_tree_id != claim.claimed_tree_id {
+                return Err(RecipeVerificationError::FodReplayTreeMismatch {
+                    drv_id: claim.drv_id.clone(),
+                    claimed_tree_id: claim.claimed_tree_id.clone(),
+                    replayed_tree_id: observation.replayed_tree_id.clone(),
                 });
             }
             ReviewSurfacePartition::FodPinnedBoundary
@@ -468,6 +533,9 @@ pub fn validate_recipe_verification_receipt(
                     partition: receipt.review_partition,
                 });
             }
+            if receipt.octet_bundle.is_none() {
+                return Err(RecipeVerificationError::MissingOctetBundle);
+            }
         }
         RecipeDerivationMode::PijulResidual => {
             if receipt.fod_provenance.is_some() {
@@ -500,6 +568,13 @@ pub fn validate_recipe_verification_receipt(
                 return Err(RecipeVerificationError::FodExpectedTreeMismatch {
                     claimed_tree_id: receipt.claimed_tree_id.clone(),
                     expected_tree_id: fod.expected_tree_id.clone(),
+                });
+            }
+            if receipt.replayed_tree_id != receipt.claimed_tree_id {
+                return Err(RecipeVerificationError::FodReplayTreeMismatch {
+                    drv_id: receipt.drv_id.clone(),
+                    claimed_tree_id: receipt.claimed_tree_id.clone(),
+                    replayed_tree_id: receipt.replayed_tree_id.clone(),
                 });
             }
         }
@@ -555,12 +630,19 @@ pub fn partition_review_surface(
         }
     }
 
+    verified_mechanical_drvs.sort();
+    residual_review_drvs.sort();
+    fod_inference_drvs.sort();
+
+    let mut sorted_receipts: Vec<&RecipeVerificationReceiptV1> = receipts.iter().collect();
+    sorted_receipts.sort_by(|left, right| left.drv_id.cmp(&right.drv_id));
+
     let manual_review_required = !residual_review_drvs.is_empty() || !fod_inference_drvs.is_empty();
     let surface_digest = compute_surface_digest(
         &verified_mechanical_drvs,
         &residual_review_drvs,
         &fod_inference_drvs,
-        receipts,
+        &sorted_receipts,
         manual_review_required,
     );
 
@@ -603,7 +685,7 @@ fn compute_surface_digest(
     verified_mechanical_drvs: &[String],
     residual_review_drvs: &[String],
     fod_inference_drvs: &[String],
-    receipts: &[RecipeVerificationReceiptV1],
+    receipts: &[&RecipeVerificationReceiptV1],
     manual_review_required: bool,
 ) -> String {
     let mut hasher = blake3::Hasher::new();
@@ -657,7 +739,8 @@ mod tests {
                 b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n",
             ),
             ("src/lib.rs", b"pub mod auth;\n"),
-        ]);
+        ])
+        .unwrap_or_default();
 
         let claim = RecipeReplayClaim {
             drv_id: hex64('1'),
@@ -712,7 +795,8 @@ mod tests {
                 b"pub fn allow(admin: bool) -> bool {\n    admin\n}\n",
             ),
             ("src/lib.rs", b"pub mod auth;\n"),
-        ]);
+        ])
+        .unwrap_or_default();
         // Committed tree smuggles a 1-byte backdoor flip (`admin` -> `!admin` or `0` -> `1` in check):
         let backdoored_committed_tree = compute_canonical_tree_digest(&[
             (
@@ -720,7 +804,8 @@ mod tests {
                 b"pub fn allow(admin: bool) -> bool {\n    !admin\n}\n",
             ),
             ("src/lib.rs", b"pub mod auth;\n"),
-        ]);
+        ])
+        .unwrap_or_default();
         assert_ne!(clean_replayed_tree, backdoored_committed_tree);
 
         let claim = RecipeReplayClaim {
@@ -752,9 +837,9 @@ mod tests {
 
     #[test]
     fn partitions_hermetic_residual_and_fod_commits_correctly() {
-        let tree_1 = compute_canonical_tree_digest(&[("a.rs", b"fn a() {}\n")]);
-        let tree_2 = compute_canonical_tree_digest(&[("b.rs", b"fn b() {}\n")]);
-        let tree_3 = compute_canonical_tree_digest(&[("c.rs", b"fn c() {}\n")]);
+        let tree_1 = compute_canonical_tree_digest(&[("a.rs", b"fn a() {}\n")]).unwrap_or_default();
+        let tree_2 = compute_canonical_tree_digest(&[("b.rs", b"fn b() {}\n")]).unwrap_or_default();
+        let tree_3 = compute_canonical_tree_digest(&[("c.rs", b"fn c() {}\n")]).unwrap_or_default();
 
         let r1 = verify_recipe_replay(
             &RecipeReplayClaim {
@@ -948,5 +1033,156 @@ mod tests {
                 expected_tree_id: hex64('f'),
             })
         );
+    }
+
+    #[test]
+    fn fails_closed_on_missing_or_empty_octet_bundle_for_verified_derived() {
+        let tree = hex64('a');
+        let observation = RecipeReplayObservation {
+            drv_id: hex64('1'),
+            replayed_tree_id: tree.clone(),
+            recipe_digest: hex64('2'),
+            tool_closure_digest: hex64('3'),
+        };
+        let missing = RecipeReplayClaim {
+            drv_id: hex64('1'),
+            mode: RecipeDerivationMode::HermeticRecipe,
+            claimed_tree_id: tree.clone(),
+            recipe_digest: hex64('2'),
+            tool_closure_digest: hex64('3'),
+            fod_provenance: None,
+            octet_bundle: None,
+        };
+        assert_eq!(
+            verify_recipe_replay(&missing, &observation),
+            Err(RecipeVerificationError::MissingOctetBundle)
+        );
+
+        let empty_passed = RecipeReplayClaim {
+            octet_bundle: Some(OctetCheckBundleBinding {
+                bundle_digest: hex64('4'),
+                passed_checks: vec![],
+                failed_checks: vec![],
+            }),
+            ..missing
+        };
+        assert_eq!(
+            verify_recipe_replay(&empty_passed, &observation),
+            Err(RecipeVerificationError::EmptyPassedOctetChecks {
+                bundle_digest: hex64('4'),
+            })
+        );
+    }
+
+    #[test]
+    fn fails_closed_on_fod_replay_divergence() {
+        let claim = RecipeReplayClaim {
+            drv_id: hex64('1'),
+            mode: RecipeDerivationMode::FodInference,
+            claimed_tree_id: hex64('2'),
+            recipe_digest: hex64('3'),
+            tool_closure_digest: hex64('4'),
+            fod_provenance: Some(FodProvenanceBinding {
+                expected_tree_id: hex64('2'),
+                prompt_digest: hex64('5'),
+                model_weights_blake3: hex64('6'),
+                seed: 7,
+            }),
+            octet_bundle: None,
+        };
+        let diverged_obs = RecipeReplayObservation {
+            drv_id: hex64('1'),
+            replayed_tree_id: hex64('e'),
+            recipe_digest: hex64('3'),
+            tool_closure_digest: hex64('4'),
+        };
+        assert_eq!(
+            verify_recipe_replay(&claim, &diverged_obs),
+            Err(RecipeVerificationError::FodReplayTreeMismatch {
+                drv_id: hex64('1'),
+                claimed_tree_id: hex64('2'),
+                replayed_tree_id: hex64('e'),
+            })
+        );
+    }
+
+    #[test]
+    fn canonical_tree_digest_rejects_duplicates_traversal_and_absolute_paths() {
+        assert_eq!(
+            compute_canonical_tree_digest(&[("src/lib.rs", b"a"), ("src/lib.rs", b"b")]),
+            Err(RecipeVerificationError::DuplicateTreePath {
+                path: "src/lib.rs".to_string(),
+            })
+        );
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../secret.rs",
+            "src/../lib.rs",
+            "./lib.rs",
+            "src//lib.rs",
+            "src/lib.rs/",
+            "src\\lib.rs",
+        ] {
+            assert_eq!(
+                compute_canonical_tree_digest(&[(bad, b"x")]),
+                Err(RecipeVerificationError::InvalidTreePath {
+                    path: bad.to_string(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn review_surface_digest_is_canonical_across_input_orderings() {
+        let tree_a = compute_canonical_tree_digest(&[("a.rs", b"a")]).unwrap_or_default();
+        let tree_b = compute_canonical_tree_digest(&[("b.rs", b"b")]).unwrap_or_default();
+        let r_a = verify_recipe_replay(
+            &RecipeReplayClaim {
+                drv_id: hex64('b'),
+                mode: RecipeDerivationMode::HermeticRecipe,
+                claimed_tree_id: tree_a.clone(),
+                recipe_digest: hex64('2'),
+                tool_closure_digest: hex64('3'),
+                fod_provenance: None,
+                octet_bundle: Some(passing_octet_bundle()),
+            },
+            &RecipeReplayObservation {
+                drv_id: hex64('b'),
+                replayed_tree_id: tree_a,
+                recipe_digest: hex64('2'),
+                tool_closure_digest: hex64('3'),
+            },
+        );
+        let r_b = verify_recipe_replay(
+            &RecipeReplayClaim {
+                drv_id: hex64('1'),
+                mode: RecipeDerivationMode::HermeticRecipe,
+                claimed_tree_id: tree_b.clone(),
+                recipe_digest: hex64('2'),
+                tool_closure_digest: hex64('3'),
+                fod_provenance: None,
+                octet_bundle: Some(passing_octet_bundle()),
+            },
+            &RecipeReplayObservation {
+                drv_id: hex64('1'),
+                replayed_tree_id: tree_b,
+                recipe_digest: hex64('2'),
+                tool_closure_digest: hex64('3'),
+            },
+        );
+        if let (Ok(r_a), Ok(r_b)) = (r_a, r_b) {
+            let order1 = partition_review_surface(&[r_a.clone(), r_b.clone()]);
+            let order2 = partition_review_surface(&[r_b, r_a]);
+            assert_eq!(order1, order2);
+            if let Ok(summary) = order1 {
+                assert_eq!(
+                    summary.verified_mechanical_drvs,
+                    vec![hex64('1'), hex64('b')]
+                );
+            }
+        } else {
+            assert!(false, "valid hermetic receipts should succeed");
+        }
     }
 }

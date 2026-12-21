@@ -397,3 +397,84 @@ fn bounds_empty_inputs_and_malformed_encodings_fail_closed() {
         "approval_threshold_invalid"
     );
 }
+
+#[test]
+fn needs_revision_vetoes_approval_even_when_threshold_is_met() {
+    let policy = policy(1);
+    let approve = approved(&policy, 17);
+    let veto = signed(&policy, 29, SourceReviewDisposition::NeedsRevision);
+    let attachment = SourceReviewAttachment::new(vec![approve, veto]).unwrap();
+    let report = verify(&attachment, &policy).unwrap();
+    assert_eq!(report.outcome, SourceReviewOutcome::Insufficient);
+    assert_eq!(report.approved_key_blake3.len(), 1);
+    assert_eq!(report.needs_revision_key_blake3.len(), 1);
+}
+
+#[test]
+fn rejects_weak_small_order_ed25519_public_keys() {
+    let mut policy = policy(1);
+    // Compressed Ed25519 identity point (order 1, small-order weak key).
+    let mut weak_key = [0u8; 32];
+    weak_key[0] = 1;
+    let weak_identity = public_key_identity(&weak_key);
+    policy
+        .authentication_policy
+        .trusted_keys
+        .push(TrustedKeyObservation {
+            producer_id: "test-only-reviewer".to_owned(),
+            key_id: "weak-key".to_owned(),
+            key_identity: weak_identity.clone(),
+            allowed_purposes: vec![PURPOSE.to_owned()],
+            generation: 3,
+            currentness: KeyCurrentness::Current,
+            currentness_ref: policy.verifier_context.clone(),
+        });
+
+    let claim = SourceReviewClaim::new(
+        policy.subject.clone(),
+        policy.claim_root.clone(),
+        policy.review_policy_blake3.clone(),
+        SourceReviewDisposition::Approved,
+    )
+    .unwrap();
+    assert_eq!(
+        signing_request(
+            claim.clone(),
+            &policy,
+            "test-only-reviewer".to_owned(),
+            "weak-key".to_owned(),
+            3,
+            encode_hex(&weak_key),
+        )
+        .unwrap_err()
+        .0,
+        "weak_or_invalid_public_key"
+    );
+
+    let forged_statement = ArtifactStatement {
+        schema: STATEMENT_SCHEMA_V1.to_owned(),
+        scope: claim.scope(policy.verifier_context.clone()).unwrap(),
+        producer_id: "test-only-reviewer".to_owned(),
+        key_id: "weak-key".to_owned(),
+        key_identity: weak_identity,
+    };
+    let weak_review = SignedSourceReview {
+        claim,
+        statement: forged_statement,
+        generation: 3,
+        public_key_hex: encode_hex(&weak_key),
+        signature_hex: "00".repeat(64),
+    };
+    assert_eq!(
+        SourceReviewAttachment::new(vec![weak_review.clone()])
+            .unwrap_err()
+            .0,
+        "weak_or_invalid_public_key"
+    );
+    let raw_attachment = SourceReviewAttachment {
+        schema: ATTACHMENT_SCHEMA.to_owned(),
+        reviews: vec![weak_review],
+        non_claims: required_non_claims(),
+    };
+    rejects(&raw_attachment, &policy, "weak_or_invalid_public_key");
+}
