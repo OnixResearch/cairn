@@ -1,11 +1,6 @@
-use std::{
-    error::Error,
-    fs,
-    path::PathBuf,
-    process::Command,
-};
+use std::{error::Error, fs, path::PathBuf, process::Command};
 
-use cairn_core::KamaciteDomainTypesInventory;
+use cairn_core::{blake3_hex, KamaciteDomainTypesInventory, ValenceVerificationCache};
 use serde_json::json;
 
 use crate::support::{
@@ -22,6 +17,8 @@ struct VerifyContractsReport {
     contracts_verified: usize,
     types_generated: Vec<String>,
     lean_verified: bool,
+    cache_hit: bool,
+    provenance_badges: Vec<String>,
     receipt_path: Option<String>,
     diagnostics: Vec<String>,
 }
@@ -36,6 +33,8 @@ impl VerifyContractsReport {
                 "contracts_verified": self.contracts_verified,
                 "types_generated": self.types_generated,
                 "lean_verified": self.lean_verified,
+                "cache_hit": self.cache_hit,
+                "provenance_badges": self.provenance_badges,
                 "receipt_path": self.receipt_path,
                 "diagnostics": self.diagnostics,
             }))
@@ -49,6 +48,15 @@ impl VerifyContractsReport {
                 println!("  types_generated: {}", self.types_generated.join(", "));
             }
             println!("  lean_verified: {}", self.lean_verified);
+            println!("  cache_hit: {}", self.cache_hit);
+            if self.provenance_badges.is_empty() {
+                println!("  provenance_badges: none");
+            } else {
+                println!(
+                    "  provenance_badges: {}",
+                    self.provenance_badges.join(" · ")
+                );
+            }
             match &self.receipt_path {
                 Some(path) => println!("  receipt_path: {path}"),
                 None => println!("  receipt_path: none"),
@@ -67,8 +75,14 @@ pub(super) fn run_change_verify_contracts(
 ) -> Result<(), Box<dyn Error>> {
     reject_unknown_options_with_flags(
         &args,
-        &["--root", "--kamacite-bin", "--lean-bin", "--out-dir"],
-        &["--require-contracts", "--json"],
+        &[
+            "--root",
+            "--kamacite-bin",
+            "--lean-bin",
+            "--out-dir",
+            "--valence-cache",
+        ],
+        &["--require-contracts", "--json", "--allow-valence-cache"],
     )?;
     reject_positional_arguments(&args)?;
 
@@ -79,6 +93,17 @@ pub(super) fn run_change_verify_contracts(
     let explicit_out_dir = read_string_option(&args, "--out-dir").map(PathBuf::from);
     let require_contracts = has_flag(&args, "--require-contracts");
     let json_output = has_flag(&args, "--json");
+    let allow_valence_cache = has_flag(&args, "--allow-valence-cache");
+    let valence_cache = match read_string_option(&args, "--valence-cache") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
+            let cache = ValenceVerificationCache::from_json_str(&text)
+                .map_err(|err| format!("valence_cache ({path}): {err}"))?;
+            Some(cache)
+        }
+        None => None,
+    };
 
     let selected = detect_layout(&root);
     let status = scan_repo(root, selected.layout)?;
@@ -105,6 +130,8 @@ pub(super) fn run_change_verify_contracts(
             contracts_verified: 0,
             types_generated: Vec::new(),
             lean_verified: false,
+            cache_hit: false,
+            provenance_badges: Vec::new(),
             receipt_path: None,
             diagnostics,
         };
@@ -114,6 +141,32 @@ pub(super) fn run_change_verify_contracts(
         } else {
             Err(format!("change '{change}' has no executable contracts").into())
         };
+    }
+
+    if let Some(cache) = &valence_cache {
+        let mut contract_hashes = Vec::with_capacity(contracts.len());
+        for contract in contracts {
+            let bytes = fs::read(contract)
+                .map_err(|err| format!("failed to read executable contract {contract}: {err}"))?;
+            contract_hashes.push(blake3_hex(&bytes));
+        }
+        let cache_match = cache.match_contracts(&contract_hashes);
+        let lean_satisfied = lean_bin.is_none() || cache_match.lean_verified || allow_valence_cache;
+        if cache_match.cache_hit && lean_satisfied {
+            let report = VerifyContractsReport {
+                change: change.to_string(),
+                passed: true,
+                contracts_verified: contracts.len(),
+                types_generated: Vec::new(),
+                lean_verified: cache_match.lean_verified,
+                cache_hit: true,
+                provenance_badges: cache_match.provenance_badges,
+                receipt_path: None,
+                diagnostics: Vec::new(),
+            };
+            report.emit(json_output)?;
+            return Ok(());
+        }
     }
 
     let out_dir = match explicit_out_dir {
@@ -265,6 +318,8 @@ pub(super) fn run_change_verify_contracts(
         contracts_verified,
         types_generated,
         lean_verified,
+        cache_hit: false,
+        provenance_badges: Vec::new(),
         receipt_path,
         diagnostics,
     };

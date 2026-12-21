@@ -7,18 +7,19 @@ use std::{
 use cairn_core::{
     change_metadata_with_dependencies, changes_dir, design_template, init_artifacts,
     inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
-    inject_mneme_playbook_into_design, layout_name, normalized_change_dependencies,
-    plan_change_dependency_edit, proposal_template, render_change_metadata_json, tasks_template,
-    validate_change_name, workflow_change_profile_metadata_from_value,
-    workflow_markdown_is_structurally_present, ChangeDependencyEditAction, FleetReuseInventory,
-    FleetReuseMatch, KamaciteDomainTypeContract, KamaciteDomainTypesInventory,
+    inject_mneme_playbook_into_design, inject_tminus1_quantities_and_valence_into_design,
+    layout_name, normalized_change_dependencies, plan_change_dependency_edit, proposal_template,
+    render_change_metadata_json, tasks_template, validate_change_name,
+    workflow_change_profile_metadata_from_value, workflow_markdown_is_structurally_present,
+    ChangeDependencyEditAction, FleetReuseInventory, FleetReuseMatch, KamaciteDomainTypeContract,
+    KamaciteDomainTypesInventory, KamaciteQuantitiesInventory, KamaciteQuantityContract,
     LifecycleArtifactKind, LifecycleLayout, MnemePlaybook, MnemePlaybookEntry, Policy,
-    WorkflowArtifactPolicy, WorkflowProfileRef, WorkflowSchemaPolicy, DEFAULT_FLEET_REUSE_LIMIT,
-    OUTCOME_MACHINE_REVIEW_SCHEMA_V1, WORKFLOW_ADMISSION_ACCEPTANCE, WORKFLOW_ADMISSION_DESIGN,
-    WORKFLOW_ADMISSION_OUTCOME_MACHINE, WORKFLOW_ADMISSION_PROPOSAL, WORKFLOW_ADMISSION_RISK,
-    WORKFLOW_ADMISSION_SEMANTIC_REVIEW, WORKFLOW_ADMISSION_TASKS, WORKFLOW_ADMISSION_VERIFICATION,
-    WORKFLOW_PATH_KIND_FILE, WORKFLOW_PATH_KIND_SPEC_DIRECTORY, WORKFLOW_PROFILE_SOURCE_CREATE,
-    WORKFLOW_SPEC_EFFECT_NONE, WORKFLOW_TASK_LINK_ACCEPTANCE,
+    ValenceVerificationCache, WorkflowArtifactPolicy, WorkflowProfileRef, WorkflowSchemaPolicy,
+    DEFAULT_FLEET_REUSE_LIMIT, OUTCOME_MACHINE_REVIEW_SCHEMA_V1, WORKFLOW_ADMISSION_ACCEPTANCE,
+    WORKFLOW_ADMISSION_DESIGN, WORKFLOW_ADMISSION_OUTCOME_MACHINE, WORKFLOW_ADMISSION_PROPOSAL,
+    WORKFLOW_ADMISSION_RISK, WORKFLOW_ADMISSION_SEMANTIC_REVIEW, WORKFLOW_ADMISSION_TASKS,
+    WORKFLOW_ADMISSION_VERIFICATION, WORKFLOW_PATH_KIND_FILE, WORKFLOW_PATH_KIND_SPEC_DIRECTORY,
+    WORKFLOW_PROFILE_SOURCE_CREATE, WORKFLOW_SPEC_EFFECT_NONE, WORKFLOW_TASK_LINK_ACCEPTANCE,
 };
 use serde_json::{json, Value};
 
@@ -63,6 +64,8 @@ struct DesignInjectionContext<'a> {
     fleet_reuse: Option<&'a [FleetReuseMatch]>,
     mneme_playbook: Option<&'a [MnemePlaybookEntry]>,
     kamacite_contracts: Option<&'a [KamaciteDomainTypeContract]>,
+    kamacite_quantities: Option<&'a [KamaciteQuantityContract]>,
+    valence_cache: Option<&'a ValenceVerificationCache>,
 }
 
 pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), Box<dyn Error>> {
@@ -75,6 +78,8 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
             "--fleet-index",
             "--mneme-playbook",
             "--kamacite-receipt",
+            "--quantity-receipt",
+            "--valence-cache",
             "--request",
         ],
     )?;
@@ -114,10 +119,32 @@ pub(super) fn run_change_create(args: Vec<String>, change: &str) -> Result<(), B
         }
         None => None,
     };
+    let kamacite_quantities = match read_string_option(&args, "--quantity-receipt") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("quantity_receipt: failed to read {path}: {err}"))?;
+            let inventory = KamaciteQuantitiesInventory::from_json_str(&text)
+                .map_err(|err| format!("quantity_receipt ({path}): {err}"))?;
+            Some(inventory.quantities)
+        }
+        None => None,
+    };
+    let valence_cache = match read_string_option(&args, "--valence-cache") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
+            let cache = ValenceVerificationCache::from_json_str(&text)
+                .map_err(|err| format!("valence_cache ({path}): {err}"))?;
+            Some(cache)
+        }
+        None => None,
+    };
     let injection = DesignInjectionContext {
         fleet_reuse: fleet_reuse.as_deref(),
         mneme_playbook: mneme_playbook.as_deref(),
         kamacite_contracts: kamacite_contracts.as_deref(),
+        kamacite_quantities: kamacite_quantities.as_deref(),
+        valence_cache: valence_cache.as_ref(),
     };
     let value = create_change_with_profile_and_context(
         &root,
@@ -192,6 +219,15 @@ fn create_change_with_profile_and_context(
                     }
                     if let Some(contracts) = injection.kamacite_contracts {
                         content = inject_kamacite_domain_types_into_design(&content, contracts);
+                    }
+                    if injection.kamacite_quantities.is_some() || injection.valence_cache.is_some()
+                    {
+                        content = inject_tminus1_quantities_and_valence_into_design(
+                            &content,
+                            injection.kamacite_quantities,
+                            injection.valence_cache,
+                            injection.fleet_reuse,
+                        );
                     }
                 }
                 write_new_file(&path, &content)?;

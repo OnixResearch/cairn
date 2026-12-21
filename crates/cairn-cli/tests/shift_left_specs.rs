@@ -803,3 +803,392 @@ exit 1
     fs::remove_dir_all(workdir)?;
     Ok(())
 }
+
+fn sample_quantity_receipt_json() -> String {
+    json!({
+        "schema": "kamacite.quantities-codegen.v1",
+        "spec_blake3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rust_blake3": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "lean_blake3": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "quantities": [
+            {
+                "type_name": "TimeoutMs",
+                "meaning": "rpc_timeout",
+                "dimension": "time",
+                "unit": "ms",
+                "character": "absolute",
+                "non_negative": true,
+                "field_stems": ["timeout_ms", "rpc_timeout_ms"],
+                "banned_raw_types": ["u64", "f64", "Duration"]
+            },
+            {
+                "type_name": "ByteBudget",
+                "meaning": "payload_budget",
+                "dimension": "information",
+                "unit": "bytes",
+                "character": "absolute",
+                "non_negative": true,
+                "field_stems": ["byte_budget", "max_bytes"],
+                "banned_raw_types": ["usize", "u64"]
+            }
+        ]
+    })
+    .to_string()
+}
+
+fn sample_valence_cache_for_fleet_json() -> String {
+    json!({
+        "schema": "valence.verification-cache.v1",
+        "entries": {
+            "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": {
+                "canonical_fn_blake3": "1111111111111111111111111111111111111111111111111111111111111111",
+                "verifier_kind": "lean4_proof",
+                "verdict": "Verified",
+                "provenance_badge": "✓ Lean 4 proved",
+                "observed_repos": ["cairn", "kiln", "vein"]
+            },
+            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff": {
+                "canonical_fn_blake3": "1111111111111111111111111111111111111111111111111111111111111111",
+                "verifier_kind": "octet_fcis_pure",
+                "verdict": "Verified",
+                "provenance_badge": "✓ FCIS pure",
+                "observed_repos": ["cairn", "vein"]
+            }
+        }
+    })
+    .to_string()
+}
+
+#[test]
+fn tminus1_quantity_receipt_and_valence_cache_inject_into_design_and_fail_closed(
+) -> Result<(), Box<dyn Error>> {
+    let workdir = temp_dir("w47-tminus1-design")?;
+    let root = workdir.join("repo");
+    fs::create_dir_all(&root)?;
+    let root_text = root.to_str().ok_or("utf8 root")?;
+
+    let index_path = workdir.join("fleet-index.json");
+    let quantity_path = workdir.join("quantities-receipt.json");
+    let valence_path = workdir.join("valence-cache.json");
+    fs::write(&index_path, sample_fleet_index_json())?;
+    fs::write(&quantity_path, sample_quantity_receipt_json())?;
+    fs::write(&valence_path, sample_valence_cache_for_fleet_json())?;
+
+    let index_text = index_path.to_str().ok_or("utf8 index")?;
+    let quantity_text = quantity_path.to_str().ok_or("utf8 quantity")?;
+    let valence_text = valence_path.to_str().ok_or("utf8 valence")?;
+
+    run_json_in(&workdir, &["init", "--root", root_text])?;
+
+    // 1. cairn change create with --fleet-index, --quantity-receipt, and --valence-cache
+    run_json_in(
+        &workdir,
+        &[
+            "change",
+            "create",
+            "tminus1-blake3-budget",
+            "--root",
+            root_text,
+            "--fleet-index",
+            index_text,
+            "--quantity-receipt",
+            quantity_text,
+            "--valence-cache",
+            valence_text,
+            "--request",
+            "Validate blake3 hex with TimeoutMs budget",
+        ],
+    )?;
+    let design =
+        fs::read_to_string(root.join(".cairn/changes/tminus1-blake3-budget/design.md"))?;
+    assert!(design.contains("## T-Minus-1 Verified Quantities & Valence Provenance"));
+    assert!(design.contains("- **`ByteBudget`** (`payload_budget`)"));
+    assert!(design.contains("- **`TimeoutMs`** (`rpc_timeout`)"));
+    assert!(design.contains("Banned raw types: `Duration`, `f64`, `u64`"));
+    assert!(design.contains("Governed field stems: `rpc_timeout_ms`, `timeout_ms`"));
+    assert!(design.contains("- **`content_identity_core::is_blake3_hex`**"));
+    assert!(design.contains("Proof badges: ✓ FCIS pure · ✓ Lean 4 proved"));
+    assert!(design.contains("Cross-repo reuse: 3 repos (`cairn`, `kiln`, `vein`)"));
+
+    // 2. cairn scaffold change with --quantity-receipt and --valence-cache
+    let scaffold = run_json_in(
+        &workdir,
+        &[
+            "scaffold",
+            "change",
+            "tminus1-scaffold",
+            "--request",
+            "Enforce TimeoutMs and Blake3Hex",
+            "--domain",
+            "contracts",
+            "--quantity-receipt",
+            quantity_text,
+            "--valence-cache",
+            valence_text,
+            "--root",
+            root_text,
+            "--execute",
+        ],
+    )?;
+    assert_eq!(scaffold["command"], "scaffold_change");
+    assert_eq!(scaffold["valid"], true);
+    let scaffold_design =
+        fs::read_to_string(root.join(".cairn/changes/tminus1-scaffold/design.md"))?;
+    assert!(scaffold_design.contains("## T-Minus-1 Verified Quantities & Valence Provenance"));
+    assert!(scaffold_design.contains("- **`TimeoutMs`** (`rpc_timeout`)"));
+    assert!(scaffold_design.contains("Proof badges: ✓ FCIS pure · ✓ Lean 4 proved"));
+
+    // 3. Fail closed on malformed quantity receipt or invalid valence cache
+    let bad_quantity = workdir.join("bad-quantity.json");
+    fs::write(&bad_quantity, r#"{"schema": "wrong.v1", "quantities": []}"#)?;
+    let bad_q_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "create",
+            "bad-q-demo",
+            "--root",
+            root_text,
+            "--quantity-receipt",
+            bad_quantity.to_str().ok_or("utf8 bad quantity")?,
+        ])
+        .output()?;
+    assert!(!bad_q_out.status.success());
+
+    let bad_valence = workdir.join("bad-valence.json");
+    fs::write(
+        &bad_valence,
+        r#"{"schema": "valence.verification-cache.v1", "entries": {"k": {"canonical_fn_blake3": "NOT_HEX", "verdict": "Verified"}}}"#,
+    )?;
+    let bad_v_out = cairn_in(&workdir)
+        .args([
+            "change",
+            "create",
+            "bad-v-demo",
+            "--root",
+            root_text,
+            "--valence-cache",
+            bad_valence.to_str().ok_or("utf8 bad valence")?,
+        ])
+        .output()?;
+    assert!(!bad_v_out.status.success());
+
+    fs::remove_dir_all(workdir)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn change_verify_contracts_valence_cache_fast_path_and_miss_behavior() -> Result<(), Box<dyn Error>>
+{
+    let workdir = temp_dir("w47-verify-valence-cache")?;
+    let root = workdir.join("repo");
+    fs::create_dir_all(&root)?;
+    let root_text = root.to_str().ok_or("utf8 root")?;
+
+    run_json_in(&workdir, &["init", "--root", root_text])?;
+    run_json_in(
+        &workdir,
+        &["change", "create", "cached-contracts", "--root", root_text],
+    )?;
+    let contract_dir = root.join(".cairn/changes/cached-contracts/specs/identity");
+    fs::create_dir_all(&contract_dir)?;
+    let contract_path = contract_dir.join("contracts.ncl");
+    let contract_bytes =
+        b"{\n  Blake3Hex = std.contract.from_predicate (fun s => std.string.is_match \"^[0-9a-f]{64}$\" s),\n}\n";
+    fs::write(&contract_path, contract_bytes)?;
+    let contract_hash = cairn_core::blake3_hex(contract_bytes);
+
+    // Populate a Valence cache matching this exact contract hash with Verified receipts
+    let valence_cache_path = workdir.join("valence-cache.json");
+    fs::write(
+        &valence_cache_path,
+        json!({
+            "schema": "valence.verification-cache.v1",
+            "entries": {
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+                    "canonical_fn_blake3": "1111111111111111111111111111111111111111111111111111111111111111",
+                    "contract_hash": contract_hash,
+                    "verifier_kind": "kamacite_contract",
+                    "verdict": "Verified",
+                    "provenance_badge": "✓ Kamacite contract",
+                    "observed_repos": ["cairn"]
+                },
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+                    "canonical_fn_blake3": "1111111111111111111111111111111111111111111111111111111111111111",
+                    "contract_hash": contract_hash,
+                    "verifier_kind": "lean4_proof",
+                    "verdict": "Verified",
+                    "provenance_badge": "✓ Lean 4 proved",
+                    "observed_repos": ["cairn", "vein"]
+                }
+            }
+        })
+        .to_string(),
+    )?;
+    let valence_cache_text = valence_cache_path.to_str().ok_or("utf8 cache")?;
+
+    // A poison kamacite script that always fails if invoked — proves cache hit skips execution!
+    let poison_kamacite = workdir.join("poison-kamacite.sh");
+    write_executable_script(
+        &poison_kamacite,
+        "#!/bin/sh\necho 'SHOULD NOT RUN ON CACHE HIT' >&2\nexit 99\n",
+    )?;
+    let poison_text = poison_kamacite.to_str().ok_or("utf8 poison")?;
+
+    // 1. Cache hit in JSON mode skips kamacite and reports cache_hit: true + provenance_badges
+    let hit_json = run_json_in(
+        &workdir,
+        &[
+            "change",
+            "verify-contracts",
+            "cached-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            poison_text,
+            "--valence-cache",
+            valence_cache_text,
+            "--json",
+        ],
+    )?;
+    assert_eq!(hit_json["schema"], "cairn.verify-contracts.v1");
+    assert_eq!(hit_json["passed"], true);
+    assert_eq!(hit_json["contracts_verified"], 1);
+    assert_eq!(hit_json["cache_hit"], true);
+    assert_eq!(hit_json["lean_verified"], true);
+    assert_eq!(
+        hit_json["provenance_badges"],
+        json!(["✓ Kamacite contract", "✓ Lean 4 proved"])
+    );
+
+    // 2. Cache hit in human output mode renders cache_hit and provenance_badges cleanly
+    let hit_human = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "cached-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            poison_text,
+            "--valence-cache",
+            valence_cache_text,
+            "--allow-valence-cache",
+        ])
+        .output()?;
+    assert!(hit_human.status.success());
+    let human_stdout = String::from_utf8_lossy(&hit_human.stdout);
+    assert!(human_stdout.contains("cache_hit: true"), "{human_stdout}");
+    assert!(
+        human_stdout.contains("provenance_badges: ✓ Kamacite contract · ✓ Lean 4 proved"),
+        "{human_stdout}"
+    );
+
+    // 3. Mutate the contract file so its BLAKE3 hash differs -> cache miss falls through to kamacite!
+    fs::write(
+        &contract_path,
+        b"{\n  Blake3Hex = std.contract.from_predicate (fun s => std.string.is_match \"^[0-9a-f]{64}$\" s),\n  # mutated\n}\n",
+    )?;
+    let mock_kamacite = workdir.join("mock-kamacite.sh");
+    write_executable_script(
+        &mock_kamacite,
+        r#"#!/bin/sh
+set -eu
+out_dir=""
+receipt_out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out-dir) out_dir="$2"; shift 2 ;;
+    --receipt-out) receipt_out="$2"; shift 2 ;;
+    *) shift 1 ;;
+  esac
+done
+mkdir -p "$out_dir"
+cat > "$receipt_out" <<'EOF'
+{
+  "passed": true,
+  "receipt": {
+    "schema_version": "kamacite.domain-types-codegen.v1",
+    "contracts": [
+      {
+        "type_name": "Blake3Hex",
+        "binding_name": "Blake3Hex",
+        "source_path": "specs/identity/contracts.ncl",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    ]
+  },
+  "diagnostics": []
+}
+EOF
+"#,
+    )?;
+    let miss_json = run_json_in(
+        &workdir,
+        &[
+            "change",
+            "verify-contracts",
+            "cached-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            mock_kamacite.to_str().ok_or("utf8 mock kamacite")?,
+            "--out-dir",
+            workdir.join("miss-out").to_str().ok_or("utf8 miss out")?,
+            "--valence-cache",
+            valence_cache_text,
+            "--json",
+        ],
+    )?;
+    assert_eq!(miss_json["passed"], true);
+    assert_eq!(miss_json["cache_hit"], false);
+    assert_eq!(miss_json["provenance_badges"], json!([]));
+    assert_eq!(miss_json["types_generated"], json!(["Blake3Hex"]));
+
+    // 4. Refuted entry matching the mutated contract hash MUST NOT be treated as a cache hit
+    let mutated_hash = cairn_core::blake3_hex(&fs::read(&contract_path)?);
+    let refuted_cache_path = workdir.join("refuted-cache.json");
+    fs::write(
+        &refuted_cache_path,
+        json!({
+            "schema": "valence.verification-cache.v1",
+            "entries": {
+                "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+                    "canonical_fn_blake3": mutated_hash,
+                    "verifier_kind": "lean4_proof",
+                    "verdict": "Refuted",
+                    "provenance_badge": "✓ Lean 4 proved",
+                    "observed_repos": ["cairn"]
+                }
+            }
+        })
+        .to_string(),
+    )?;
+    let refuted_miss = cairn_in(&workdir)
+        .args([
+            "change",
+            "verify-contracts",
+            "cached-contracts",
+            "--root",
+            root_text,
+            "--kamacite-bin",
+            poison_text,
+            "--out-dir",
+            workdir
+                .join("refuted-out")
+                .to_str()
+                .ok_or("utf8 refuted out")?,
+            "--valence-cache",
+            refuted_cache_path.to_str().ok_or("utf8 refuted cache")?,
+            "--json",
+        ])
+        .output()?;
+    // Because Refuted is a cache miss, poison_kamacite was invoked and exited non-zero!
+    assert!(!refuted_miss.status.success());
+    let refuted_json: Value = serde_json::from_slice(&refuted_miss.stdout)?;
+    assert_eq!(refuted_json["cache_hit"], false);
+    assert_eq!(refuted_json["passed"], false);
+
+    fs::remove_dir_all(workdir)?;
+    Ok(())
+}

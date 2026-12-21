@@ -2,8 +2,10 @@ use std::{error::Error, fs, path::Path};
 
 use cairn_core::{
     blake3_hex, inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
-    inject_mneme_playbook_into_design, plan_prompt_scaffold, FleetReuseInventory,
-    KamaciteDomainTypesInventory, MnemePlaybook, DEFAULT_FLEET_REUSE_LIMIT, SCAFFOLD_POLICY_ID,
+    inject_mneme_playbook_into_design, inject_tminus1_quantities_and_valence_into_design,
+    plan_prompt_scaffold, FleetReuseInventory, KamaciteDomainTypesInventory,
+    KamaciteQuantitiesInventory, MnemePlaybook, ValenceVerificationCache,
+    DEFAULT_FLEET_REUSE_LIMIT, SCAFFOLD_POLICY_ID,
 };
 use serde_json::{json, Value};
 
@@ -26,6 +28,8 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
             "--fleet-index",
             "--mneme-playbook",
             "--kamacite-receipt",
+            "--quantity-receipt",
+            "--valence-cache",
         ],
         &["--execute"],
     )?;
@@ -65,6 +69,26 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
         }
         None => None,
     };
+    let kamacite_quantities = match read_string_option(&args, "--quantity-receipt") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("quantity_receipt: failed to read {path}: {err}"))?;
+            let inventory = KamaciteQuantitiesInventory::from_json_str(&text)
+                .map_err(|err| format!("quantity_receipt ({path}): {err}"))?;
+            Some(inventory.quantities)
+        }
+        None => None,
+    };
+    let valence_cache = match read_string_option(&args, "--valence-cache") {
+        Some(path) => {
+            let text = fs::read_to_string(&path)
+                .map_err(|err| format!("valence_cache: failed to read {path}: {err}"))?;
+            let cache = ValenceVerificationCache::from_json_str(&text)
+                .map_err(|err| format!("valence_cache ({path}): {err}"))?;
+            Some(cache)
+        }
+        None => None,
+    };
     let existing = existing_change_paths(&root, change);
     let mut plan = plan_prompt_scaffold(change, &domain, &request, &existing);
     for file in &mut plan.files {
@@ -77,6 +101,14 @@ pub(super) fn run_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn 
             }
             if let Some(contracts) = &kamacite_contracts {
                 file.content = inject_kamacite_domain_types_into_design(&file.content, contracts);
+            }
+            if kamacite_quantities.is_some() || valence_cache.is_some() {
+                file.content = inject_tminus1_quantities_and_valence_into_design(
+                    &file.content,
+                    kamacite_quantities.as_deref(),
+                    valence_cache.as_ref(),
+                    fleet_reuse.as_deref(),
+                );
             }
         }
     }

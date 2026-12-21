@@ -84,6 +84,7 @@ pub(crate) fn has_flag(args: &[String], name: &str) -> bool {
 /// documented options. Call after option-name and value admission.
 const BOOLEAN_OPTIONS: &[&str] = &[
     "--allow-mutations",
+    "--allow-valence-cache",
     "--check",
     "--execute",
     "--help",

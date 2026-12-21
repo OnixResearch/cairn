@@ -55,6 +55,13 @@ pub use crate::verified::fleet_reuse::{
     FLEET_REUSE_DESIGN_HEADING, KAMACITE_DOMAIN_TYPES_DESIGN_HEADING,
     KAMACITE_DOMAIN_TYPES_SCHEMA_V1, MNEME_PLAYBOOK_DESIGN_HEADING, MNEME_PLAYBOOK_SCHEMA_V1,
 };
+pub use crate::verified::tminus1_provenance::{
+    inject_tminus1_quantities_and_valence_into_design,
+    render_tminus1_quantities_and_valence_design_section, KamaciteQuantitiesInventory,
+    KamaciteQuantityContract, ValenceCacheEntry, ValenceContractCacheMatch,
+    ValenceProvenanceSummary, ValenceVerificationCache, KAMACITE_QUANTITIES_SCHEMA_V1,
+    TMINUS1_QUANTITIES_VALENCE_DESIGN_HEADING, VALENCE_VERIFICATION_CACHE_SCHEMA_V1,
+};
 pub use crate::verified::delta_merge::{
     merge_delta_spec, DeltaMerge, DeltaMergeDiagnostic, DeltaOperation, DeltaOperationKind,
     DeltaOperationOutcome, DeltaOperationState,
