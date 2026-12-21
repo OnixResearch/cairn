@@ -527,4 +527,137 @@ mod security_tests {
 
         let _ = fs::remove_dir_all(&pinned);
     }
+
+    #[test]
+    fn mcp_omitted_root_stays_confined_to_pinned_root_for_reads_and_mutations() {
+        let pinned_init = temp_dir("omitted-root-init");
+        // Omitting "root" on cairn_init must initialize inside pinned_init, never CWD.
+        let init_res = mcp_call_tool_with_root("cairn_init", &json!({}), &pinned_init, true)
+            .expect("cairn_init with omitted root should succeed inside pinned root");
+        assert!(
+            pinned_init.join(".cairn/specs").is_dir(),
+            "cairn_init must create .cairn/specs inside pinned root"
+        );
+        assert!(
+            pinned_init.join(".cairn/changes").is_dir(),
+            "cairn_init must create .cairn/changes inside pinned root"
+        );
+        assert_eq!(
+            init_res["structuredContent"]["root"],
+            Value::String(path_string(&pinned_init))
+        );
+
+        // Add one unique spec strictly inside pinned_init so we prove reads observe pinned_init, not CWD.
+        fs::create_dir_all(pinned_init.join(".cairn/specs/only-in-pinned")).unwrap();
+        fs::write(
+            pinned_init.join(".cairn/specs/only-in-pinned/spec.md"),
+            "# Only In Pinned\n\n## Requirements\n\n### Requirement: Pinned behavior\nr[pinned.only]\nThe system SHALL stay inside the pinned root.\n\n#### Scenario: Nominal\n- **GIVEN** a pinned root\n- **WHEN** queried without an explicit root argument\n- **THEN** only pinned-root state is observed\n",
+        )
+        .unwrap();
+
+        let status = mcp_call_tool_with_root("cairn_status", &json!({}), &pinned_init, false)
+            .expect("cairn_status with omitted root should observe pinned root");
+        let specs = status["structuredContent"]["specs"].as_array().unwrap();
+        assert_eq!(specs.len(), 1);
+        assert!(specs[0].as_str().unwrap().contains("only-in-pinned"));
+        assert_eq!(
+            status["structuredContent"]["changes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+
+        let validate = mcp_call_tool_with_root("cairn_validate", &json!({}), &pinned_init, false)
+            .expect("cairn_validate with omitted root should observe pinned root");
+        assert_eq!(validate["structuredContent"]["valid"], true);
+        assert_eq!(validate["structuredContent"]["specs_validated"], 1);
+        assert_eq!(validate["structuredContent"]["changes"], 0);
+
+        let _ = fs::remove_dir_all(&pinned_init);
+    }
+
+    #[test]
+    fn mcp_rejects_snapshot_and_lifecycle_store_escapes() {
+        let pinned = temp_dir("snapshot-and-store");
+        let outside = temp_dir("outside-target");
+        fs::create_dir_all(pinned.join(".cairn/specs")).unwrap();
+        fs::create_dir_all(pinned.join(".cairn/changes")).unwrap();
+        let outside_snapshot = outside.join("snapshot.json");
+        fs::write(&outside_snapshot, "{}").unwrap();
+
+        // 1. cairn_adoption_report absolute & traversal snapshot escapes rejected.
+        let abs_snap = mcp_call_tool_with_root(
+            "cairn_adoption_report",
+            &json!({"snapshot": path_string(&outside_snapshot)}),
+            &pinned,
+            false,
+        );
+        assert!(
+            abs_snap.is_err(),
+            "expected outside absolute snapshot to be rejected"
+        );
+        let rel_snap = mcp_call_tool_with_root(
+            "cairn_adoption_report",
+            &json!({"snapshot": "../../outside.json"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            rel_snap.is_err(),
+            "expected traversal snapshot to be rejected"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let link_snap = pinned.join("escape-snapshot.json");
+            symlink(&outside_snapshot, &link_snap).unwrap();
+            let sym_snap = mcp_call_tool_with_root(
+                "cairn_adoption_report",
+                &json!({"snapshot": "escape-snapshot.json"}),
+                &pinned,
+                false,
+            );
+            assert!(
+                sym_snap.is_err(),
+                "expected symlink snapshot to be rejected"
+            );
+        }
+
+        // 2. cairn_selected_work lifecycle_store escapes rejected.
+        let abs_store = mcp_call_tool_with_root(
+            "cairn_selected_work",
+            &json!({"change": "demo", "lifecycle_store": path_string(&outside)}),
+            &pinned,
+            false,
+        );
+        assert!(
+            abs_store.is_err(),
+            "expected outside absolute lifecycle_store to be rejected"
+        );
+        let rel_store = mcp_call_tool_with_root(
+            "cairn_selected_work",
+            &json!({"change": "demo", "lifecycle_store": "../../outside"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            rel_store.is_err(),
+            "expected traversal lifecycle_store to be rejected"
+        );
+        let missing_store_id = mcp_call_tool_with_root(
+            "cairn_selected_work",
+            &json!({"change": "demo", "lifecycle_store": "external-registry-store"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            missing_store_id.is_err(),
+            "expected non-local lifecycle_store identifier to be rejected"
+        );
+
+        let _ = fs::remove_dir_all(&pinned);
+        let _ = fs::remove_dir_all(&outside);
+    }
 }

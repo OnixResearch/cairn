@@ -1,11 +1,14 @@
-use std::{error::Error, fs, path::PathBuf};
+use std::{
+    error::Error,
+    path::{Path, PathBuf},
+};
 
 use cairn_core::{derive_adoption_report, AdoptionSnapshot};
 use serde_json::{json, Value};
 
 use crate::support::{
     path_string, print_json, read_string_option, reject_positional_arguments,
-    reject_unknown_options,
+    reject_unknown_options, CapabilityRoot, CapabilityRootKind,
 };
 
 const KIBIBYTE_BYTES: u64 = 1024;
@@ -65,8 +68,10 @@ fn adoption_input_from_args(args: &[String]) -> Result<Value, Box<dyn Error>> {
     Ok(json!({"root": root, "snapshot": snapshot}))
 }
 
-fn read_bounded_snapshot(path: &PathBuf) -> Result<Vec<u8>, Box<dyn Error>> {
-    let metadata = fs::symlink_metadata(path)?;
+fn read_bounded_snapshot(path: &Path) -> Result<Vec<u8>, Box<dyn Error>> {
+    let (parent, leaf) =
+        CapabilityRoot::open_file_parent(CapabilityRootKind::EvidenceBundle, path, false)?;
+    let metadata = parent.metadata_nofollow(&leaf)?;
     if metadata.file_type().is_symlink() {
         return Err("adoption snapshot must not be a symlink".into());
     }
@@ -77,5 +82,5 @@ fn read_bounded_snapshot(path: &PathBuf) -> Result<Vec<u8>, Box<dyn Error>> {
         )
         .into());
     }
-    Ok(fs::read(path)?)
+    Ok(parent.read_bounded(&leaf, MAX_ADOPTION_SNAPSHOT_BYTES)?)
 }

@@ -358,59 +358,68 @@ fn declared_imports(source: &Path, bytes: &[u8]) -> Result<Vec<PathBuf>, Box<dyn
     let text = std::str::from_utf8(bytes)?;
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
     let mut paths = Vec::new();
-    for line in text.lines() {
-        let bytes = line.as_bytes();
-        let mut idx = 0usize;
-        while idx < bytes.len() {
-            if bytes[idx] == b'#' {
-                break;
-            }
-            if bytes[idx] == b'"' {
+    let raw = text.as_bytes();
+    let mut idx = 0usize;
+    while idx < raw.len() {
+        if raw[idx] == b'#' {
+            while idx < raw.len() && raw[idx] != b'\n' {
                 idx += 1;
-                while idx < bytes.len() {
-                    if bytes[idx] == b'\\' {
-                        idx = idx.saturating_add(2);
-                        continue;
-                    }
-                    if bytes[idx] == b'"' {
-                        idx += 1;
-                        break;
-                    }
-                    idx += 1;
-                }
-                continue;
             }
-            let starts_import = bytes[idx..].starts_with(b"import")
-                && (idx == 0 || !is_ident_byte(bytes[idx - 1]))
-                && bytes.get(idx + 6).is_some_and(|next| !is_ident_byte(*next));
-            if starts_import {
-                let mut cursor = idx + 6;
-                while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-                    cursor += 1;
-                }
-                if bytes.get(cursor) == Some(&b'"') {
-                    cursor += 1;
-                    let start = cursor;
-                    while cursor < bytes.len() && bytes[cursor] != b'"' {
-                        if bytes[cursor] == b'\\' {
-                            cursor = cursor.saturating_add(2);
-                            continue;
-                        }
-                        cursor += 1;
-                    }
-                    if cursor >= bytes.len() {
-                        return Err(
-                            format!("unterminated Nickel import in {}", source.display()).into(),
-                        );
-                    }
-                    let import = &line[start..cursor];
-                    paths.push(normalize_join(parent, Path::new(import))?);
-                    idx = cursor + 1;
+            continue;
+        }
+        if raw[idx] == b'"' {
+            idx += 1;
+            while idx < raw.len() {
+                if raw[idx] == b'\\' {
+                    idx = idx.saturating_add(2);
                     continue;
                 }
+                if raw[idx] == b'"' {
+                    idx += 1;
+                    break;
+                }
+                idx += 1;
             }
-            idx += 1;
+            continue;
         }
+        let starts_import = raw[idx..].starts_with(b"import")
+            && (idx == 0 || !is_ident_byte(raw[idx - 1]))
+            && raw.get(idx + 6).is_some_and(|next| !is_ident_byte(*next));
+        if starts_import {
+            let mut cursor = idx + 6;
+            while cursor < raw.len() {
+                if raw[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                } else if raw[cursor] == b'#' {
+                    while cursor < raw.len() && raw[cursor] != b'\n' {
+                        cursor += 1;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if raw.get(cursor) == Some(&b'"') {
+                cursor += 1;
+                let start = cursor;
+                while cursor < raw.len() && raw[cursor] != b'"' {
+                    if raw[cursor] == b'\\' {
+                        cursor = cursor.saturating_add(2);
+                        continue;
+                    }
+                    cursor += 1;
+                }
+                if cursor >= raw.len() {
+                    return Err(
+                        format!("unterminated Nickel import in {}", source.display()).into(),
+                    );
+                }
+                let import = &text[start..cursor];
+                paths.push(normalize_join(parent, Path::new(import))?);
+                idx = cursor + 1;
+                continue;
+            }
+        }
+        idx += 1;
     }
     paths.sort();
     paths.dedup();
@@ -506,8 +515,8 @@ mod tests {
     }
 
     #[test]
-    fn declared_imports_detects_extra_whitespace_and_multiple_imports_per_line() {
-        let src = b"let a = import  \"secret.ncl\" in let b = (import\t\"a.ncl\") & (import \"b.ncl\") in # import \"commented.ncl\"\n{ a, b }\n";
+    fn declared_imports_detects_extra_whitespace_multiline_and_multiple_imports_per_line() {
+        let src = b"let a = import  \"secret.ncl\" in let b = (import\t\"a.ncl\") & (import \"b.ncl\") in # import \"commented.ncl\"\nlet c = import\n  \"multiline.ncl\"\nin { a, b, c }\n";
         let found =
             declared_imports(Path::new("cairn-policy/default.ncl"), src).expect("declared_imports");
         assert_eq!(
@@ -515,6 +524,7 @@ mod tests {
             vec![
                 PathBuf::from("cairn-policy/a.ncl"),
                 PathBuf::from("cairn-policy/b.ncl"),
+                PathBuf::from("cairn-policy/multiline.ncl"),
                 PathBuf::from("cairn-policy/secret.ncl"),
             ]
         );

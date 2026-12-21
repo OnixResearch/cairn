@@ -144,6 +144,8 @@ fn observe_both(root: &Path, name: &str, value: Value) -> TestResult<Value> {
     let mcp_input = json!({"root": root, "snapshot": path.file_name().and_then(|name| name.to_str()).ok_or("snapshot")?});
     let mcp = run(&[
         "mcp",
+        "--root",
+        root.to_str().ok_or("root")?,
         "--call",
         "cairn_adoption_report",
         &mcp_input.to_string(),

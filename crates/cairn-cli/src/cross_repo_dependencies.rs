@@ -204,10 +204,21 @@ fn resolve_input(root: &Path, input: &Path) -> PathBuf {
 }
 
 fn is_filesystem_root(path: &Path) -> bool {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        if canonical.parent().is_none() {
+            return true;
+        }
+    }
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    !absolute
-        .components()
-        .any(|component| matches!(component, Component::Normal(_)))
+    let mut depth = 0usize;
+    for component in absolute.components() {
+        match component {
+            Component::Normal(_) => depth = depth.saturating_add(1),
+            Component::ParentDir => depth = depth.saturating_sub(1),
+            Component::RootDir | Component::Prefix(_) | Component::CurDir => {}
+        }
+    }
+    depth == 0
 }
 
 fn collect_json_files(
@@ -376,4 +387,18 @@ fn safe_artifact_ref(root: &Path, path: &Path) -> String {
                 .map(str::to_string)
         })
         .unwrap_or_else(|| "cross-repo-evidence.json".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_filesystem_root;
+    use std::path::Path;
+
+    #[test]
+    fn is_filesystem_root_detects_root_and_parent_collapsed_root() {
+        assert!(is_filesystem_root(Path::new("/")));
+        assert!(is_filesystem_root(Path::new("/tmp/..")));
+        assert!(is_filesystem_root(Path::new("/tmp/a/../..")));
+        assert!(!is_filesystem_root(Path::new("/tmp/evidence")));
+    }
 }

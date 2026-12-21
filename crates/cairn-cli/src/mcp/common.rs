@@ -147,6 +147,39 @@ impl McpContext {
         Ok(candidate)
     }
 
+    pub(super) fn resolve_confined_existing_dir(
+        &self,
+        raw: &str,
+        label: &str,
+    ) -> Result<PathBuf, Box<dyn Error>> {
+        if raw.is_empty() || raw.contains('\0') {
+            return Err(format!("MCP {label} must be a non-empty valid path").into());
+        }
+        let requested = Path::new(raw);
+        if requested
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+        {
+            return Err(format!(
+                "MCP {label} selector escapes lifecycle bounds and pinned root: {raw}"
+            )
+            .into());
+        }
+        let candidate = if requested.is_absolute() || self.pinned_root == Path::new(".") {
+            requested.to_path_buf()
+        } else {
+            self.pinned_root.join(requested)
+        };
+        let _ = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &candidate).map_err(
+            |error| format!("MCP {label} is not a safe directory inside pinned root: {error}"),
+        )?;
+        let canonical = fs::canonicalize(&candidate)?;
+        if !canonical.starts_with(&self.canonical_root) {
+            return Err(format!("MCP {label} escapes pinned root: {raw}").into());
+        }
+        Ok(candidate)
+    }
+
     pub(super) fn confine_input(
         &self,
         tool_name: &str,
@@ -156,8 +189,28 @@ impl McpContext {
         let root = self.resolve_root(input)?;
         let mut confined = input.clone();
         if let Some(object) = confined.as_object_mut() {
-            if object.contains_key("root") {
+            let has_lifecycle_store =
+                tool_name == "cairn_selected_work" && object.contains_key("lifecycle_store");
+            if !has_lifecycle_store {
                 object.insert("root".to_string(), Value::String(path_string(&root)));
+            }
+            if let Some(store_value) = object.get("lifecycle_store") {
+                let raw = store_value
+                    .as_str()
+                    .ok_or("MCP argument lifecycle_store must be a string")?;
+                let checked = self.resolve_confined_existing_dir(raw, "lifecycle_store")?;
+                object.insert(
+                    "lifecycle_store".to_string(),
+                    Value::String(path_string(&checked)),
+                );
+            }
+            if let Some(snapshot_value) = object.get("snapshot") {
+                let raw = snapshot_value
+                    .as_str()
+                    .ok_or("MCP argument snapshot must be a string")?;
+                let checked = self.resolve_confined_path(&root, raw, "snapshot")?;
+                let relative = checked.strip_prefix(&root).unwrap_or(&checked);
+                object.insert("snapshot".to_string(), Value::String(path_string(relative)));
             }
             if tool_name != "cairn_readiness" {
                 if let Some(evidence) = object.get("cross_repo_evidence") {
