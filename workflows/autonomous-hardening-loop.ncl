@@ -1,9 +1,9 @@
 # Autonomous Hardening & ChaosControl Feedback Loop DAG (Wave 47):
 #
-#   Stage 1 (Parallel Fan-Out):
-#     vein_fleet_scan       \
-#     kamacite_quantities    +--> stage1_merge [Merge(All)] --> valence_cache_filter
-#     octet_hotspot_scan    /
+#   Stage 1 (Fan-Out with Vein -> Octet fleet-index dependency):
+#     vein_fleet_scan ----+--> octet_hotspot_scan \
+#                         +------------------------+--> stage1_merge [Merge(All)] --> valence_cache_filter
+#     kamacite_quantities ------------------------/
 #
 #   Stage 3 (Parallel Verification Fan-Out):
 #     valence_cache_filter --+--> formal_proof_verify \
@@ -82,17 +82,19 @@ let hardening_env = [
   { key = "KAMACITE_QUANTITY_SPEC", value = "" },
   { key = "HARDENING_REQUIRE_QUANTITIES", value = "0" },
   { key = "OCTET_BIN", value = "cargo-octet" },
+  { key = "OCTET_FLEET_INDEX", value = "" },
   { key = "HARDENING_REQUIRE_OCTET", value = "0" },
   { key = "VALENCE_BIN", value = "valence" },
   { key = "VALENCE_CACHE", value = "target/autonomous-hardening/valence-proof-cache.json" },
-  { key = "VALENCE_POLICY_HASH", value = "0000000000000000000000000000000000000000000000000000000000000000" },
+  { key = "VALENCE_POLICY_HASH", value = "" },
+  { key = "CAIRN_POLICY_PATH", value = "cairn-policy/generated/cairn-policy.json" },
+  { key = "B3SUM_BIN", value = "b3sum" },
   { key = "CAIRN_BIN", value = "cairn" },
   { key = "CAIRN_ROOT", value = "." },
   { key = "CAIRN_CHANGE", value = "" },
   { key = "LEAN_BIN", value = "" },
   { key = "KANI_BIN", value = "" },
   { key = "CHAOSCONTROL_BIN", value = "chaoscontrol" },
-  { key = "COMPILER_LAB_BIN", value = "compiler-lab" },
   { key = "DST_SEEDS", value = "64" },
   { key = "HARDENING_AUTO_APPLY", value = "0" },
   { key = "KILN_FLEET_BIN", value = "kiln-fleet" },
@@ -208,20 +210,20 @@ let compile_mneme_immunity = 12 in
   {
     meta = {
       name = "autonomous-hardening-loop",
-      description = "Wave 47 closed-loop autonomous hardening & ChaosControl immunity DAG: parallel fan-out across Vein fleet/effect indexing, Kamacite dimensional quantity codegen, and Octet hotspot scanning -> Merge(All) -> 0ms Valence proof-cache filtering -> parallel Lean 4/Kani/Cairn formal verification and ChaosControl/compiler-lab DST seed sweeps -> Merge(All) -> Condition branch either recording Valence receipts + applying Octet rustfix bundles on pass, or compiling counterexamples into permanent Mneme fleet-wide pre-commit & daemon guards.",
+      description = "Wave 47 fail-closed autonomous hardening & ChaosControl immunity DAG: Vein fleet/effect indexing, Kamacite dimensional quantity codegen, and Octet seam hotspot scanning -> Merge(All) -> 0ms Valence proof-cache filtering -> parallel Lean 4/Kani/Cairn formal verification (requiring >=1 real verification and --require-contracts) and fail-closed ChaosControl DST seed sweeps -> Merge(All) -> Condition branch either recording Valence receipts with computed active policy BLAKE3 + running `cargo-octet fix --plan` on pass, or compiling counterexamples into permanent Mneme fleet-wide pre-commit & daemon guards.",
       created = "2026-12-21T00:00:00Z",
       modified = "2026-12-21T00:00:00Z",
     },
     nodes = [
-      # Stage 1: Parallel Fan-Out
+      # Stage 1: Vein Fleet Scan, Kamacite Quantities, and Octet Hotspot Scan
       shell_node vein_fleet_scan "vein_fleet_scan" 0 0,
       shell_node kamacite_quantities "kamacite_quantities" 0 180,
-      shell_node octet_hotspot_scan "octet_hotspot_scan" 0 360,
+      shell_node octet_hotspot_scan "octet_hotspot_scan" 160 360,
       # Stage 2: Merge(All) -> Valence Cache Filter
       {
         id = stage1_merge,
         label = "stage1_merge",
-        x = 300,
+        x = 360,
         y = 180,
         input_ports = [
           { id = 40, label = "vein_fleet_scan", type_tag = "any" },
@@ -232,14 +234,14 @@ let compile_mneme_immunity = 12 in
           { id = 43, label = "merged", type_tag = "any" },
         ],
       },
-      shell_node valence_cache_filter "valence_cache_filter" 560 180,
+      shell_node valence_cache_filter "valence_cache_filter" 620 180,
       # Stage 3: Parallel Verification Fan-Out -> Merge(All) -> Verdict
-      shell_node formal_proof_verify "formal_proof_verify" 840 80,
-      shell_node dst_seed_sweep "dst_seed_sweep" 840 280,
+      shell_node formal_proof_verify "formal_proof_verify" 900 80,
+      shell_node dst_seed_sweep "dst_seed_sweep" 900 280,
       {
         id = verification_merge,
         label = "verification_merge",
-        x = 1120,
+        x = 1180,
         y = 180,
         input_ports = [
           { id = 80, label = "formal_proof_verify", type_tag = "any" },
@@ -249,12 +251,12 @@ let compile_mneme_immunity = 12 in
           { id = 82, label = "merged", type_tag = "any" },
         ],
       },
-      shell_node evaluate_verification_verdict "evaluate_verification_verdict" 1380 180,
+      shell_node evaluate_verification_verdict "evaluate_verification_verdict" 1440 180,
       # Stage 4: Condition Branch
       {
         id = verdict_branch,
         label = "verdict_branch",
-        x = 1660,
+        x = 1720,
         y = 180,
         input_ports = [
           { id = 100, label = "value", type_tag = "any" },
@@ -264,11 +266,12 @@ let compile_mneme_immunity = 12 in
           { id = 102, label = "counterexample", type_tag = "any" },
         ],
       },
-      shell_node record_valence_and_apply "record_valence_and_apply" 1940 80,
-      shell_node compile_mneme_immunity "compile_mneme_immunity" 1940 280,
+      shell_node record_valence_and_apply "record_valence_and_apply" 2000 80,
+      shell_node compile_mneme_immunity "compile_mneme_immunity" 2000 280,
     ],
     edges = [
-      # Stage 1 -> Stage 2 Merge(All)
+      # Stage 1 -> Octet consumes freshly published fleet-index.json -> Stage 2 Merge(All)
+      { source = 10 * vein_fleet_scan + 1, target = 10 * octet_hotspot_scan },
       { source = 10 * vein_fleet_scan + 1, target = 40 },
       { source = 10 * kamacite_quantities + 1, target = 41 },
       { source = 10 * octet_hotspot_scan + 1, target = 42 },
@@ -324,16 +327,24 @@ let compile_mneme_immunity = 12 in
           printf 'quantities_receipt=skipped\n'
         fi
       "%,
-      # Stage 1c: Scan raw domain/quantity/effect hotspots & emit rustfix bundle.
+      # Stage 1c: Scan raw domain/quantity/effect hotspots & emit deterministic rustfix plan (fail closed on errors).
       shell_config octet_hotspot_scan 900 false m%"
         set -eu
         set -f
         mkdir -p "$HARDENING_OUT"
+        FLEET_INDEX_PATH="${OCTET_FLEET_INDEX:-$HARDENING_OUT/fleet-index.json}"
         if command -v "$OCTET_BIN" >/dev/null 2>&1 || [ -x "$OCTET_BIN" ]; then
+          if [ ! -s "$FLEET_INDEX_PATH" ]; then
+            printf 'octet_hotspot_scan: fleet index missing or empty: %s\n' "$FLEET_INDEX_PATH" >&2
+            exit 1
+          fi
           TMP_SEAMS="$HARDENING_OUT/.octet-seams.json.tmp.$$"
           "$OCTET_BIN" seams \
+            --ban-raw-domain-strings \
+            --fleet-index "$FLEET_INDEX_PATH" \
             --emit-rustfix "$HARDENING_OUT/octet-rustfix.json" \
-            --output-format json > "$TMP_SEAMS" || true
+            --output-format json \
+            "$CAIRN_ROOT" > "$TMP_SEAMS"
           mv "$TMP_SEAMS" "$HARDENING_OUT/octet-seams.json"
           printf 'octet_seams=%s\n' "$HARDENING_OUT/octet-seams.json"
         elif [ "${HARDENING_REQUIRE_OCTET:-0}" = "1" ]; then
@@ -361,6 +372,7 @@ let compile_mneme_immunity = 12 in
         : > "$FILTER_OUT"
         if [ -s "$HARDENING_OUT/fleet-index.json" ] && { command -v "$VALENCE_BIN" >/dev/null 2>&1 || [ -x "$VALENCE_BIN" ]; }; then
           for fn_hash in $(grep -oE '"ast_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/fleet-index.json" | sed -E 's/.*"([0-9a-f]{64})"/\1/' | sort -u); do
+            # Exit code 1 means cache miss; record hit output when present.
             "$VALENCE_BIN" proof-cache lookup \
               --store "$VALENCE_CACHE" \
               --fn-hash "$fn_hash" \
@@ -371,61 +383,79 @@ let compile_mneme_immunity = 12 in
           printf 'valence_filter=skipped\n'
         fi
       "%,
-      # Stage 3a: Formal proof & contract verification (`cairn change verify-contracts --valence-cache`, Lean 4, Kani).
+      # Stage 3a: Fail-closed formal proof & contract verification (`cairn change verify-contracts --require-contracts`, Lean 4, Kani).
       shell_config formal_proof_verify 1800 true m%"
         set -eu
         set -f
         mkdir -p "$HARDENING_OUT"
-        FORMAL_OK=1
+        VERIFIED_COUNT=0
+        FAILED_COUNT=0
         if [ -n "${CAIRN_CHANGE:-}" ] && { command -v "$CAIRN_BIN" >/dev/null 2>&1 || [ -x "$CAIRN_BIN" ]; }; then
-          set -- change verify-contracts "$CAIRN_CHANGE" --root "$CAIRN_ROOT" --valence-cache "$VALENCE_CACHE" --json
+          set -- change verify-contracts "$CAIRN_CHANGE" --root "$CAIRN_ROOT" --valence-cache "$VALENCE_CACHE" --require-contracts --json
           if [ -n "${LEAN_BIN:-}" ]; then
             set -- "$@" --lean-bin "$LEAN_BIN"
           fi
-          if ! "$CAIRN_BIN" "$@" > "$HARDENING_OUT/formal-verify.json"; then
-            FORMAL_OK=0
+          if "$CAIRN_BIN" "$@" > "$HARDENING_OUT/formal-verify.json"; then
+            VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
+          else
+            FAILED_COUNT=$((FAILED_COUNT + 1))
           fi
         fi
-        if [ "$FORMAL_OK" = "1" ] && [ -n "${LEAN_BIN:-}" ] && [ -s "$HARDENING_OUT/quantities/Quantities.lean" ]; then
-          if ! "$LEAN_BIN" "$HARDENING_OUT/quantities/Quantities.lean" > "$HARDENING_OUT/quantities-lean.log" 2>&1; then
-            FORMAL_OK=0
+        if [ "$FAILED_COUNT" -eq 0 ] && [ -n "${LEAN_BIN:-}" ] && [ -s "$HARDENING_OUT/quantities/Quantities.lean" ]; then
+          if "$LEAN_BIN" "$HARDENING_OUT/quantities/Quantities.lean" > "$HARDENING_OUT/quantities-lean.log" 2>&1; then
+            VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
+          else
+            FAILED_COUNT=$((FAILED_COUNT + 1))
           fi
         fi
-        if [ "$FORMAL_OK" = "1" ] && [ -n "${KANI_BIN:-}" ] && { command -v "$KANI_BIN" >/dev/null 2>&1 || [ -x "$KANI_BIN" ]; }; then
-          if ! "$KANI_BIN" --tests > "$HARDENING_OUT/kani-verify.log" 2>&1; then
-            FORMAL_OK=0
+        if [ "$FAILED_COUNT" -eq 0 ] && [ -n "${KANI_BIN:-}" ] && { command -v "$KANI_BIN" >/dev/null 2>&1 || [ -x "$KANI_BIN" ]; }; then
+          if "$KANI_BIN" --tests > "$HARDENING_OUT/kani-verify.log" 2>&1; then
+            VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
+          else
+            FAILED_COUNT=$((FAILED_COUNT + 1))
           fi
         fi
-        if [ "$FORMAL_OK" = "1" ]; then
+        if [ "$FAILED_COUNT" -gt 0 ]; then
+          printf 'COUNTEREXAMPLE\n' > "$HARDENING_OUT/formal-verdict.txt"
+          printf 'FORMAL_VERDICT=COUNTEREXAMPLE\n'
+        elif [ "$VERIFIED_COUNT" -ge 1 ]; then
           printf 'PASS\n' > "$HARDENING_OUT/formal-verdict.txt"
           printf 'FORMAL_VERDICT=PASS\n'
         else
-          printf 'COUNTEREXAMPLE\n' > "$HARDENING_OUT/formal-verdict.txt"
-          printf 'FORMAL_VERDICT=COUNTEREXAMPLE\n'
+          printf 'UNVERIFIED\n' > "$HARDENING_OUT/formal-verdict.txt"
+          printf 'FORMAL_VERDICT=UNVERIFIED\n'
         fi
       "%,
-      # Stage 3b: Bounded deterministic simulation (`chaoscontrol` / `compiler-lab` differential seed sweep).
+      # Stage 3b: Fail-closed deterministic simulation (`chaoscontrol` seed sweep; emits MISSING_TOOL when absent).
       shell_config dst_seed_sweep 1800 true m%"
         set -eu
         set -f
         mkdir -p "$HARDENING_OUT"
-        DST_OK=1
+        VERIFIED_COUNT=0
+        FAILED_COUNT=0
+        MISSING_TOOL=0
         REPORT_PATH="$HARDENING_OUT/chaoscontrol-report.json"
         if command -v "$CHAOSCONTROL_BIN" >/dev/null 2>&1 || [ -x "$CHAOSCONTROL_BIN" ]; then
-          if ! "$CHAOSCONTROL_BIN" sweep --seeds "${DST_SEEDS:-64}" --report-out "$REPORT_PATH" --json > "$HARDENING_OUT/chaoscontrol-stdout.json" 2>"$HARDENING_OUT/chaoscontrol-stderr.log"; then
-            DST_OK=0
+          if "$CHAOSCONTROL_BIN" sweep --seeds "${DST_SEEDS:-64}" --report-out "$REPORT_PATH" --json > "$HARDENING_OUT/chaoscontrol-stdout.json" 2>"$HARDENING_OUT/chaoscontrol-stderr.log"; then
+            VERIFIED_COUNT=$((VERIFIED_COUNT + 1))
+          else
+            FAILED_COUNT=$((FAILED_COUNT + 1))
           fi
-        elif command -v "$COMPILER_LAB_BIN" >/dev/null 2>&1 || [ -x "$COMPILER_LAB_BIN" ]; then
-          if ! "$COMPILER_LAB_BIN" validate differential --seeds "${DST_SEEDS:-64}" --out "$REPORT_PATH" --json > "$HARDENING_OUT/compiler-lab-dst.json" 2>"$HARDENING_OUT/compiler-lab-dst.log"; then
-            DST_OK=0
-          fi
+        else
+          MISSING_TOOL=1
         fi
-        if [ "$DST_OK" = "1" ]; then
+        if [ "$FAILED_COUNT" -gt 0 ]; then
+          printf 'COUNTEREXAMPLE\n' > "$HARDENING_OUT/dst-verdict.txt"
+          printf 'DST_VERDICT=COUNTEREXAMPLE\n'
+        elif [ "$MISSING_TOOL" -gt 0 ]; then
+          printf 'MISSING_TOOL\n' > "$HARDENING_OUT/dst-verdict.txt"
+          printf 'DST_VERDICT=MISSING_TOOL\n'
+        elif [ "$VERIFIED_COUNT" -ge 1 ]; then
           printf 'PASS\n' > "$HARDENING_OUT/dst-verdict.txt"
           printf 'DST_VERDICT=PASS\n'
         else
-          printf 'COUNTEREXAMPLE\n' > "$HARDENING_OUT/dst-verdict.txt"
-          printf 'DST_VERDICT=COUNTEREXAMPLE\n'
+          printf 'UNVERIFIED\n' > "$HARDENING_OUT/dst-verdict.txt"
+          printf 'DST_VERDICT=UNVERIFIED\n'
         fi
       "%,
       # Stage 3c: Native Lattice Merge(All) waiting for both formal verification and DST sweeps.
@@ -433,16 +463,20 @@ let compile_mneme_immunity = 12 in
         "formal_proof_verify",
         "dst_seed_sweep",
       ],
-      # Stage 3d: Aggregate both verification verdicts into one deterministic routing token.
+      # Stage 3d: Fail-closed aggregation of both verification verdicts into one deterministic routing token.
       shell_config evaluate_verification_verdict 60 true m%"
         set -eu
         set -f
-        FORMAL_V="$(cat "$HARDENING_OUT/formal-verdict.txt" 2>/dev/null || printf 'COUNTEREXAMPLE')"
-        DST_V="$(cat "$HARDENING_OUT/dst-verdict.txt" 2>/dev/null || printf 'COUNTEREXAMPLE')"
+        FORMAL_V="$(cat "$HARDENING_OUT/formal-verdict.txt" 2>/dev/null || printf 'UNVERIFIED')"
+        DST_V="$(cat "$HARDENING_OUT/dst-verdict.txt" 2>/dev/null || printf 'UNVERIFIED')"
         if [ "$FORMAL_V" = "PASS" ] && [ "$DST_V" = "PASS" ]; then
           printf 'VERDICT=PASS\n'
-        else
+        elif [ "$FORMAL_V" = "COUNTEREXAMPLE" ] || [ "$DST_V" = "COUNTEREXAMPLE" ]; then
           printf 'VERDICT=COUNTEREXAMPLE\n'
+        else
+          printf 'evaluate_verification_verdict: fail-closed unverified (formal=%s dst=%s)\n' "$FORMAL_V" "$DST_V" >&2
+          printf 'VERDICT=BLOCKED\n'
+          exit 1
         fi
       "%,
       # Stage 4a: Native Lattice Condition branch routing on verification verdict.
@@ -450,11 +484,37 @@ let compile_mneme_immunity = 12 in
         { label = "pass", predicate = "contains:VERDICT=PASS" },
         { label = "counterexample", predicate = "contains:VERDICT=COUNTEREXAMPLE" },
       ],
-      # Stage 4b (Pass Arm): Record Valence proof-cache receipts + dry-run/apply `cargo-octet fix` bundle.
+      # Stage 4b (Pass Arm): Compute real active policy BLAKE3, record Valence receipts, and dry-run/apply `cargo-octet fix --plan`.
       shell_config record_valence_and_apply 900 true m%"
         set -eu
         set -f
         mkdir -p "$HARDENING_OUT"
+        POLICY_FILE="${CAIRN_POLICY_PATH:-cairn-policy/generated/cairn-policy.json}"
+        case "$POLICY_FILE" in
+          /*) ;;
+          *) POLICY_FILE="$CAIRN_ROOT/$POLICY_FILE" ;;
+        esac
+        RESOLVED_POLICY_HASH="${VALENCE_POLICY_HASH:-}"
+        if [ -z "$RESOLVED_POLICY_HASH" ]; then
+          if [ ! -f "$POLICY_FILE" ]; then
+            printf 'record_valence_and_apply: active policy file missing: %s\n' "$POLICY_FILE" >&2
+            exit 1
+          fi
+          if command -v "$B3SUM_BIN" >/dev/null 2>&1 || [ -x "$B3SUM_BIN" ]; then
+            RESOLVED_POLICY_HASH="$("$B3SUM_BIN" --no-names "$POLICY_FILE")"
+          else
+            printf 'record_valence_and_apply: %s unavailable to compute BLAKE3 of %s\n' "$B3SUM_BIN" "$POLICY_FILE" >&2
+            exit 1
+          fi
+        fi
+        if ! printf '%s' "$RESOLVED_POLICY_HASH" | grep -Eq '^[0-9a-f]{64}$'; then
+          printf 'record_valence_and_apply: invalid BLAKE3 policy hash: %s\n' "$RESOLVED_POLICY_HASH" >&2
+          exit 1
+        fi
+        if printf '%s' "$RESOLVED_POLICY_HASH" | grep -Eq '^0+$'; then
+          printf 'record_valence_and_apply: refusing zero placeholder policy hash\n' >&2
+          exit 1
+        fi
         if [ -s "$HARDENING_OUT/quantities-receipt.json" ] && { command -v "$VALENCE_BIN" >/dev/null 2>&1 || [ -x "$VALENCE_BIN" ]; }; then
           SPEC_HASH="$(grep -oE '"spec_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/' || true)"
           RUST_HASH="$(grep -oE '"rust_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/' || true)"
@@ -463,7 +523,7 @@ let compile_mneme_immunity = 12 in
               --store "$VALENCE_CACHE" \
               --fn-hash "$RUST_HASH" \
               --contract-hash "$SPEC_HASH" \
-              --policy-hash "$VALENCE_POLICY_HASH" \
+              --policy-hash "$RESOLVED_POLICY_HASH" \
               --kind kamacite_contract \
               --verdict verified \
               --verifier-version "kamacite-quantities-v1" \
@@ -472,10 +532,10 @@ let compile_mneme_immunity = 12 in
         fi
         if [ -s "$HARDENING_OUT/octet-rustfix.json" ] && { command -v "$OCTET_BIN" >/dev/null 2>&1 || [ -x "$OCTET_BIN" ]; }; then
           if [ "${HARDENING_AUTO_APPLY:-0}" = "1" ]; then
-            "$OCTET_BIN" fix --from-bundle "$HARDENING_OUT/octet-rustfix.json" --apply > "$HARDENING_OUT/octet-fix.log"
+            "$OCTET_BIN" fix --plan "$HARDENING_OUT/octet-rustfix.json" --root "$CAIRN_ROOT" --output-format json > "$HARDENING_OUT/octet-fix.log"
             printf 'hardening=applied\n'
           else
-            "$OCTET_BIN" fix --from-bundle "$HARDENING_OUT/octet-rustfix.json" --dry-run > "$HARDENING_OUT/octet-fix.log"
+            "$OCTET_BIN" fix --plan "$HARDENING_OUT/octet-rustfix.json" --root "$CAIRN_ROOT" --dry-run --output-format json > "$HARDENING_OUT/octet-fix.log"
             printf 'hardening=dry-run-recorded\n'
           fi
         else

@@ -6,6 +6,7 @@ members = [
   "crates/cairn-cli",
   "crates/cairn-gate-contract",
   "crates/cairn-radicle-cob",
+  "crates/cairn-sim",
 ]
 resolver = "2"
 

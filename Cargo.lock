@@ -396,6 +396,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cairn-sim"
+version = "0.2.1"
+dependencies = [
+ "blake3",
+ "cairn-advisory",
+ "cairn-core",
+ "cairn-gate-contract",
+ "git2",
+ "onix-cairn-radicle-cob",
+ "onix-radicle-cob-git-store",
+ "radicle-crypto",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "cairn-tui"
 version = "0.2.1"
 dependencies = [
