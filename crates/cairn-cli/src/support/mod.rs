@@ -86,6 +86,7 @@ pub(crate) use capability::{CapabilityDirEntry, CapabilityRoot, CapabilityRootKi
 pub(crate) use layout::{
     default_policy_path, detect_layout, load_policy_file, load_policy_file_with_budget,
     load_policy_hash, load_policy_or_builtin_default, reject_legacy_only_lifecycle_root,
+    DEFAULT_POLICY_RELATIVE_PATH, EMBEDDED_DEFAULT_POLICY_BYTES,
 };
 pub(crate) use mutation::{
     archive_mutation_manifest, execute_archive_plan, execute_archive_plan_with_date,

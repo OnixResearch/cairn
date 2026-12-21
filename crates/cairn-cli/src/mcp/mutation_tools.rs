@@ -346,19 +346,31 @@ pub(super) fn mcp_migrate(input: &Value, execute: bool) -> Result<Value, Box<dyn
 
 pub(super) fn mcp_init(input: &Value) -> Result<Value, Box<dyn Error>> {
     let root = mcp_root(input);
+    let cap_root = CapabilityRoot::open_or_create(CapabilityRootKind::Repository, &root)?;
     let artifacts = init_artifacts();
     let mut created = Vec::with_capacity(artifacts.len());
     let mut existing = Vec::with_capacity(artifacts.len());
     for artifact in artifacts {
-        let path = root.join(&artifact.path);
-        if path.exists() {
-            existing.push(artifact.path);
-        } else {
-            match artifact.kind {
-                LifecycleArtifactKind::Directory => fs::create_dir_all(&path)?,
-                LifecycleArtifactKind::File => write_new_file(&path, "")?,
+        let rel = Path::new(&artifact.path);
+        match cap_root.metadata_nofollow(rel) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "init refuses symlink at destination: {}",
+                    root.join(rel).display()
+                )
+                .into());
             }
-            created.push(artifact.path);
+            Ok(_) => {
+                existing.push(artifact.path);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match artifact.kind {
+                    LifecycleArtifactKind::Directory => cap_root.create_dir_all(rel)?,
+                    LifecycleArtifactKind::File => cap_root.write_atomic(rel, b"", false)?,
+                }
+                created.push(artifact.path);
+            }
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(with_receipt_hash(

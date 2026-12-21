@@ -67,8 +67,16 @@ fn mcp_drain_plan_recommends_explicit_mutation_tools_for_ready_changes(
     let tasks = fs::read_to_string(&tasks_path)?.replace("- [ ]", "- [x]");
     fs::write(&tasks_path, tasks)?;
 
-    let request = format!(r#"{{"root":"{}"}}"#, temp_root.display());
-    let value = run_json(&["mcp", "--call", "cairn_drain_plan", &request])?;
+    let root_text = temp_root.display().to_string();
+    let request = format!(r#"{{"root":"{root_text}"}}"#);
+    let value = run_json(&[
+        "mcp",
+        "--root",
+        &root_text,
+        "--call",
+        "cairn_drain_plan",
+        &request,
+    ])?;
     let receipt = &value["structuredContent"];
     assert_eq!(receipt["ready_change_count"], 1);
     let change = &receipt["changes"][0];
@@ -108,8 +116,16 @@ fn mcp_drain_plan_orders_active_dependencies_before_dependents() -> Result<(), B
     )?;
     fs::remove_dir_all(&ready_change)?;
 
-    let request = format!(r#"{{"root":"{}"}}"#, temp_root.display());
-    let value = run_json(&["mcp", "--call", "cairn_drain_plan", &request])?;
+    let root_text = temp_root.display().to_string();
+    let request = format!(r#"{{"root":"{root_text}"}}"#);
+    let value = run_json(&[
+        "mcp",
+        "--root",
+        &root_text,
+        "--call",
+        "cairn_drain_plan",
+        &request,
+    ])?;
     let receipt = &value["structuredContent"];
     assert_eq!(
         receipt["drain_order"],
@@ -147,8 +163,16 @@ fn mcp_drain_plan_names_only_ready_ordered_tasks() -> Result<(), Box<dyn Error>>
         "## Phase 1\n\n- [x] [serial] [task:build] Build r[demo.behavior]\n- [ ] [serial] [task:test] [after:build] Test r[demo.behavior]\n",
     )?;
 
-    let request = format!(r#"{{"root":"{}"}}"#, temp_root.display());
-    let value = run_json(&["mcp", "--call", "cairn_drain_plan", &request])?;
+    let root_text = temp_root.display().to_string();
+    let request = format!(r#"{{"root":"{root_text}"}}"#);
+    let value = run_json(&[
+        "mcp",
+        "--root",
+        &root_text,
+        "--call",
+        "cairn_drain_plan",
+        &request,
+    ])?;
     let change = &value["structuredContent"]["changes"][0];
 
     assert_eq!(change["task_ordering"]["active"], true);
@@ -187,8 +211,16 @@ fn mcp_drain_plan_requires_task_order_repair_before_work() -> Result<(), Box<dyn
         "## Phase 1\n\n- [x] [serial] [task:a] [after:b] A r[demo.behavior]\n- [x] [serial] [task:b] [after:a] B r[demo.behavior]\n",
     )?;
 
-    let request = format!(r#"{{"root":"{}"}}"#, temp_root.display());
-    let value = run_json(&["mcp", "--call", "cairn_drain_plan", &request])?;
+    let root_text = temp_root.display().to_string();
+    let request = format!(r#"{{"root":"{root_text}"}}"#);
+    let value = run_json(&[
+        "mcp",
+        "--root",
+        &root_text,
+        "--call",
+        "cairn_drain_plan",
+        &request,
+    ])?;
     let change = &value["structuredContent"]["changes"][0];
 
     assert_eq!(change["drain_ready"], false);

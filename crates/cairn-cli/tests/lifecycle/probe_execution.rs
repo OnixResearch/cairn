@@ -28,6 +28,8 @@ pub(super) fn assert_readiness_probe_parity(
     ])?;
     let mcp = run_json_strings(&[
         "mcp".into(),
+        "--root".into(),
+        fixture.display().to_string(),
         "--call".into(),
         "cairn_readiness".into(),
         input.to_string(),

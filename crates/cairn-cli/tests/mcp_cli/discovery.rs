@@ -340,7 +340,14 @@ fn author_profile_retains_sync_and_archive_preflight() -> Result<(), Box<dyn Err
         std::fs::write(change.join("specs/demo/spec.md"), "\n")?;
         let accepted = fixture.join(".cairn/specs/demo/spec.md");
         let before = std::fs::read(&accepted)?;
-        let mut session = Session::start(&["--tool-profile", profile, "--allow-mutations"])?;
+        let fixture_root = fixture.display().to_string();
+        let mut session = Session::start(&[
+            "--root",
+            &fixture_root,
+            "--tool-profile",
+            profile,
+            "--allow-mutations",
+        ])?;
         for tool in ["cairn_sync_execute", "cairn_archive_execute"] {
             let response = session.request(
                 "tools/call",

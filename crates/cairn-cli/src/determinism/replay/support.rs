@@ -16,7 +16,7 @@ pub(super) use crate::agent_receipt::{
     AgentCompletionValidationInput, AGENT_RECEIPT_MAX_BYTES,
 };
 pub(super) use crate::lifecycle::parse_gate_stage;
-pub(super) use crate::mcp::{mcp_call_tool, mcp_tool_catalog};
+pub(super) use crate::mcp::{mcp_call_tool_with_root, mcp_tool_catalog};
 pub(super) use crate::migration::collect_layout_migration_inputs;
 pub(super) use crate::native::{cairn_validation_receipt, change_status_json, repo_status_json};
 pub(super) use crate::plan_receipts::{

@@ -83,9 +83,20 @@ pub(crate) fn load(root: &Path, args: &[String]) -> Result<SelectedPolicy, Box<d
     let bytes = match read_optional(&capability, DECLARATION, MAX_DECLARATION_BYTES)? {
         None => {
             let path = default_policy_path();
-            let bytes = read_external(Path::new(path), MAX_ARTIFACT_BYTES)
-                .map_err(|error| format!("failed to read policy {path}: {error}"))?;
-            return parse(&bytes, path, "legacy_default");
+            match read_external(Path::new(path), MAX_ARTIFACT_BYTES) {
+                Ok(bytes) => return parse(&bytes, path, "legacy_default"),
+                Err(error)
+                    if path == crate::support::DEFAULT_POLICY_RELATIVE_PATH
+                        && is_absent_default_policy(&*error) =>
+                {
+                    return parse(
+                        crate::support::EMBEDDED_DEFAULT_POLICY_BYTES,
+                        "builtin:cairn-policy.json",
+                        "builtin_default",
+                    );
+                }
+                Err(error) => return Err(format!("failed to read policy {path}: {error}").into()),
+            }
         }
         Some(bytes) => bytes,
     };
@@ -102,4 +113,11 @@ pub(crate) fn load(root: &Path, args: &[String]) -> Result<SelectedPolicy, Box<d
         return Err("bootstrap.policy.identity_mismatch".into());
     }
     parse(&policy_bytes, &declaration.policy_locator, "project")
+}
+
+fn is_absent_default_policy(error: &(dyn Error + 'static)) -> bool {
+    if let Some(io_err) = error.downcast_ref::<std::io::Error>() {
+        return io_err.kind() == std::io::ErrorKind::NotFound;
+    }
+    error.to_string() == "bootstrap.path.missing"
 }

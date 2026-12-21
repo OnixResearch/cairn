@@ -196,9 +196,12 @@ pub(super) fn run_replay_case(case: &ReplayCase, root: &Path) -> Result<Value, B
             ))
         }
         ReplayCaseKind::McpDescribe => mcp_tool_catalog(false),
-        ReplayCaseKind::McpStatus => {
-            mcp_call_tool("cairn_status", &json!({"root": path_string(root)}), false)
-        }
+        ReplayCaseKind::McpStatus => mcp_call_tool_with_root(
+            "cairn_status",
+            &json!({"root": path_string(root)}),
+            root,
+            false,
+        ),
         ReplayCaseKind::ReceiptPreservesDiff => {
             // r[impl cairn.determinism.preserves_receipt_field_drift.validation]
             // args: ["receipt-preserves-diff", "--baseline", "<path>", "--candidate", "<path>"]

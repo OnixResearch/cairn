@@ -36,8 +36,9 @@ use cairn_core::{
 use serde_json::{json, Value};
 
 use crate::support::{
-    default_policy_path, load_policy_file, path_string, print_json, read_option,
-    read_string_option, reject_positional_arguments, reject_unknown_options, safe_relative_path,
+    default_policy_path, has_flag, load_policy_file, path_string, print_json, read_option,
+    read_string_option, reject_positional_arguments, reject_unknown_options,
+    reject_unknown_options_with_flags, safe_relative_path, CapabilityRoot, CapabilityRootKind,
 };
 
 const PROBE_DECLARATIONS_PATH: &str = "probes/probes.json";
@@ -48,16 +49,85 @@ const MAX_PROBE_INPUT_BYTES: u64 = 1024 * 1024;
 const MAX_SAVED_PROBES: usize = 64;
 const DEFAULT_EXPECTED_STATUS_CLASS: &str = SUCCESS_STATUS_CLASS;
 const CAIRN_LOCAL_PROFILE: &str = "cairn-local";
-const READ_ONLY_COMMANDS: &[&str] = &[
-    "doctor",
-    "gate",
-    "policy",
-    "test-harness",
-    "traceability",
-    "tracey",
-    "validate",
+
+struct ProbeCommandSpec {
+    command: &'static str,
+    allowed_subcommands: Option<&'static [&'static str]>,
+    allowed_flags: &'static [&'static str],
+    allows_plan_execute: bool,
+}
+
+const PROBE_COMMAND_ALLOWLIST: &[ProbeCommandSpec] = &[
+    ProbeCommandSpec {
+        command: "doctor",
+        allowed_subcommands: None,
+        allowed_flags: &["--root", "--policy"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "gate",
+        allowed_subcommands: Some(&["proposal", "design", "tasks"]),
+        allowed_flags: &["--root", "--policy", "--cross-repo-evidence", "--json"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "policy",
+        allowed_subcommands: Some(&["check", "validate", "show", "hash"]),
+        allowed_flags: &["--root", "--policy", "--file", "--source", "--check"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "test-harness",
+        allowed_subcommands: Some(&["list", "check", "run", "plan"]),
+        allowed_flags: &["--root", "--policy", "--rail", "--case", "--json"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "traceability",
+        allowed_subcommands: None,
+        allowed_flags: &["--root", "--policy", "--json", "--strict"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "tracey",
+        allowed_subcommands: None,
+        allowed_flags: &["--root", "--policy", "--json", "--strict"],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "validate",
+        allowed_subcommands: None,
+        allowed_flags: &[
+            "--root",
+            "--policy",
+            "--strict",
+            "--advisory",
+            "--cross-repo-evidence",
+        ],
+        allows_plan_execute: false,
+    },
+    ProbeCommandSpec {
+        command: "archive",
+        allowed_subcommands: None,
+        allowed_flags: &["--root", "--policy", "--cross-repo-evidence", "--date"],
+        allows_plan_execute: true,
+    },
+    ProbeCommandSpec {
+        command: "sync",
+        allowed_subcommands: None,
+        allowed_flags: &["--root", "--policy", "--cross-repo-evidence"],
+        allows_plan_execute: true,
+    },
 ];
-const PLAN_COMMANDS: &[&str] = &["archive", "sync"];
+
+const FORBIDDEN_READ_ONLY_FLAGS: &[&str] = &[
+    "--out",
+    "--output",
+    "--write",
+    "--in-place",
+    "--apply",
+    "--fix",
+];
 const MUTATION_FLAG: &str = "--execute";
 
 pub(crate) fn run_probe(args: Vec<String>) -> Result<(), Box<dyn Error>> {
@@ -75,8 +145,13 @@ fn run_probe_run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     // r[impl cairn.probe_execution_boundary.explicit_probe_run]
     // r[impl cairn.probe_execution_boundary.explicit_probe_run.authorized_local_command]
     // r[impl cairn.probe_execution_boundary.explicit_probe_run.denied_command]
-    reject_unknown_options(&args, &["--root", "--policy", "--probe-file", "--out"])?;
+    reject_unknown_options_with_flags(
+        &args,
+        &["--root", "--policy", "--probe-file", "--out"],
+        &["--allow-probe-mutation"],
+    )?;
     reject_positional_arguments(&args)?;
+    let allow_probe_mutation = has_flag(&args, "--allow-probe-mutation");
     let root = read_option(args.clone(), "--root", ".");
     let policy_path = read_option(args.clone(), "--policy", default_policy_path());
     let policy = load_policy_file(policy_path.clone())?;
@@ -103,7 +178,7 @@ fn run_probe_run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         .into_iter()
         .map(|issue| probe_issue_json(&issue))
         .collect::<Vec<_>>();
-    let denied = probe_command_denial(&declaration);
+    let denied = probe_command_denial(&declaration, allow_probe_mutation);
     if let Some(denial) = denied {
         issues.push(denial);
         let receipt = denied_probe_receipt(&root, &policy, &declaration, issues);
@@ -540,10 +615,10 @@ fn finish_probe_receipt(
     if let Some(out) = read_string_option(args, "--out") {
         let out_path = repo_relative_path(root, &out)
             .ok_or("probe run requires repository-relative --out PATH")?;
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&out_path, serde_json::to_string_pretty(&receipt)? + "\n")?;
+        let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, root)?;
+        let out_rel = cap_root.relative_from_display_path(&out_path)?;
+        let rendered = serde_json::to_string_pretty(&receipt)? + "\n";
+        cap_root.write_atomic(&out_rel, rendered.as_bytes(), true)?;
     }
     print_json(receipt)?;
     if successful {
@@ -553,7 +628,7 @@ fn finish_probe_receipt(
     }
 }
 
-fn probe_command_denial(declaration: &Value) -> Option<Value> {
+fn probe_command_denial(declaration: &Value, allow_probe_mutation: bool) -> Option<Value> {
     let command = declaration.get("command")?;
     let profile = command
         .get("profile")
@@ -566,23 +641,71 @@ fn probe_command_denial(declaration: &Value) -> Option<Value> {
         ));
     }
     let argv = command.get("argv")?.as_array()?;
-    let first = argv.first().and_then(Value::as_str).unwrap_or_default();
-    let requests_mutation = argv
+    let args: Vec<&str> = argv
         .iter()
-        .any(|value| value.as_str() == Some(MUTATION_FLAG));
-    let read_only_allowed = READ_ONLY_COMMANDS.iter().any(|allowed| allowed == &first);
-    let plan_allowed = PLAN_COMMANDS.iter().any(|allowed| allowed == &first) && !requests_mutation;
-    let mutation_allowed = PLAN_COMMANDS.iter().any(|allowed| allowed == &first)
-        && requests_mutation
-        && declaration.get("allow_mutation").and_then(Value::as_bool) == Some(true);
-    if read_only_allowed || plan_allowed || mutation_allowed {
-        None
-    } else {
-        Some(denial(
+        .map(|value| value.as_str())
+        .collect::<Option<Vec<_>>>()?;
+    let first = *args.first()?;
+    let Some(spec) = PROBE_COMMAND_ALLOWLIST
+        .iter()
+        .find(|spec| spec.command == first)
+    else {
+        return Some(denial(
             "probe.command.capability_denied",
             "probe command is not authorized by the local command profile",
-        ))
+        ));
+    };
+
+    if let Some(allowed_subcommands) = spec.allowed_subcommands {
+        let Some(subcommand) = args.get(1).copied() else {
+            return Some(denial(
+                "probe.command.capability_denied",
+                "probe command requires an authorized read-only subcommand",
+            ));
+        };
+        if !allowed_subcommands.contains(&subcommand) {
+            return Some(denial(
+                "probe.command.capability_denied",
+                "probe subcommand is not authorized by the local command profile",
+            ));
+        }
     }
+
+    let mut requests_mutation = false;
+    for token in args.iter().skip(1) {
+        if !token.starts_with('-') {
+            continue;
+        }
+        let flag_name = token.split('=').next().unwrap_or(token);
+        if FORBIDDEN_READ_ONLY_FLAGS.contains(&flag_name) {
+            return Some(denial(
+                "probe.command.capability_denied",
+                "probe flag is forbidden in the local command profile",
+            ));
+        }
+        if flag_name == MUTATION_FLAG {
+            requests_mutation = true;
+            continue;
+        }
+        if !spec.allowed_flags.contains(&flag_name) {
+            return Some(denial(
+                "probe.command.capability_denied",
+                "probe flag is not authorized by the local command profile",
+            ));
+        }
+    }
+
+    if requests_mutation {
+        let declared_mutation =
+            declaration.get("allow_mutation").and_then(Value::as_bool) == Some(true);
+        if !spec.allows_plan_execute || !declared_mutation || !allow_probe_mutation {
+            return Some(denial(
+                "probe.command.capability_denied",
+                "probe mutation requires an authorized plan command, declaration allow_mutation=true, and CLI --allow-probe-mutation",
+            ));
+        }
+    }
+    None
 }
 
 fn denial(code: &str, message: &str) -> Value {
@@ -683,11 +806,13 @@ fn fixture_hashes(root: &Path, declaration: &Value) -> Value {
 }
 
 fn file_hash(root: &Path, path: &str) -> Option<String> {
-    let path = repo_relative_path(root, path)?;
-    if fs::symlink_metadata(&path).ok()?.file_type().is_symlink() {
-        return None;
-    }
-    fs::read(path).ok().map(|bytes| blake3_hex(&bytes))
+    let resolved = repo_relative_path(root, path)?;
+    let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, root).ok()?;
+    let rel = cap_root.relative_from_display_path(&resolved).ok()?;
+    cap_root
+        .read_bounded(&rel, MAX_PROBE_INPUT_BYTES)
+        .ok()
+        .map(|bytes| blake3_hex(&bytes))
 }
 
 fn repo_relative_path(root: &Path, path: &str) -> Option<PathBuf> {
@@ -817,17 +942,59 @@ mod tests {
 
     #[test]
     fn read_only_command_is_allowed() {
-        assert!(probe_command_denial(&declaration(vec!["validate", "--root", "."])).is_none());
+        assert!(
+            probe_command_denial(&declaration(vec!["validate", "--root", "."]), false).is_none()
+        );
+        assert!(
+            probe_command_denial(&declaration(vec!["policy", "check", "--root", "."]), false)
+                .is_none()
+        );
     }
 
     #[test]
     fn execute_flag_is_denied_without_mutation_capability() {
-        assert!(probe_command_denial(&declaration(vec!["archive", "demo", "--execute"])).is_some());
+        assert!(
+            probe_command_denial(&declaration(vec!["archive", "demo", "--execute"]), false)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn policy_export_and_write_flags_are_denied_in_probes() {
+        assert!(probe_command_denial(
+            &declaration(vec!["policy", "export", "--output", "/tmp/pwn"]),
+            false
+        )
+        .is_some());
+        assert!(probe_command_denial(
+            &declaration(vec!["test-harness", "run", "--out", "/tmp/pwn"]),
+            false
+        )
+        .is_some());
+        assert!(probe_command_denial(
+            &declaration(vec!["test-harness", "run", "--out=/tmp/pwn"]),
+            false
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn probe_allow_mutation_json_alone_is_denied_without_cli_flag() {
+        let mut decl = declaration(vec!["sync", "demo", "--execute"]);
+        decl["allow_mutation"] = Value::Bool(true);
+        assert!(
+            probe_command_denial(&decl, false).is_some(),
+            "allow_mutation=true in JSON must not bypass CLI --allow-probe-mutation"
+        );
+        assert!(
+            probe_command_denial(&decl, true).is_none(),
+            "explicit CLI --allow-probe-mutation + JSON allow_mutation=true should allow sync --execute"
+        );
     }
 
     #[test]
     fn unknown_command_is_denied() {
-        assert!(probe_command_denial(&declaration(vec!["unknown"])).is_some());
+        assert!(probe_command_denial(&declaration(vec!["unknown"]), false).is_some());
     }
 
     #[test]

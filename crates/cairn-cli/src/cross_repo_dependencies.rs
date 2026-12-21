@@ -1,7 +1,6 @@
 use std::{
     error::Error,
-    fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use cairn_core::{
@@ -10,10 +9,14 @@ use cairn_core::{
 };
 use serde_json::{json, Value};
 
+use crate::support::{CapabilityRoot, CapabilityRootKind};
+
 const KIBIBYTE_BYTES: u64 = 1024;
 const MAX_EVIDENCE_FILE_KIBIBYTES: u64 = 64;
 const MAX_EVIDENCE_FILE_BYTES: u64 = MAX_EVIDENCE_FILE_KIBIBYTES * KIBIBYTE_BYTES;
 const MAX_EVIDENCE_FILES: usize = 64;
+const MAX_EVIDENCE_WALK_DEPTH: usize = 16;
+const MAX_EVIDENCE_WALK_ENTRIES: usize = 1024;
 const SUMMARY_SCHEMA: &str = "cairn.cross-repo-receipt-summary.v1";
 
 #[derive(Debug, Default)]
@@ -32,9 +35,13 @@ pub(crate) fn evidence_paths_from_json(input: &Value) -> Result<Vec<PathBuf>, Bo
     items
         .iter()
         .map(|item| {
-            item.as_str()
-                .map(PathBuf::from)
-                .ok_or_else(|| "cross_repo_evidence entries must be paths".into())
+            let text = item
+                .as_str()
+                .ok_or_else(|| "cross_repo_evidence entries must be paths".to_string())?;
+            if text.is_empty() || text.contains('\0') {
+                return Err("cross_repo_evidence entry must be a non-empty valid path".into());
+            }
+            Ok(PathBuf::from(text))
         })
         .collect()
 }
@@ -45,16 +52,31 @@ pub(crate) fn load_cross_repo_evidence(root: &Path, inputs: &[PathBuf]) -> Loade
     let mut issues = Vec::new();
     for input in inputs {
         let path = resolve_input(root, input);
-        if path.is_dir() {
-            match collect_json_files(&path) {
+        if is_filesystem_root(&path) {
+            issues.push(
+                "cross_repo_dependency.evidence_bundle_unreadable: refusing to walk filesystem root"
+                    .to_string(),
+            );
+            continue;
+        }
+        match CapabilityRoot::open_nofollow(CapabilityRootKind::EvidenceBundle, &path) {
+            Ok(cap_dir) => match collect_json_files(&cap_dir, &path) {
                 Ok(mut discovered) => paths.append(&mut discovered),
                 Err(error) => issues.push(format!(
                     "cross_repo_dependency.evidence_bundle_unreadable: {}",
                     error
                 )),
+            },
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotADirectory
+                    || error.raw_os_error() == Some(20) =>
+            {
+                paths.push(path);
             }
-        } else {
-            paths.push(path);
+            Err(_) => {
+                // Could be a regular file, missing file, or symlink; let load_summary inspect nofollow.
+                paths.push(path);
+            }
         }
     }
     paths.sort();
@@ -181,23 +203,57 @@ fn resolve_input(root: &Path, input: &Path) -> PathBuf {
     }
 }
 
-fn collect_json_files(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let mut pending = vec![root.to_path_buf()];
+fn is_filesystem_root(path: &Path) -> bool {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    !absolute
+        .components()
+        .any(|component| matches!(component, Component::Normal(_)))
+}
+
+fn collect_json_files(
+    cap_dir: &CapabilityRoot,
+    display_root: &Path,
+) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut pending = vec![(PathBuf::from("."), 0usize)];
     let mut files = Vec::new();
-    while let Some(directory) = pending.pop() {
-        reject_symlink(&directory)?;
-        for entry in fs::read_dir(&directory)?.collect::<Result<Vec<_>, _>>()? {
-            let path = entry.path();
-            let file_type = entry.file_type()?;
+    let mut visited = 0usize;
+    while let Some((rel_dir, depth)) = pending.pop() {
+        if depth > MAX_EVIDENCE_WALK_DEPTH {
+            return Err("cross-repo evidence directory exceeds maximum walk depth".into());
+        }
+        let entries = cap_dir.entries_bounded(&rel_dir, MAX_EVIDENCE_WALK_ENTRIES)?;
+        for entry in entries {
+            visited = visited.saturating_add(1);
+            if visited > MAX_EVIDENCE_WALK_ENTRIES {
+                return Err("cross-repo evidence directory exceeds maximum entry bound".into());
+            }
+            let file_type = entry.file_type();
+            let child_rel = if rel_dir == Path::new(".") {
+                PathBuf::from(entry.file_name())
+            } else {
+                rel_dir.join(entry.file_name())
+            };
+            let display_child = display_root.join(&child_rel);
             if file_type.is_symlink() {
-                return Err(
-                    format!("cross-repo evidence path is a symlink: {}", path.display()).into(),
-                );
+                return Err(format!(
+                    "cross-repo evidence path is a symlink: {}",
+                    display_child.display()
+                )
+                .into());
             }
             if file_type.is_dir() {
-                pending.push(path);
-            } else if path.extension().and_then(|value| value.to_str()) == Some("json") {
-                files.push(path);
+                pending.push((child_rel, depth + 1));
+            } else if file_type.is_file()
+                && child_rel.extension().and_then(|value| value.to_str()) == Some("json")
+            {
+                files.push(display_child);
+                if files.len() > MAX_EVIDENCE_FILES {
+                    return Err(format!(
+                        "cross_repo_dependency.evidence_file_bound: exceeds {}",
+                        MAX_EVIDENCE_FILES
+                    )
+                    .into());
+                }
             }
         }
     }
@@ -206,16 +262,48 @@ fn collect_json_files(root: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 }
 
 fn load_summary(root: &Path, path: &Path) -> Result<CrossRepoReceiptSummary, Box<dyn Error>> {
-    reject_symlink(path)?;
-    let metadata = fs::metadata(path)?;
-    if metadata.len() > MAX_EVIDENCE_FILE_BYTES {
+    let (parent, leaf) =
+        CapabilityRoot::open_file_parent(CapabilityRootKind::EvidenceBundle, path, false).map_err(
+            |error| {
+                if error.kind() == std::io::ErrorKind::PermissionDenied {
+                    format!(
+                        "cross_repo_dependency.evidence_symlink_rejected: {}",
+                        safe_artifact_ref(root, path)
+                    )
+                } else {
+                    error.to_string()
+                }
+            },
+        )?;
+    let meta = parent.metadata_nofollow(&leaf)?;
+    if meta.file_type().is_symlink() {
+        return Err(format!(
+            "cross_repo_dependency.evidence_symlink_rejected: {}",
+            path.file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or("<evidence>")
+        )
+        .into());
+    }
+    if meta.len() > MAX_EVIDENCE_FILE_BYTES {
         return Err(format!(
             "cross_repo_dependency.evidence_file_too_large: {}",
             safe_artifact_ref(root, path)
         )
         .into());
     }
-    let bytes = fs::read(path)?;
+    let bytes = parent
+        .read_bounded(&leaf, MAX_EVIDENCE_FILE_BYTES)
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                format!(
+                    "cross_repo_dependency.evidence_file_too_large: {}",
+                    safe_artifact_ref(root, path)
+                )
+            } else {
+                error.to_string()
+            }
+        })?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
         format!(
             "cross_repo_dependency.evidence_malformed: {}: {error}",
@@ -271,19 +359,6 @@ fn summarize_value(
         artifact_ref: Some(safe_artifact_ref(root, path)),
         diagnostic_summary: optional("diagnostic_summary"),
     })
-}
-
-fn reject_symlink(path: &Path) -> Result<(), Box<dyn Error>> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(format!(
-            "cross_repo_dependency.evidence_symlink_rejected: {}",
-            path.file_name()
-                .and_then(|value| value.to_str())
-                .unwrap_or("<evidence>")
-        )
-        .into());
-    }
-    Ok(())
 }
 
 fn safe_artifact_ref(root: &Path, path: &Path) -> String {

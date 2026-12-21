@@ -82,6 +82,8 @@ fn readiness_explicit_cross_repo_evidence_preserves_parity_and_partial_facts(
             run_json(
                 cairn().args([
                     "mcp",
+                    "--root",
+                    root_text,
                     "--call",
                     "cairn_readiness",
                     &json!({"root": fixture, "change": "ready", "cross_repo_evidence": [file]})
@@ -130,6 +132,8 @@ fn readiness_explicit_cross_repo_evidence_preserves_parity_and_partial_facts(
     let count = run_json(
         cairn().args([
             "mcp",
+            "--root",
+            root_text,
             "--call",
             "cairn_readiness",
             &json!({
@@ -166,14 +170,12 @@ fn readiness_local_dependency_wait_identifies_upstream_and_clears_when_archived(
         br#"{"depends_on":["upstream"]}"#,
     )?;
     let observe = || -> Result<Value, Box<dyn Error>> {
-        let report = run_json(cairn().args([
-            "readiness",
-            "ready",
-            "--root",
-            fixture.to_str().ok_or("root")?,
-        ]))?;
+        let fixture_root = fixture.to_str().ok_or("root")?;
+        let report = run_json(cairn().args(["readiness", "ready", "--root", fixture_root]))?;
         let mcp = run_json(cairn().args([
             "mcp",
+            "--root",
+            fixture_root,
             "--call",
             "cairn_readiness",
             &json!({"root": fixture, "change": "ready"}).to_string(),
@@ -273,12 +275,20 @@ fn explicit_matching_evidence_satisfies_cli_and_mcp_validation() -> Result<(), B
         "{readiness:#}"
     );
 
+    let fixture_root = fixture.to_str().ok_or("fixture path")?;
     let input = json!({
         "root": fixture,
         "cross_repo_evidence": [evidence]
     })
     .to_string();
-    let mcp = run_json(cairn().args(["mcp", "--call", "cairn_validate", &input]))?;
+    let mcp = run_json(cairn().args([
+        "mcp",
+        "--root",
+        fixture_root,
+        "--call",
+        "cairn_validate",
+        &input,
+    ]))?;
     assert_eq!(mcp["structuredContent"]["valid"], true, "{mcp:#}");
     let mutation_input = json!({
         "root": fixture,
@@ -286,7 +296,14 @@ fn explicit_matching_evidence_satisfies_cli_and_mcp_validation() -> Result<(), B
         "cross_repo_evidence": [evidence]
     })
     .to_string();
-    let plan = run_json(cairn().args(["mcp", "--call", "cairn_sync_plan", &mutation_input]))?;
+    let plan = run_json(cairn().args([
+        "mcp",
+        "--root",
+        fixture_root,
+        "--call",
+        "cairn_sync_plan",
+        &mutation_input,
+    ]))?;
     assert_eq!(
         plan["structuredContent"]["cross_repo_dependencies"]["valid"], true,
         "{plan:#}"
@@ -323,6 +340,8 @@ fn absent_or_unsafe_evidence_blocks_without_mutation() -> Result<(), Box<dyn Err
     let mutation_input = json!({"root": fixture, "change": "ready"}).to_string();
     let mcp_blocked = run_json(cairn().args([
         "mcp",
+        "--root",
+        root_text,
         "--allow-mutations",
         "--call",
         "cairn_sync_execute",

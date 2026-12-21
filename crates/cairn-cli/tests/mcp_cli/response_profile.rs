@@ -16,8 +16,20 @@ fn text(result: &Value) -> &str {
 }
 
 fn direct(profile: Option<&str>, tool: &str, arguments: &str) -> Result<Value, Box<dyn Error>> {
+    direct_with_root(None, profile, tool, arguments)
+}
+
+fn direct_with_root(
+    root: Option<&str>,
+    profile: Option<&str>,
+    tool: &str,
+    arguments: &str,
+) -> Result<Value, Box<dyn Error>> {
     let mut command = cairn();
     command.arg("mcp");
+    if let Some(root) = root {
+        command.args(["--root", root]);
+    }
     if let Some(profile) = profile {
         command.args(["--response-profile", profile]);
     }
@@ -26,8 +38,19 @@ fn direct(profile: Option<&str>, tool: &str, arguments: &str) -> Result<Value, B
 }
 
 fn rpc(profile: Option<&str>, calls: &[(String, Value)]) -> Result<Vec<Value>, Box<dyn Error>> {
+    rpc_with_root(None, profile, calls)
+}
+
+fn rpc_with_root(
+    root: Option<&str>,
+    profile: Option<&str>,
+    calls: &[(String, Value)],
+) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut command = cairn();
     command.arg("mcp");
+    if let Some(root) = root {
+        command.args(["--root", root]);
+    }
     if let Some(profile) = profile {
         command.args(["--response-profile", profile]);
     }
@@ -118,7 +141,7 @@ fn rpc_profile_is_fixed_and_preserves_error_and_capability_boundaries() -> Resul
         ),
         (
             "cairn_readiness".into(),
-            json!({"root":"/no/such/cairn-root","change":"demo"}),
+            json!({"root":"fixtures/no-such-cairn-root","change":"demo"}),
         ),
     ];
     let legacy = rpc(None, &calls)?;
@@ -173,9 +196,16 @@ fn long_source_is_retained_only_in_structured_detail() -> Result<(), Box<dyn Err
     fs::create_dir_all(spec.parent().ok_or("spec parent")?)?;
     let markdown = format!("# Demo\n\n{}\n", "unique-private-diagnostic-".repeat(1000));
     fs::write(&spec, &markdown)?;
-    let input = json!({"root": root.to_string_lossy(), "spec":"demo"});
-    let legacy = direct(None, "cairn_read_spec", &input.to_string())?;
-    let compact = direct(
+    let root_text = root.to_string_lossy().to_string();
+    let input = json!({"root": &root_text, "spec":"demo"});
+    let legacy = direct_with_root(
+        Some(&root_text),
+        None,
+        "cairn_read_spec",
+        &input.to_string(),
+    )?;
+    let compact = direct_with_root(
+        Some(&root_text),
         Some("structured-summary"),
         "cairn_read_spec",
         &input.to_string(),
@@ -183,7 +213,8 @@ fn long_source_is_retained_only_in_structured_detail() -> Result<(), Box<dyn Err
     parity(&legacy, &compact, "cairn_read_spec");
     assert!(text(&legacy).contains("unique-private-diagnostic-"));
     assert!(!text(&compact).contains("unique-private-diagnostic-"));
-    let rpc = rpc(
+    let rpc = rpc_with_root(
+        Some(&root_text),
         Some("structured-summary"),
         &[("cairn_read_spec".into(), input)],
     )?;

@@ -57,7 +57,7 @@ pub(crate) fn run_init(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 match artifact.kind {
                     LifecycleArtifactKind::Directory => cap_root.create_dir_all(rel)?,
-                    LifecycleArtifactKind::File => cap_root.write_atomic(rel, b"", false)?,
+                    LifecycleArtifactKind::File => write_new_file(&root.join(rel), "")?,
                 }
                 created.push(artifact.path);
             }

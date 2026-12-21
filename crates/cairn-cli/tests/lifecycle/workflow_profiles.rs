@@ -158,6 +158,8 @@ fn assurance_profile_requires_current_reviewed_obligations() -> Result<(), Box<d
         let report = run_json(&["readiness", "assurance-demo", "--root", root_text])?;
         let mcp = run_json(&[
             "mcp",
+            "--root",
+            root_text,
             "--call",
             "cairn_readiness",
             &json!({"root": root_text, "change": "assurance-demo"}).to_string(),
@@ -286,6 +288,8 @@ fn mcp_create_and_workflow_status_match_the_cli_profile() -> Result<(), Box<dyn 
     .to_string();
     let created = run_json_command(cairn().args([
         "mcp",
+        "--root",
+        root_text,
         "--allow-mutations",
         "--call",
         "cairn_change_create",
@@ -304,8 +308,14 @@ fn mcp_create_and_workflow_status_match_the_cli_profile() -> Result<(), Box<dyn 
         root_text,
     ])?;
     let status_input = json!({"root": root_text, "change": "mcp-profile-demo"}).to_string();
-    let mcp =
-        run_json_command(cairn().args(["mcp", "--call", "cairn_workflow_status", &status_input]))?;
+    let mcp = run_json_command(cairn().args([
+        "mcp",
+        "--root",
+        root_text,
+        "--call",
+        "cairn_workflow_status",
+        &status_input,
+    ]))?;
     let structured = &mcp["structuredContent"];
     assert_eq!(structured["workflow_profile"], cli["workflow_profile"]);
     assert_eq!(structured["spec_effect"], cli["spec_effect"]);

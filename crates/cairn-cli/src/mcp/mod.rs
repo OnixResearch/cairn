@@ -8,7 +8,7 @@ use std::{
     error::Error,
     fs,
     io::{self, BufRead, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use cairn_core::verified::mcp_projection::{ResponsePolicy, ResponseProfile};
@@ -37,21 +37,21 @@ use crate::migration::{
 use crate::native::{
     change_dependency_edge_json, change_dependency_graph_json, change_dependency_issue_json,
     change_dependency_node_json, change_detail_json, change_status_json, doctor_report_json,
-    repo_status_json, spec_detail_json, write_new_file,
+    repo_status_json, spec_detail_json,
 };
 use crate::plan_receipts::{
     archive_plan_json, gate_input_json, gate_report_json, migration_plan_hash, migration_plan_json,
     sync_plan_json, task_ordering_graph_json,
 };
 use crate::support::{
-    collect_archived_change_ids, collect_validation_spec_sources, default_policy_path,
-    detect_layout, execute_archive_plan, execute_sync_snapshots, file_content_manifest,
-    find_change, find_spec_source, load_policy_file, load_sync_merge_snapshots,
-    mutation_gate_blockers, path_string, portable_json_hash, print_json,
-    read_change_dependency_graph, read_gate_snapshot, reject_legacy_only_lifecycle_root, scan_repo,
-    spec_substance_inventory_json, substance_inventory_json, sync_changed_paths,
-    sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest, validation_findings_json,
-    with_portable_receipt_hash, with_receipt_hash,
+    collect_archived_change_ids, collect_validation_spec_sources, detect_layout,
+    execute_archive_plan, execute_sync_snapshots, file_content_manifest, find_change,
+    find_spec_source, load_sync_merge_snapshots, mutation_gate_blockers, path_string,
+    portable_json_hash, print_json, read_change_dependency_graph, read_gate_snapshot,
+    reject_legacy_only_lifecycle_root, scan_repo, spec_substance_inventory_json,
+    substance_inventory_json, sync_changed_paths, sync_merge_bindings, sync_merge_blockers,
+    sync_mutation_manifest, validation_findings_json, with_portable_receipt_hash,
+    with_receipt_hash, CapabilityRoot, CapabilityRootKind,
 };
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
@@ -64,7 +64,7 @@ mod read_tools;
 mod schema;
 mod transport;
 
-use common::mcp_root;
+use common::McpContext;
 use discovery::{catalog_json, load_catalog};
 use mutation_tools::*;
 use read_tools::*;
@@ -83,6 +83,7 @@ pub(crate) fn run_mcp(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut tool_profile = None;
     let mut paged_tools = false;
     let mut response_profile = None;
+    let mut pinned_root: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -99,6 +100,17 @@ pub(crate) fn run_mcp(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 }
                 describe = true;
                 index += 1;
+            }
+            "--root" => {
+                if pinned_root.is_some() {
+                    return Err("duplicate option: --root".into());
+                }
+                let value = args
+                    .get(index + 1)
+                    .filter(|value| !value.is_empty() && !value.starts_with("--"))
+                    .ok_or("mcp --root requires a directory value")?;
+                pinned_root = Some(PathBuf::from(value));
+                index += 2;
             }
             "--tool-profile" | "--describe-tool" => {
                 let option = args[index].as_str();
@@ -174,19 +186,22 @@ pub(crate) fn run_mcp(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if let Some(name) = describe_tool {
         return print_json(catalog.describe(&name)?.clone());
     }
+    let server_root = pinned_root.unwrap_or_else(|| PathBuf::from("."));
+    let ctx = McpContext::open(&server_root)?;
     if let Some((name, input)) = call {
         let input = input
             .map(|text| serde_json::from_str(&text))
             .transpose()?
             .unwrap_or_else(|| json!({}));
         return print_json(mcp_call_tool_in_catalog(
+            &ctx,
             &name,
             &input,
             &catalog,
             Some((profile, &response_policy)),
         )?);
     }
-    run_mcp_json_rpc(&catalog, paged_tools, profile, &response_policy)
+    run_mcp_json_rpc(&ctx, &catalog, paged_tools, profile, &response_policy)
 }
 
 pub(crate) fn mcp_tool_catalog(is_allow_mutations: bool) -> Result<Value, Box<dyn Error>> {
@@ -219,7 +234,7 @@ pub(crate) fn mcp_agent_smoke_receipt(root: PathBuf) -> Result<Value, Box<dyn Er
         .find(|tool| tool["name"] == "cairn_agent_completion_validate")
         .ok_or("MCP catalog missing cairn_agent_completion_validate")?;
     let receipt_schema = receipt_tool["inputSchema"].clone();
-    let receipt_call = mcp_call_tool(
+    let receipt_call = mcp_call_tool_with_root(
         "cairn_agent_completion_validate",
         &json!({
             "root": root_string,
@@ -227,20 +242,23 @@ pub(crate) fn mcp_agent_smoke_receipt(root: PathBuf) -> Result<Value, Box<dyn Er
             "results": results,
             "subject_hash": subject_hash,
         }),
+        &root,
         false,
     )?;
     let validation = &receipt_call["structuredContent"];
-    let invalid_argument_error = match mcp_call_tool(
+    let invalid_argument_error = match mcp_call_tool_with_root(
         "cairn_gate",
         &json!({"root": path_string(root.clone()), "change": "demo", "stage": "archive"}),
+        &root,
         false,
     ) {
         Ok(_) => return Err("MCP smoke expected invalid cairn_gate arguments to fail".into()),
         Err(error) => error.to_string(),
     };
-    let mutation_denial = mcp_call_tool(
+    let mutation_denial = mcp_call_tool_with_root(
         "cairn_sync_execute",
         &json!({"root": path_string(root.clone()), "change": "demo"}),
+        &root,
         false,
     )?;
     let mutation_receipt = &mutation_denial["structuredContent"];
@@ -311,16 +329,19 @@ pub(crate) fn drain_plan(input: &Value, command: &str) -> Result<Value, Box<dyn 
     read_tools::mcp_drain_plan(input, command)
 }
 
-pub(crate) fn mcp_call_tool(
+pub(crate) fn mcp_call_tool_with_root(
     name: &str,
     input: &Value,
+    pinned_root: &Path,
     is_mutation_allowed: bool,
 ) -> Result<Value, Box<dyn Error>> {
     let catalog = load_catalog("full", is_mutation_allowed)?;
-    mcp_call_tool_in_catalog(name, input, &catalog, None)
+    let ctx = McpContext::open(pinned_root)?;
+    mcp_call_tool_in_catalog(&ctx, name, input, &catalog, None)
 }
 
 fn mcp_call_tool_in_catalog(
+    ctx: &McpContext,
     name: &str,
     input: &Value,
     catalog: &cairn_core::verified::mcp_discovery::ToolCatalog,
@@ -337,48 +358,53 @@ fn mcp_call_tool_in_catalog(
         // Capability denial above deliberately precedes profile and argument admission.
         catalog.describe(name)?;
         validate_mcp_tool_input(name, input)?;
+        let (confined_root, confined_input) = if name == "cairn_tool_describe" {
+            (ctx.canonical_root().to_path_buf(), input.clone())
+        } else {
+            ctx.confine_input(name, input)?
+        };
         if mcp_tool_requires_native_lifecycle(name) {
-            reject_legacy_only_lifecycle_root(&mcp_root(input))?;
+            reject_legacy_only_lifecycle_root(&confined_root)?;
         }
         match name {
             "cairn_tool_describe" => catalog
-                .describe(input["name"].as_str().ok_or("missing tool name")?)?
+                .describe(confined_input["name"].as_str().ok_or("missing tool name")?)?
                 .clone(),
-            "cairn_status" => mcp_status(input)?,
-            "cairn_list_content" => mcp_list_content(input)?,
-            "cairn_read_spec" => mcp_read_spec(input)?,
-            "cairn_change_show" => mcp_change_show(input)?,
-            "cairn_context" => mcp_context(input)?,
-            "cairn_context_read" => read_tools::mcp_context_read(input)?,
-            "cairn_workflow_status" => mcp_workflow_status(input)?,
-            "cairn_workflow_instructions" => mcp_workflow_instructions(input)?,
-            "cairn_doctor" => mcp_doctor(input)?,
-            "cairn_validate" => mcp_validate(input)?,
-            "cairn_gate" => mcp_gate(input)?,
-            "cairn_gate_context" => mcp_gate_context(input)?,
-            "cairn_change_graph" => mcp_change_graph(input)?,
-            "cairn_agent_receipt_validate" => mcp_agent_receipt_validate(input)?,
-            "cairn_agent_completion_validate" => mcp_agent_completion_validate(input)?,
-            "cairn_drain_plan" => mcp_drain_plan(input, "mcp cairn_drain_plan")?,
-            "cairn_implementation_ready" => mcp_implementation_ready(input)?,
-            "cairn_readiness" => crate::readiness::readiness_value(input)?,
-            "cairn_selected_work" => crate::selected_work::selected_work_value(input)?,
-            "cairn_observe" => crate::observations::mcp_observe(input)?,
+            "cairn_status" => mcp_status(&confined_input)?,
+            "cairn_list_content" => mcp_list_content(&confined_input)?,
+            "cairn_read_spec" => mcp_read_spec(&confined_input)?,
+            "cairn_change_show" => mcp_change_show(&confined_input)?,
+            "cairn_context" => mcp_context(&confined_input)?,
+            "cairn_context_read" => read_tools::mcp_context_read(&confined_input)?,
+            "cairn_workflow_status" => mcp_workflow_status(&confined_input)?,
+            "cairn_workflow_instructions" => mcp_workflow_instructions(&confined_input)?,
+            "cairn_doctor" => mcp_doctor(&confined_input)?,
+            "cairn_validate" => mcp_validate(&confined_input)?,
+            "cairn_gate" => mcp_gate(&confined_input)?,
+            "cairn_gate_context" => mcp_gate_context(&confined_input)?,
+            "cairn_change_graph" => mcp_change_graph(&confined_input)?,
+            "cairn_agent_receipt_validate" => mcp_agent_receipt_validate(ctx, &confined_input)?,
+            "cairn_agent_completion_validate" => mcp_agent_completion_validate(&confined_input)?,
+            "cairn_drain_plan" => mcp_drain_plan(&confined_input, "mcp cairn_drain_plan")?,
+            "cairn_implementation_ready" => mcp_implementation_ready(&confined_input)?,
+            "cairn_readiness" => crate::readiness::readiness_value(&confined_input)?,
+            "cairn_selected_work" => crate::selected_work::selected_work_value(&confined_input)?,
+            "cairn_observe" => crate::observations::mcp_observe(&confined_input)?,
             "cairn_verification_impact" => {
-                crate::verification_impact::guidance_value_from_mcp(input)?
+                crate::verification_impact::guidance_value_from_mcp(&confined_input)?
             }
-            "cairn_adoption_report" => crate::adoption::adoption_report_value(input)?,
-            "cairn_convergence_inspect" => mcp_convergence_inspect(input)?,
-            "cairn_annotate_threads" => crate::annotate::mcp_annotate_threads(input)?,
-            "cairn_annotate_review" => crate::annotate::mcp_annotate_review(input)?,
-            "cairn_sync_plan" => mcp_sync(input, false)?,
-            "cairn_archive_plan" => mcp_archive(input, false)?,
-            "cairn_migrate_plan" => mcp_migrate(input, false)?,
-            "cairn_sync_execute" => mcp_sync(input, true)?,
-            "cairn_archive_execute" => mcp_archive(input, true)?,
-            "cairn_migrate_execute" => mcp_migrate(input, true)?,
-            "cairn_init" => mcp_init(input)?,
-            "cairn_change_create" => mcp_change_create(input)?,
+            "cairn_adoption_report" => crate::adoption::adoption_report_value(&confined_input)?,
+            "cairn_convergence_inspect" => mcp_convergence_inspect(ctx, &confined_input)?,
+            "cairn_annotate_threads" => crate::annotate::mcp_annotate_threads(&confined_input)?,
+            "cairn_annotate_review" => crate::annotate::mcp_annotate_review(&confined_input)?,
+            "cairn_sync_plan" => mcp_sync(&confined_input, false)?,
+            "cairn_archive_plan" => mcp_archive(&confined_input, false)?,
+            "cairn_migrate_plan" => mcp_migrate(&confined_input, false)?,
+            "cairn_sync_execute" => mcp_sync(&confined_input, true)?,
+            "cairn_archive_execute" => mcp_archive(&confined_input, true)?,
+            "cairn_migrate_execute" => mcp_migrate(&confined_input, true)?,
+            "cairn_init" => mcp_init(&confined_input)?,
+            "cairn_change_create" => mcp_change_create(&confined_input)?,
             unknown => return Err(format!("unknown MCP tool: {unknown}").into()),
         }
     };
@@ -389,4 +415,116 @@ fn mcp_call_tool_in_catalog(
     Ok(
         json!({"content": [{"type": "text", "text": summary}], "structuredContent": receipt, "isError": false}),
     )
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("cairn-mcp-security-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn mcp_rejects_root_escape_case_escape_and_client_policy_override() {
+        let pinned = temp_dir("confinement");
+        fs::create_dir_all(pinned.join(".cairn/specs")).unwrap();
+        fs::create_dir_all(pinned.join(".cairn/changes")).unwrap();
+
+        // 1. Absolute root escape (/etc) rejected.
+        let root_escape =
+            mcp_call_tool_with_root("cairn_status", &json!({"root": "/etc"}), &pinned, false);
+        assert!(root_escape.is_err(), "expected /etc root to be rejected");
+
+        // 2. Parent traversal root escape rejected.
+        let traversal =
+            mcp_call_tool_with_root("cairn_status", &json!({"root": "../.."}), &pinned, false);
+        assert!(traversal.is_err(), "expected ../.. root to be rejected");
+
+        // 3. Convergence case escape (/etc/passwd) rejected.
+        let case_escape = mcp_call_tool_with_root(
+            "cairn_convergence_inspect",
+            &json!({"root": ".", "case": "/etc/passwd"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            case_escape.is_err(),
+            "expected /etc/passwd convergence case to be rejected"
+        );
+
+        // 4. Client policy override rejected.
+        let policy_override = mcp_call_tool_with_root(
+            "cairn_validate",
+            &json!({"root": ".", "policy": "/tmp/evil-policy.json"}),
+            &pinned,
+            false,
+        );
+        assert!(
+            policy_override.is_err(),
+            "expected client policy override to be rejected"
+        );
+        assert!(policy_override
+            .unwrap_err()
+            .to_string()
+            .contains("policy override is forbidden"));
+
+        // 5. Selector escape with slash or NUL rejected.
+        assert!(common::reject_selector_escape("a/b").is_err());
+        assert!(common::reject_selector_escape("a\0b").is_err());
+        assert!(common::reject_selector_escape("..").is_err());
+        assert!(common::reject_selector_escape("a\\b").is_err());
+
+        let _ = fs::remove_dir_all(&pinned);
+    }
+
+    #[test]
+    fn mcp_json_rpc_handles_malformed_and_oversized_frames_without_crashing() {
+        let pinned = temp_dir("transport");
+        let ctx = McpContext::open(&pinned).unwrap();
+        let catalog = load_catalog("full", false).unwrap();
+        let response_policy = ResponsePolicy::from_json(include_str!(
+            "../../../../cairn-policy/generated/mcp-response-profile.json"
+        ))
+        .unwrap();
+        let profile = response_policy.default_profile().unwrap();
+
+        let oversized = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"pad\":\"{}\"}}\n",
+            "a".repeat(transport::MAX_MCP_REQUEST_BYTES + 64)
+        );
+        let stream = format!(
+            "{{not-json\n{oversized}[1,2,3]\n{{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"initialize\"}}\n"
+        );
+        let mut output = Vec::new();
+        transport::process_mcp_json_rpc_stream(
+            Cursor::new(stream.into_bytes()),
+            &mut output,
+            &ctx,
+            &catalog,
+            false,
+            profile,
+            &response_policy,
+        )
+        .unwrap();
+
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0]["error"]["code"], -32700);
+        assert_eq!(lines[1]["error"]["code"], -32700);
+        assert_eq!(lines[2]["error"]["code"], -32600);
+        assert_eq!(lines[3]["id"], 99);
+        assert!(lines[3]["result"]["protocolVersion"].is_string());
+
+        let _ = fs::remove_dir_all(&pinned);
+    }
 }

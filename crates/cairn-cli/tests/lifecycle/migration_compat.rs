@@ -8,6 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 const EXECUTABLE_TEST_MODE: u32 = 0o750;
 #[cfg(unix)]
+const SAFE_MIGRATED_FILE_MODE: u32 = 0o644;
+#[cfg(unix)]
 const PERMISSION_MODE_MASK: u32 = 0o777;
 
 use super::support::{assert_hash_field, cairn, ironspec_alias, run_json, temp_fixture};
@@ -161,7 +163,7 @@ fn migrate_old_cairn_directory_explicitly_without_runtime_fallback() -> Result<(
             .permissions()
             .mode()
             & PERMISSION_MODE_MASK,
-        EXECUTABLE_TEST_MODE
+        SAFE_MIGRATED_FILE_MODE
     );
     let migrated = run_json(&["status", "--root", &root_text])?;
     assert_eq!(migrated["layout"], "cairn");

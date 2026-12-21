@@ -19,18 +19,20 @@ pub(super) fn mcp_list_content(input: &Value) -> Result<Value, Box<dyn Error>> {
     let root = mcp_root(input);
     let selected = detect_layout(&root);
     let status = scan_repo(root.clone(), selected.layout)?;
-    let archive_root = root.join(archive_dir(selected.layout));
-    let archived_changes = if archive_root.exists() {
-        let mut changes = fs::read_dir(archive_root)?
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
-            .map(|entry| entry.file_name().to_string_lossy().to_string())
-            .collect::<Vec<_>>();
-        changes.sort();
-        changes
-    } else {
-        Vec::new()
+    let cap_root = CapabilityRoot::open_nofollow(CapabilityRootKind::Repository, &root)?;
+    let archive_rel = Path::new(archive_dir(selected.layout));
+    let archived_changes = match cap_root.entries(archive_rel) {
+        Ok(entries) => {
+            let mut changes = entries
+                .into_iter()
+                .filter(|entry| !entry.file_type().is_symlink() && entry.file_type().is_dir())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .collect::<Vec<_>>();
+            changes.sort();
+            changes
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
     };
     Ok(with_receipt_hash(
         json!({"root": path_string(root), "layout": layout_name(selected.layout), "accepted_specs": status.specs, "active_changes": status.changes.iter().map(change_status_json).collect::<Vec<_>>(), "archived_changes": archived_changes, "mcp": {"read_only": true, "destructive": false}}),
@@ -40,13 +42,7 @@ pub(super) fn mcp_list_content(input: &Value) -> Result<Value, Box<dyn Error>> {
 // r[impl cairn.agent_guidance_context.mcp]
 pub(super) fn mcp_context(input: &Value) -> Result<Value, Box<dyn Error>> {
     let root = mcp_root(input);
-    let policy = if input.get("policy").is_some() {
-        load_policy_file(mcp_policy(input))?
-    } else {
-        cairn_core::parse_policy_json(include_str!(
-            "../../../../cairn-policy/generated/cairn-policy.json"
-        ))?
-    };
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let request = cairn_core::AgentGuidanceRequest {
         profile: input
             .get("profile")
@@ -113,8 +109,9 @@ pub(super) fn mcp_workflow_status(input: &Value) -> Result<Value, Box<dyn Error>
     let root = mcp_root(input);
     let change = mcp_required_string(input, "change")?;
     reject_selector_escape(change)?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let schema = input.get("schema").and_then(Value::as_str);
-    let value = crate::workflow::workflow_status_value(&root, change, schema, &mcp_policy(input))?;
+    let value = crate::workflow::workflow_status_value_with_policy(&root, change, schema, &policy)?;
     Ok(with_portable_receipt_hash(
         &root,
         crate::workflow::add_mcp_transport(value),
@@ -127,13 +124,10 @@ pub(super) fn mcp_workflow_instructions(input: &Value) -> Result<Value, Box<dyn 
     let artifact = mcp_required_string(input, "artifact")?;
     reject_selector_escape(change)?;
     reject_selector_escape(artifact)?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let schema = input.get("schema").and_then(Value::as_str);
-    let value = crate::workflow::workflow_instructions_value(
-        &root,
-        change,
-        artifact,
-        schema,
-        &mcp_policy(input),
+    let value = crate::workflow::workflow_instructions_value_with_policy(
+        &root, change, artifact, schema, &policy,
     )?;
     Ok(with_portable_receipt_hash(
         &root,
@@ -154,36 +148,47 @@ pub(super) fn mcp_change_show(input: &Value) -> Result<Value, Box<dyn Error>> {
 
 pub(super) fn mcp_doctor(input: &Value) -> Result<Value, Box<dyn Error>> {
     let root = mcp_root(input);
-    let policy_path = mcp_policy(input);
     let selected = detect_layout(&root);
     let status = scan_repo(root.clone(), selected.layout)?;
-    let policy_result = load_policy_file(policy_path.clone());
-    let (policy_name, policy_error, validation_issue_count) = match policy_result {
-        Ok(policy) => {
-            let change_issue_count = validate_changes_with_archives(
-                &status.changes,
-                &collect_archived_change_ids(&root, selected.layout)?,
-                &policy,
-            )
-            .len();
-            let spec_issue_count = validate_spec_sources_with_policy(
-                &collect_validation_spec_sources(&root, selected.layout)?,
-                &policy.artifact_substance_policy,
-            )
-            .len();
-            let mut substance_issue_count = 0;
-            for change in &status.changes {
-                let snapshot = read_gate_snapshot(&root, selected.layout, change.clone())?;
-                substance_issue_count += lifecycle_substance_issues(&snapshot, &policy).len();
+    let policy_result = mcp_selected_policy(&root, input);
+    let (policy_path_display, policy_name, policy_error, validation_issue_count) =
+        match policy_result {
+            Ok(selected_policy) => {
+                let locator = selected_policy.selection["locator"]
+                    .as_str()
+                    .unwrap_or("builtin:cairn-policy.json")
+                    .to_string();
+                let policy = selected_policy.policy;
+                let change_issue_count = validate_changes_with_archives(
+                    &status.changes,
+                    &collect_archived_change_ids(&root, selected.layout)?,
+                    &policy,
+                )
+                .len();
+                let spec_issue_count = validate_spec_sources_with_policy(
+                    &collect_validation_spec_sources(&root, selected.layout)?,
+                    &policy.artifact_substance_policy,
+                )
+                .len();
+                let mut substance_issue_count = 0;
+                for change in &status.changes {
+                    let snapshot = read_gate_snapshot(&root, selected.layout, change.clone())?;
+                    substance_issue_count += lifecycle_substance_issues(&snapshot, &policy).len();
+                }
+                (
+                    locator,
+                    Some(policy.name.clone()),
+                    None,
+                    change_issue_count + spec_issue_count + substance_issue_count,
+                )
             }
-            (
-                Some(policy.name.clone()),
+            Err(error) => (
+                crate::support::default_policy_path().to_string(),
                 None,
-                change_issue_count + spec_issue_count + substance_issue_count,
-            )
-        }
-        Err(error) => (None, Some(error.to_string()), 0),
-    };
+                Some(error.to_string()),
+                0,
+            ),
+        };
     let report = build_doctor_report(DoctorSnapshot {
         root: path_string(&root),
         selected_layout: selected.layout,
@@ -194,7 +199,7 @@ pub(super) fn mcp_doctor(input: &Value) -> Result<Value, Box<dyn Error>> {
         specs_dir_present: root.join(specs_dir(selected.layout)).exists(),
         changes_dir_present: root.join(changes_dir(selected.layout)).exists(),
         archive_dir_present: root.join(archive_dir(selected.layout)).exists(),
-        policy_path: path_string(policy_path),
+        policy_path: policy_path_display,
         policy_name,
         policy_error,
         spec_count: status.specs.len(),
@@ -419,7 +424,7 @@ fn drain_plan_receipt(input: &Value, command: &str) -> Result<Value, Box<dyn Err
     // r[impl cairn.mcp_drain_all.plan.next_actions]
     // r[impl cairn.mcp_drain_all.plan.mutation_boundary]
     let root = mcp_root(input);
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let selected = detect_layout(&root);
     let status = scan_repo(root.clone(), selected.layout)?;
     let archived_changes = collect_archived_change_ids(&root, selected.layout)?;
@@ -593,20 +598,21 @@ fn drain_plan_receipt(input: &Value, command: &str) -> Result<Value, Box<dyn Err
 }
 
 // r[impl cairn.convergence.mcp_inspect]
-pub(super) fn mcp_convergence_inspect(input: &Value) -> Result<Value, Box<dyn Error>> {
+pub(super) fn mcp_convergence_inspect(
+    ctx: &McpContext,
+    input: &Value,
+) -> Result<Value, Box<dyn Error>> {
     #[cfg(feature = "advisory")]
     {
+        reject_client_policy_override(input)?;
         let case = mcp_required_string(input, "case")?;
         let root = mcp_root(input);
-        let policy = input
-            .get("policy")
-            .and_then(Value::as_str)
-            .map(std::path::Path::new);
-        crate::convergence::inspect_with_policy(std::path::Path::new(case), &root, policy)
+        let case_path = ctx.resolve_confined_path(&root, case, "case")?;
+        crate::convergence::inspect_with_policy_confined(&case_path, &root, ctx.canonical_root())
     }
     #[cfg(not(feature = "advisory"))]
     {
-        let _ = input;
+        let _ = (ctx, input);
         Err("`cairn_convergence_inspect` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into())
     }
 }
@@ -1104,7 +1110,10 @@ fn drain_next_actions(
     actions
 }
 
-pub(super) fn mcp_agent_receipt_validate(input: &Value) -> Result<Value, Box<dyn Error>> {
+pub(super) fn mcp_agent_receipt_validate(
+    ctx: &McpContext,
+    input: &Value,
+) -> Result<Value, Box<dyn Error>> {
     // r[impl cairn.supersede.agent_receipt_validation_surface.mcp]
     // r[impl cairn.supersede.agent_receipt_validation_surface.mcp.read_only]
     let root = mcp_root(input);
@@ -1114,12 +1123,11 @@ pub(super) fn mcp_agent_receipt_validate(input: &Value) -> Result<Value, Box<dyn
         (None, receipt)
     } else {
         let selector = mcp_required_string(input, "path")?;
-        reject_selector_escape(selector)?;
-        let path = root.join(selector);
+        let path = ctx.resolve_confined_path(&root, selector, "path")?;
         let receipt = read_agent_receipt_file(&path)?;
         (Some(path), receipt)
     };
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let mut value = agent_receipt_validation_receipt(
         "mcp cairn_agent_receipt_validate",
         path,
@@ -1146,7 +1154,7 @@ pub(super) fn mcp_agent_completion_validate(input: &Value) -> Result<Value, Box<
     ensure_inline_receipt_is_bounded(&contract)?;
     ensure_inline_receipt_is_bounded(&results)?;
     let subject_hash = mcp_required_string(input, "subject_hash")?;
-    let policy = load_policy_file(mcp_policy(input))?;
+    let policy = mcp_selected_policy(&root, input)?.policy;
     let mut value = agent_completion_validation_receipt(AgentCompletionValidationInput {
         command: "mcp cairn_agent_completion_validate",
         contract_path: None,

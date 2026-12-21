@@ -71,13 +71,14 @@ pub(crate) fn run_workflow(
     print_json(value)
 }
 
-pub(crate) fn workflow_status_value(
+pub(crate) fn workflow_status_value_with_policy(
     root: &Path,
     change: &str,
     schema_selector: Option<&str>,
-    policy_path: &Path,
+    policy: &Policy,
 ) -> Result<Value, Box<dyn Error>> {
-    workflow_status_value_optional_policy(root, change, schema_selector, Some(policy_path))
+    let context = workflow_context_with_policy(root, change, schema_selector, policy)?;
+    status_receipt(&context.receipt_context(root, change), &context.report)
 }
 
 fn workflow_status_value_optional_policy(
@@ -90,20 +91,41 @@ fn workflow_status_value_optional_policy(
     status_receipt(&context.receipt_context(root, change), &context.report)
 }
 
-pub(crate) fn workflow_instructions_value(
+pub(crate) fn workflow_instructions_value_with_policy(
     root: &Path,
     change: &str,
     artifact: &str,
     schema_selector: Option<&str>,
-    policy_path: &Path,
+    policy: &Policy,
 ) -> Result<Value, Box<dyn Error>> {
-    workflow_instructions_value_with_project_root(
-        root,
-        root,
-        change,
+    let mut context = workflow_context_with_policy(root, change, schema_selector, policy)?;
+    let instructions = build_workflow_instructions(
+        &context.schema,
+        &context.report,
         artifact,
-        schema_selector,
-        Some(policy_path),
+        &context.change_path,
+    )?;
+    let guidance = crate::agent_guidance_shell::load_agent_guidance(
+        root,
+        root,
+        AgentGuidanceRequest {
+            profile: Some(context.selection.profile_id.clone()),
+            artifact: Some(artifact.to_string()),
+            operation: Some(AGENT_GUIDANCE_OPERATION_WORKFLOW_INSTRUCTIONS.to_string()),
+        },
+        &instructions.constraints,
+        policy,
+    )?;
+    if let Some(guidance) = &guidance {
+        context.input_hash = canonical_json_hash(&json!({
+            "workflow_input_hash": context.input_hash,
+            "guidance_portable_identity": guidance.portable_identity,
+        }));
+    }
+    instructions_receipt(
+        &context.receipt_context(root, change),
+        &instructions,
+        guidance.as_ref(),
     )
 }
 
@@ -250,6 +272,16 @@ fn workflow_context(
     schema_selector: Option<&str>,
     policy_path: Option<&Path>,
 ) -> Result<WorkflowProfileContext, Box<dyn Error>> {
+    let policy = load_policy_or_builtin_default(policy_path.map(Path::to_path_buf))?;
+    workflow_context_with_policy(root, change, schema_selector, &policy)
+}
+
+fn workflow_context_with_policy(
+    root: &Path,
+    change: &str,
+    schema_selector: Option<&str>,
+    policy: &Policy,
+) -> Result<WorkflowProfileContext, Box<dyn Error>> {
     validate_change_name(change)?;
     let selected = detect_layout(root);
     if selected.layout != LifecycleLayout::Native {
@@ -258,8 +290,7 @@ fn workflow_context(
                 .into(),
         );
     }
-    let policy = load_policy_or_builtin_default(policy_path.map(Path::to_path_buf))?;
-    let context = load_workflow_profile_context(root, selected.layout, change, &policy)?;
+    let context = load_workflow_profile_context(root, selected.layout, change, policy)?;
     if schema_selector.is_some_and(|selector| selector != context.schema.id) {
         return Err(format!(
             "cairn.workflow.profile.selection: schema assertion does not match immutable change profile: requested {}, selected {}",
@@ -959,27 +990,28 @@ mod tests {
         remove_fixture(&root)?;
         write_fixture(&root)?;
         let policy = policy_path();
-        let direct = workflow_status_value(&root, "demo", None, &policy)?;
-        let mcp = crate::mcp::mcp_call_tool(
+        let direct = workflow_status_value_optional_policy(&root, "demo", None, Some(&policy))?;
+        let mcp = crate::mcp::mcp_call_tool_with_root(
             "cairn_workflow_status",
             &serde_json::json!({
                 "root": root,
                 "change": "demo",
-                "policy": policy,
             }),
+            &root,
             false,
         )?;
         let structured = &mcp["structuredContent"];
         assert_eq!(structured["artifacts"], direct["artifacts"]);
         assert_eq!(structured["input_hash"], direct["input_hash"]);
         assert_eq!(structured["mcp"]["read_only"], true);
-        assert!(crate::mcp::mcp_call_tool(
+        assert!(crate::mcp::mcp_call_tool_with_root(
             "cairn_workflow_status",
             &serde_json::json!({
                 "root": root,
                 "change": "demo",
                 "unknown": "rejected",
             }),
+            &root,
             false,
         )
         .is_err());
@@ -994,7 +1026,6 @@ mod tests {
         let root = test_root("compatibility");
         remove_fixture(&root)?;
         write_fixture(&root)?;
-        let policy = policy_path();
         let cases = [
             (
                 "cairn_status",
@@ -1007,7 +1038,6 @@ mod tests {
                     "root": root,
                     "change": "demo",
                     "stage": "tasks",
-                    "policy": policy,
                 }),
                 &[
                     "change",
@@ -1024,7 +1054,6 @@ mod tests {
                 serde_json::json!({
                     "root": root,
                     "change": "demo",
-                    "policy": policy,
                 }),
                 &[
                     "actions",
@@ -1041,7 +1070,6 @@ mod tests {
                 serde_json::json!({
                     "root": root,
                     "change": "demo",
-                    "policy": policy,
                 }),
                 &[
                     "actions",
@@ -1055,7 +1083,7 @@ mod tests {
             ),
         ];
         for (tool, input, required_fields) in cases {
-            let output = crate::mcp::mcp_call_tool(tool, &input, false)?;
+            let output = crate::mcp::mcp_call_tool_with_root(tool, &input, &root, false)?;
             let structured = &output["structuredContent"];
             for field in required_fields {
                 assert!(structured.get(field).is_some(), "{tool} lost {field}");

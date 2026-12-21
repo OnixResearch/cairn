@@ -40,8 +40,9 @@ pub(crate) fn reject_legacy_only_lifecycle_root(root: &Path) -> Result<(), Box<d
 }
 
 const MAX_POLICY_BYTES: u64 = 16 * 1024 * 1024;
-const EMBEDDED_DEFAULT_POLICY_BYTES: &[u8] =
+pub(crate) const EMBEDDED_DEFAULT_POLICY_BYTES: &[u8] =
     include_bytes!("../../../../cairn-policy/generated/cairn-policy.json");
+pub(crate) const DEFAULT_POLICY_RELATIVE_PATH: &str = "cairn-policy/generated/cairn-policy.json";
 
 pub(crate) fn load_policy_file(path: PathBuf) -> Result<Policy, Box<dyn Error>> {
     load_policy_file_with_budget(path, None)
@@ -70,7 +71,10 @@ pub(crate) fn load_policy_or_builtin_default(
     let default_path = PathBuf::from(default_policy_path());
     match fs::symlink_metadata(&default_path) {
         Ok(_) => load_policy_file(default_path),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && default_policy_path() == DEFAULT_POLICY_RELATIVE_PATH =>
+        {
             load_embedded_default_policy()
         }
         Err(error) => Err(format!(
@@ -85,6 +89,14 @@ pub(crate) fn load_policy_file_with_budget(
     path: PathBuf,
     budget: Option<&super::observation_budget::ObservationBudget>,
 ) -> Result<Policy, Box<dyn Error>> {
+    if path == Path::new(DEFAULT_POLICY_RELATIVE_PATH)
+        && default_policy_path() == DEFAULT_POLICY_RELATIVE_PATH
+        && fs::symlink_metadata(&path)
+            .err()
+            .is_some_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+    {
+        return load_embedded_default_policy();
+    }
     let parent = path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -104,8 +116,6 @@ pub(crate) fn load_policy_file_with_budget(
         format!("failed to parse policy {}: {diagnostic}", path.display()).into()
     })
 }
-
-const DEFAULT_POLICY_RELATIVE_PATH: &str = "cairn-policy/generated/cairn-policy.json";
 
 static DEFAULT_POLICY_PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     std::env::var("CAIRN_POLICY")

@@ -124,14 +124,50 @@ fn admission_issues(path: &Path, issues: Vec<AssuranceTargetIssue>) -> Vec<Value
 }
 
 /// Resolve a case-relative path against the case file's directory. Absolute
-/// paths are used as given.
-fn resolve(base: &Path, path: &str) -> PathBuf {
+/// paths are used as given unless a confinement boundary is active.
+fn resolve(base: &Path, path: &str, confinement: Option<&Path>) -> Result<PathBuf, Vec<Value>> {
+    if path.is_empty() || path.contains('\0') {
+        return Err(vec![issue(
+            ISSUE_UNREADABLE_INPUT,
+            path,
+            "path must be non-empty and contain no NUL bytes",
+        )]);
+    }
     let candidate = Path::new(path);
-    if candidate.is_absolute() {
+    let resolved = if candidate.is_absolute() {
         candidate.to_path_buf()
     } else {
         base.join(candidate)
+    };
+    if let Some(canonical_root) = confinement {
+        if candidate
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+        {
+            return Err(vec![issue(
+                ISSUE_UNREADABLE_INPUT,
+                path,
+                "path escapes pinned confinement root via parent traversal",
+            )]);
+        }
+        // Check nofollow on target or parent before canonicalizing.
+        if let Ok(canonical) = std::fs::canonicalize(&resolved) {
+            if !canonical.starts_with(canonical_root) {
+                return Err(vec![issue(
+                    ISSUE_UNREADABLE_INPUT,
+                    path,
+                    "path escapes pinned confinement root",
+                )]);
+            }
+        } else {
+            return Err(vec![issue(
+                ISSUE_UNREADABLE_INPUT,
+                path,
+                "path does not exist within pinned confinement root",
+            )]);
+        }
     }
+    Ok(resolved)
 }
 
 /// Read one bounded, link-refusing file. The capability helper opens a
@@ -235,7 +271,7 @@ fn read_json_in_dir(
 }
 
 fn open_directory(path: &Path) -> Result<CapabilityRoot, Vec<Value>> {
-    CapabilityRoot::open(CapabilityRootKind::EvidenceBundle, path)
+    CapabilityRoot::open_nofollow(CapabilityRootKind::EvidenceBundle, path)
         .map_err(|error| vec![issue(ISSUE_UNREADABLE_INPUT, path.display(), error)])
 }
 
@@ -441,10 +477,11 @@ fn contract_facts(
     case: &ContractCase,
     base: &Path,
     policy: &AssuranceTargetsPolicy,
+    confinement: Option<&Path>,
 ) -> Result<ContractCaseFacts, Vec<Value>> {
     let maximum = policy.bounds.max_document_bytes as u64;
 
-    let contract_path = resolve(base, &case.contract);
+    let contract_path = resolve(base, &case.contract, confinement)?;
     let contract = read_json(&contract_path, maximum)?;
     require_schema(
         &contract,
@@ -453,7 +490,7 @@ fn contract_facts(
         &contract_path,
     )?;
 
-    let decision_path = resolve(base, &case.decision);
+    let decision_path = resolve(base, &case.decision, confinement)?;
     let decision = read_json(&decision_path, maximum)?;
     require_schema(
         &decision,
@@ -462,7 +499,7 @@ fn contract_facts(
         &decision_path,
     )?;
 
-    let evidence_path = resolve(base, &case.evidence);
+    let evidence_path = resolve(base, &case.evidence, confinement)?;
     let evidence = read_json(&evidence_path, maximum)?;
     require_schema(
         &evidence,
@@ -471,9 +508,9 @@ fn contract_facts(
         &evidence_path,
     )?;
 
-    let handoff = handoff_facts(&resolve(base, &case.handoff), policy)?;
+    let handoff = handoff_facts(&resolve(base, &case.handoff, confinement)?, policy)?;
     let producer_output = producer_output_facts(
-        &resolve(base, &case.producer_output),
+        &resolve(base, &case.producer_output, confinement)?,
         case.producer_output_locator.as_deref(),
         &evidence.value,
         policy,
@@ -481,7 +518,7 @@ fn contract_facts(
 
     let realization = match &case.realization_receipt {
         Some(path) => {
-            let path = resolve(base, path);
+            let path = resolve(base, path, confinement)?;
             let facts = read_json(&path, policy.bounds.max_realization_receipt_bytes as u64)?;
             require_admitted_schema(
                 &facts,
@@ -495,7 +532,7 @@ fn contract_facts(
     };
     let original_realization = match &case.original_realization_receipt {
         Some(path) => {
-            let path = resolve(base, path);
+            let path = resolve(base, path, confinement)?;
             let facts = read_json(&path, policy.bounds.max_realization_receipt_bytes as u64)?;
             require_admitted_schema(
                 &facts,
@@ -509,7 +546,7 @@ fn contract_facts(
     };
     let store_info = match &case.store_info {
         Some(path) => {
-            let path = resolve(base, path);
+            let path = resolve(base, path, confinement)?;
             let facts = read_json(&path, maximum)?;
             require_schema(&facts, "schema", &policy.schemas.mantle_store_info, &path)?;
             Some(facts)
@@ -584,7 +621,12 @@ fn registry_verification_issues(
 
 /// Build the pure request from already-read facts; every decision stays in the
 /// core evaluator.
-fn inspect(case_path: &Path, root_path: &Path, policy_bytes: &[u8]) -> Result<Value, Vec<Value>> {
+fn inspect(
+    case_path: &Path,
+    root_path: &Path,
+    policy_bytes: &[u8],
+    confinement: Option<&Path>,
+) -> Result<Value, Vec<Value>> {
     let base = case_path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -609,7 +651,7 @@ fn inspect(case_path: &Path, root_path: &Path, policy_bytes: &[u8]) -> Result<Va
     }
     let case_blake3 = blake3_hex(&case_bytes);
 
-    let registry_path = resolve(base, &case.registry);
+    let registry_path = resolve(base, &case.registry, confinement)?;
     let registry_bytes = read_file(&registry_path, input_maximum)?;
     let registry_value = parse_json(&registry_bytes, &registry_path)?;
     let registry =
@@ -629,13 +671,13 @@ fn inspect(case_path: &Path, root_path: &Path, policy_bytes: &[u8]) -> Result<Va
     }
     let registry_blake3 = blake3_hex(&registry_bytes);
 
-    let targets_path = resolve(base, &case.targets);
+    let targets_path = resolve(base, &case.targets, confinement)?;
     let targets_bytes = read_file(&targets_path, document_maximum)?;
     let targets_value = parse_json(&targets_bytes, &targets_path)?;
     let targets = admission_of_targets(&targets_value, &policy, &targets_path)?;
     let targets_blake3 = blake3_hex(&targets_bytes);
 
-    let generated_path = resolve(base, &case.generated_sources);
+    let generated_path = resolve(base, &case.generated_sources, confinement)?;
     let generated_bytes = read_file(&generated_path, document_maximum)?;
     let generated_value = parse_json(&generated_bytes, &generated_path)?;
     let generated = admission_of_generated(&generated_value, &targets, &policy, &generated_path)?;
@@ -643,7 +685,7 @@ fn inspect(case_path: &Path, root_path: &Path, policy_bytes: &[u8]) -> Result<Va
 
     let mut contracts = Vec::with_capacity(case.contracts.len());
     for entry in &case.contracts {
-        contracts.push(contract_facts(entry, base, &policy)?);
+        contracts.push(contract_facts(entry, base, &policy, confinement)?);
     }
 
     let (registry_verification, root_specification_digests) =
@@ -679,6 +721,23 @@ pub(crate) fn inspect_with_policy(
     root_path: &Path,
     policy_path: Option<&Path>,
 ) -> Result<Value, Box<dyn Error>> {
+    inspect_with_policy_inner(case_path, root_path, policy_path, None)
+}
+
+pub(crate) fn inspect_with_policy_confined(
+    case_path: &Path,
+    root_path: &Path,
+    confinement_root: &Path,
+) -> Result<Value, Box<dyn Error>> {
+    inspect_with_policy_inner(case_path, root_path, None, Some(confinement_root))
+}
+
+fn inspect_with_policy_inner(
+    case_path: &Path,
+    root_path: &Path,
+    policy_path: Option<&Path>,
+    confinement: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
     let policy_bytes = match policy_path {
         Some(path) => read_file(path, MAX_POLICY_BYTES).map_err(|issues| {
             let message = issues
@@ -690,14 +749,16 @@ pub(crate) fn inspect_with_policy(
         })?,
         None => DEFAULT_POLICY.as_bytes().to_vec(),
     };
-    Ok(match inspect(case_path, root_path, &policy_bytes) {
-        Ok(receipt) => receipt,
-        Err(issues) => json!({
-            "schema_version": CONVERGENCE_RECEIPT_SCHEMA_V1,
-            "status": "rejected",
-            "issues": issues,
-        }),
-    })
+    Ok(
+        match inspect(case_path, root_path, &policy_bytes, confinement) {
+            Ok(receipt) => receipt,
+            Err(issues) => json!({
+                "schema_version": CONVERGENCE_RECEIPT_SCHEMA_V1,
+                "status": "rejected",
+                "issues": issues,
+            }),
+        },
+    )
 }
 
 /// Read-only advisory inspection of one convergence case.

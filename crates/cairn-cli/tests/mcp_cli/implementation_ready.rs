@@ -51,8 +51,11 @@ fn implementation_ready_selects_ready_tasks_and_skips_completed_tasks() -> Resul
         &tasks_path,
         "## Phase 1\n\n- [x] [serial] [task:build] Build r[demo.behavior]\n- [ ] [serial] [task:test] [after:build] Test r[demo.behavior.scenario]\n",
     )?;
+    let root_text = root.display().to_string();
     let value = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),
@@ -82,8 +85,11 @@ fn implementation_ready_reports_completion_only_without_dispatch() -> Result<(),
     let tasks_path = root.join(".cairn/changes/demo/tasks.md");
     let tasks = fs::read_to_string(&tasks_path)?.replace("- [ ]", "- [x]");
     fs::write(&tasks_path, tasks)?;
+    let root_text = root.display().to_string();
     let value = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),
@@ -108,8 +114,11 @@ fn implementation_ready_bounds_enumeration_explicitly() -> Result<(), Box<dyn Er
         &root.join(".cairn/changes/demo"),
         &root.join(".cairn/changes/demo-two"),
     )?;
+    let root_text = root.display().to_string();
     let value = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &format!(r#"{{"root":"{}","limit":1}}"#, root.display()),
@@ -138,14 +147,19 @@ fn implementation_ready_replay_is_deterministic_and_edits_change_the_digest(
     let root = env::temp_dir().join(format!("cairn-impl-ready-digest-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     copy_dir_recursive(&repo_root().join("fixtures/basic"), &root)?;
+    let root_text = root.display().to_string();
     let first = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),
     ])?;
     let second = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),
@@ -160,6 +174,8 @@ fn implementation_ready_replay_is_deterministic_and_edits_change_the_digest(
     fs::write(&tasks_path, format!("{tasks}\n<!-- reviewed edit -->\n"))?;
     let edited = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),
@@ -185,8 +201,11 @@ fn implementation_ready_reports_invalid_task_definitions_as_blockers() -> Result
         &tasks_path,
         "## Phase 1\n\n- [ ] [serial] [task:a] [after:b] A r[demo.behavior]\n- [ ] [serial] [task:b] [after:a] B r[demo.behavior.scenario]\n",
     )?;
+    let root_text = root.display().to_string();
     let value = run_json(&[
         "mcp",
+        "--root",
+        &root_text,
         "--call",
         "cairn_implementation_ready",
         &request(&root),

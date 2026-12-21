@@ -110,7 +110,14 @@ fn mcp_vacuous_validation_and_mutation_share_fail_closed_diagnostics() -> Result
     let root = fixture.display().to_string();
 
     let validate_input = serde_json::json!({"root": &root}).to_string();
-    let validate = run_json(&["mcp", "--call", "cairn_validate", &validate_input])?;
+    let validate = run_json(&[
+        "mcp",
+        "--root",
+        &root,
+        "--call",
+        "cairn_validate",
+        &validate_input,
+    ])?;
     let validation_receipt = &validate["structuredContent"];
     assert_eq!(validation_receipt["valid"], false);
     assert!(validation_receipt["substance_findings"]
@@ -133,6 +140,8 @@ fn mcp_vacuous_validation_and_mutation_share_fail_closed_diagnostics() -> Result
     let mutation_input = serde_json::json!({"change": "ready", "root": &root}).to_string();
     let mutation = run_json(&[
         "mcp",
+        "--root",
+        &root,
         "--allow-mutations",
         "--call",
         "cairn_sync_execute",
