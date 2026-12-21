@@ -372,11 +372,16 @@ let compile_mneme_immunity = 12 in
         : > "$FILTER_OUT"
         if [ -s "$HARDENING_OUT/fleet-index.json" ] && { command -v "$VALENCE_BIN" >/dev/null 2>&1 || [ -x "$VALENCE_BIN" ]; }; then
           for fn_hash in $(grep -oE '"ast_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/fleet-index.json" | sed -E 's/.*"([0-9a-f]{64})"/\1/' | sort -u); do
-            # Exit code 1 means cache miss; record hit output when present.
+            # Exit code 0 = cache hit, exit code 1 = cache miss; fail closed on any other exit code (e.g. exit 2 store/usage/I/O error).
+            rc=0
             "$VALENCE_BIN" proof-cache lookup \
               --store "$VALENCE_CACHE" \
               --fn-hash "$fn_hash" \
-              --json >> "$FILTER_OUT" || true
+              --json >> "$FILTER_OUT" || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+              printf 'valence_cache_filter: valence proof-cache lookup failed (rc=%s)\n' "$rc" >&2
+              exit "$rc"
+            fi
           done
           printf 'valence_filter=%s\n' "$FILTER_OUT"
         else
@@ -516,19 +521,29 @@ let compile_mneme_immunity = 12 in
           exit 1
         fi
         if [ -s "$HARDENING_OUT/quantities-receipt.json" ] && { command -v "$VALENCE_BIN" >/dev/null 2>&1 || [ -x "$VALENCE_BIN" ]; }; then
-          SPEC_HASH="$(grep -oE '"spec_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/' || true)"
-          RUST_HASH="$(grep -oE '"rust_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/' || true)"
-          if [ -n "$SPEC_HASH" ] && [ -n "$RUST_HASH" ]; then
-            "$VALENCE_BIN" proof-cache record \
-              --store "$VALENCE_CACHE" \
-              --fn-hash "$RUST_HASH" \
-              --contract-hash "$SPEC_HASH" \
-              --policy-hash "$RESOLVED_POLICY_HASH" \
-              --kind kamacite_contract \
-              --verdict verified \
-              --verifier-version "kamacite-quantities-v1" \
-              --json > "$HARDENING_OUT/valence-record.json"
+          if ! SPEC_MATCH="$(grep -oE '"spec_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json")"; then
+            printf 'record_valence_and_apply: malformed quantities-receipt.json (missing valid 64-hex spec_blake3)\n' >&2
+            exit 1
           fi
+          if ! RUST_MATCH="$(grep -oE '"rust_blake3"[[:space:]]*:[[:space:]]*"[0-9a-f]{64}"' "$HARDENING_OUT/quantities-receipt.json")"; then
+            printf 'record_valence_and_apply: malformed quantities-receipt.json (missing valid 64-hex rust_blake3)\n' >&2
+            exit 1
+          fi
+          SPEC_HASH="$(printf '%s\n' "$SPEC_MATCH" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/')"
+          RUST_HASH="$(printf '%s\n' "$RUST_MATCH" | head -n 1 | sed -E 's/.*"([0-9a-f]{64})"/\1/')"
+          if ! printf '%s' "$SPEC_HASH" | grep -Eq '^[0-9a-f]{64}$' || ! printf '%s' "$RUST_HASH" | grep -Eq '^[0-9a-f]{64}$'; then
+            printf 'record_valence_and_apply: invalid spec_blake3 or rust_blake3 in quantities-receipt.json\n' >&2
+            exit 1
+          fi
+          "$VALENCE_BIN" proof-cache record \
+            --store "$VALENCE_CACHE" \
+            --fn-hash "$RUST_HASH" \
+            --contract-hash "$SPEC_HASH" \
+            --policy-hash "$RESOLVED_POLICY_HASH" \
+            --kind kamacite_contract \
+            --verdict verified \
+            --verifier-version "kamacite-quantities-v1" \
+            --json > "$HARDENING_OUT/valence-record.json"
         fi
         if [ -s "$HARDENING_OUT/octet-rustfix.json" ] && { command -v "$OCTET_BIN" >/dev/null 2>&1 || [ -x "$OCTET_BIN" ]; }; then
           if [ "${HARDENING_AUTO_APPLY:-0}" = "1" ]; then

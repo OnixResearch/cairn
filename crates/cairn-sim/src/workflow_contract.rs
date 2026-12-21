@@ -2,8 +2,9 @@
 //! `workflows/autonomous-hardening-loop.ncl`.
 //!
 //! Asserts structural DAG completeness, fail-closed verification semantics,
-//! live fleet binary flags, absence of dead/fail-open patterns, and optional
-//! live `lattice import --check` validation when `lattice` is installed.
+//! live fleet binary flags, global absence of `|| true` error swallowing and
+//! dead/fail-open patterns, and optional live `lattice import --check`
+//! validation when `lattice` is installed.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,7 +31,6 @@ const REQUIRED_NODES: [&str; 12] = [
 
 const FORBIDDEN_PATTERNS: [(&str, &str); 6] = [
     ("no_dead_from_bundle_flag", "--from-bundle"),
-    ("no_dead_octet_fix_apply_flag", "fix --plan"),
     (
         "no_nonexistent_compiler_lab_subcommand",
         "compiler-lab validate differential",
@@ -38,9 +38,10 @@ const FORBIDDEN_PATTERNS: [(&str, &str); 6] = [
     ("no_hardcoded_zero_policy_hash", "0000000000000000"),
     ("no_fail_open_formal_ok", "FORMAL_OK=1"),
     ("no_fail_open_dst_ok", "DST_OK=1"),
+    ("no_global_or_true_error_swallow", "|| true"),
 ];
 
-const REQUIRED_SNIPPETS: [(&str, &str); 9] = [
+const REQUIRED_SNIPPETS: [(&str, &str); 10] = [
     ("octet_fix_uses_plan_flag", "\"$OCTET_BIN\" fix --plan"),
     ("octet_fix_dry_run_mode", "--dry-run"),
     (
@@ -59,6 +60,10 @@ const REQUIRED_SNIPPETS: [(&str, &str); 9] = [
         "cairn-policy/generated/cairn-policy.json",
     ),
     ("active_policy_blake3_hasher", "\"$B3SUM_BIN\" --no-names"),
+    (
+        "valence_lookup_explicit_exit_code_gate",
+        "if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then",
+    ),
 ];
 
 /// Resolves the repository root containing `workflows/autonomous-hardening-loop.ncl`.
@@ -106,20 +111,8 @@ pub fn verify_hardening_workflow_contract(source: &str) -> Result<(), SimError> 
         });
     }
 
-    // 4. Verify forbidden dead flags and fail-open assignments are absent.
+    // 4. Verify forbidden dead flags, fail-open assignments, and `|| true` are absent globally.
     for (rule, pattern) in FORBIDDEN_PATTERNS {
-        if rule == "no_dead_octet_fix_apply_flag" {
-            // Specifically forbid `--apply` on `OCTET_BIN fix`.
-            for line in source.lines() {
-                if line.contains("\"$OCTET_BIN\" fix") && line.contains("--apply") {
-                    return Err(SimError::WorkflowContractViolation {
-                        rule,
-                        detail: format!("forbidden `--apply` flag on cargo-octet fix: {line}"),
-                    });
-                }
-            }
-            continue;
-        }
         if source.contains(pattern) {
             return Err(SimError::WorkflowContractViolation {
                 rule,
@@ -128,16 +121,18 @@ pub fn verify_hardening_workflow_contract(source: &str) -> Result<(), SimError> 
         }
     }
 
-    // 5. Verify `octet_hotspot_scan` does NOT swallow errors with `|| true` and passes repo root.
-    if let Some(octet_block) = extract_shell_config_block(source, "octet_hotspot_scan") {
-        if octet_block.contains("|| true") {
+    // 5. Verify dead `--apply` flag is never passed to `cargo-octet fix`.
+    for line in source.lines() {
+        if line.contains("\"$OCTET_BIN\" fix") && line.contains("--apply") {
             return Err(SimError::WorkflowContractViolation {
-                rule: "octet_seams_no_error_swallow",
-                detail: String::from(
-                    "octet_hotspot_scan must not swallow seams errors with `|| true`",
-                ),
+                rule: "no_dead_octet_fix_apply_flag",
+                detail: format!("forbidden `--apply` flag on cargo-octet fix: {line}"),
             });
         }
+    }
+
+    // 6. Verify `octet_hotspot_scan` passes explicit repo root `"$CAIRN_ROOT"`.
+    if let Some(octet_block) = extract_shell_config_block(source, "octet_hotspot_scan") {
         if !octet_block.contains("\"$CAIRN_ROOT\"") {
             return Err(SimError::WorkflowContractViolation {
                 rule: "octet_seams_passes_repo_root",
@@ -153,8 +148,8 @@ pub fn verify_hardening_workflow_contract(source: &str) -> Result<(), SimError> 
         });
     }
 
-    // 6. Verify `record_valence_and_apply` executes `cargo-octet fix` in both apply and dry-run modes
-    //    without `--apply` and refuses empty/zero policy hashes.
+    // 7. Verify `record_valence_and_apply` computes `RESOLVED_POLICY_HASH` and fails closed on
+    //    malformed `quantities-receipt.json` without dead `cargo-octet fix` flags.
     if let Some(apply_block) = extract_shell_config_block(source, "record_valence_and_apply") {
         if apply_block.contains("--apply") || apply_block.contains("--from-bundle") {
             return Err(SimError::WorkflowContractViolation {
@@ -166,6 +161,14 @@ pub fn verify_hardening_workflow_contract(source: &str) -> Result<(), SimError> 
             return Err(SimError::WorkflowContractViolation {
                 rule: "computed_policy_hash",
                 detail: String::from("record_valence_and_apply must compute RESOLVED_POLICY_HASH"),
+            });
+        }
+        if !apply_block.contains("malformed quantities-receipt.json") {
+            return Err(SimError::WorkflowContractViolation {
+                rule: "fail_closed_quantities_receipt_parse",
+                detail: String::from(
+                    "record_valence_and_apply must fail closed on malformed quantities-receipt.json",
+                ),
             });
         }
     } else {
@@ -207,10 +210,11 @@ pub fn run_lattice_import_check_if_available(workflow_path: &Path) -> Result<boo
     Ok(true)
 }
 
-/// Negative oracle proof: injecting each forbidden dead flag or fail-open pattern
-/// into the live workflow MUST be rejected by [`verify_hardening_workflow_contract`].
+/// Negative oracle proof: injecting each forbidden dead flag, fail-open pattern,
+/// or `|| true` anywhere in the workflow MUST be rejected by
+/// [`verify_hardening_workflow_contract`].
 pub fn verify_negative_workflow_oracles(valid_source: &str) -> Result<(), SimError> {
-    let corruptions: [(&str, String); 7] = [
+    let corruptions: [(&str, String); 8] = [
         (
             "from_bundle",
             valid_source.replace(
@@ -246,7 +250,17 @@ pub fn verify_negative_workflow_oracles(valid_source: &str) -> Result<(), SimErr
         ),
         (
             "octet_seams_swallow_error",
-            valid_source.replace("\"$CAIRN_ROOT\" > \"$TMP_SEAMS\"", "\"$CAIRN_ROOT\" > \"$TMP_SEAMS\" || true"),
+            valid_source.replace(
+                "\"$CAIRN_ROOT\" > \"$TMP_SEAMS\"",
+                "\"$CAIRN_ROOT\" > \"$TMP_SEAMS\" || true",
+            ),
+        ),
+        (
+            "global_or_true_anywhere",
+            valid_source.replace(
+                "printf 'valence_filter=%s\\n' \"$FILTER_OUT\"",
+                "printf 'valence_filter=%s\\n' \"$FILTER_OUT\" || true",
+            ),
         ),
     ];
 
@@ -260,7 +274,8 @@ pub fn verify_negative_workflow_oracles(valid_source: &str) -> Result<(), SimErr
                     "hardcoded_zero_policy_hash" => "workflow_zero_policy_hash",
                     "fail_open_formal_ok" => "workflow_fail_open_formal",
                     "fail_open_dst_ok" => "workflow_fail_open_dst",
-                    _ => "workflow_octet_seams_swallow",
+                    "octet_seams_swallow_error" => "workflow_octet_seams_swallow",
+                    _ => "workflow_global_or_true",
                 },
             });
         }

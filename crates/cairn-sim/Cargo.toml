@@ -17,7 +17,9 @@ cairn-gate-contract = { path = "../cairn-gate-contract" }
 git2.workspace = true
 onix-cairn-radicle-cob = { path = "../cairn-radicle-cob" }
 onix-radicle-cob-git-store.workspace = true
+radicle-cob.workspace = true
 radicle-crypto = { workspace = true, features = ["test"] }
+radicle-oid.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
