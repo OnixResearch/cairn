@@ -71,11 +71,21 @@ const MUTATION_LOCK_CONTENT: &[u8] = b"cairn-cob-mutation\n";
 // r[impl cairn.radicle_cob_only.compatibility]
 // r[impl cairn.radicle_change_cob.radicle_adapter]
 
-pub static TYPENAME: LazyLock<TypeName> =
-    LazyLock::new(|| match TypeName::from_str(RADICLE_CHANGE_COB_TYPE_NAME) {
-        Ok(type_name) => type_name,
-        Err(error) => panic!("invalid static Cairn COB type name: {error}"),
-    });
+pub static TYPENAME: LazyLock<Result<TypeName, String>> = LazyLock::new(|| {
+    TypeName::from_str(RADICLE_CHANGE_COB_TYPE_NAME).map_err(|error| error.to_string())
+});
+
+pub fn cob_type_name() -> Result<&'static TypeName, CobError> {
+    TYPENAME.as_ref().map_err(|error| {
+        CobError::Operation(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid static Cairn COB type name: {error}"),
+            )
+            .into(),
+        )
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CairnChangeCob {
@@ -305,8 +315,9 @@ pub fn inspect_open_change(
     repository: &GitCobStore,
     change_id: &str,
 ) -> Result<CobChangeInspection, CobError> {
+    let type_name = cob_type_name()?;
     let mut matches = Vec::new();
-    for object_id in repository.object_ids(&TYPENAME)? {
+    for object_id in repository.object_ids(type_name)? {
         let Some(object) = load_object(repository, object_id)? else {
             return Err(CobError::ObjectMissing {
                 object_id: object_id.to_string(),
@@ -316,7 +327,7 @@ pub fn inspect_open_change(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|item| item.id);
     if matches.len() > 1 {
         return Err(CobError::DuplicateChanges {
             change_id: change_id.to_string(),
@@ -385,7 +396,7 @@ pub fn create_change(
         &public_key,
         Create {
             contents,
-            type_name: TYPENAME.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{CREATE_MESSAGE_PREFIX} {}", action_change_id(&action)),
             embeds: Vec::new(),
             version: Version::default(),
@@ -449,7 +460,8 @@ pub fn update_change(
     let parsed_object = ObjectId::from_str(object_id).map_err(|_| CobError::InvalidGitOid {
         value: object_id.to_string(),
     })?;
-    let prior_target = repository.namespace_ref_target(&public_key, &TYPENAME, &parsed_object)?;
+    let prior_target =
+        repository.namespace_ref_target(&public_key, cob_type_name()?, &parsed_object)?;
     let updated = radicle_cob::update::<CairnChangeCob, _, _>(
         &repository,
         &signer,
@@ -459,7 +471,7 @@ pub fn update_change(
         Update {
             changes: encode_actions(actions.iter())?,
             object_id: parsed_object,
-            type_name: TYPENAME.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{UPDATE_MESSAGE_PREFIX} {change_id}"),
             embeds: Vec::new(),
         },
@@ -492,7 +504,7 @@ fn load_object(
     repository: &GitCobStore,
     object_id: ObjectId,
 ) -> Result<Option<CollaborativeObject<CairnChangeCob>>, CobError> {
-    radicle_cob::get::<CairnChangeCob, _>(repository, &TYPENAME, &object_id)
+    radicle_cob::get::<CairnChangeCob, _>(repository, cob_type_name()?, &object_id)
         .map_err(operation_error)
 }
 
@@ -511,7 +523,7 @@ fn mutation_outcome_or_restore(
         Err(mutation) => {
             if let Err(rollback) = repository.restore_namespace_ref(
                 namespace,
-                &TYPENAME,
+                cob_type_name()?,
                 &object_id,
                 new_target,
                 prior_target,
@@ -549,9 +561,10 @@ fn mutation_outcome(
 }
 
 fn validate_manifest(entry: &Entry) -> Result<(), CobError> {
-    if entry.manifest.type_name != *TYPENAME {
+    let expected = cob_type_name()?;
+    if entry.manifest.type_name != *expected {
         return Err(CobError::TypeMismatch {
-            expected: TYPENAME.to_string(),
+            expected: expected.to_string(),
             actual: entry.manifest.type_name.to_string(),
         });
     }

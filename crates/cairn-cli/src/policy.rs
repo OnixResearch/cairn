@@ -5,32 +5,251 @@ use std::{
     process::Command,
 };
 
-use cairn_core::{validate_policy_json, Policy};
-use serde_json::Value;
+use cairn_core::{
+    archive_dir, changes_dir, compute_policy_slice_digests, evaluate_capability_payload_budget,
+    evaluate_evidence_size_budget, evaluate_policy_compatibility,
+    extract_capability_payload_change_input, validate_policy_json, ArchiveEvidenceFileEntry,
+    CapabilityPayloadChangeInput, ChangeStatus, LifecycleLayout, Policy,
+};
+use serde_json::{json, Value};
 
 use crate::determinism::{
     determinism_surfaces_from_policy, replay_cases_from_policy, replay_groups_from_policy,
 };
 use crate::nickel_export_boundary::export_json_dual_run;
 use crate::support::{
-    default_policy_path, has_flag, load_policy_file, print_json, read_option,
-    reject_positional_arguments, reject_unknown_options, reject_unknown_options_with_flags,
+    default_policy_path, detect_layout, has_flag, load_policy_file, path_string, print_json,
+    read_option, read_string_option, reject_positional_arguments, reject_unknown_options,
+    reject_unknown_options_with_flags, scan_repo, CapabilityRoot, CapabilityRootKind, SourceReader,
 };
 
 const MAX_POLICY_OUTPUT_BYTES: u64 = 16 * 1024 * 1024;
 const GENERATED_POLICY_RELATIVE_PATH: &str = "cairn-policy/generated/cairn-policy.json";
 
 pub(crate) fn run_policy(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    if args.first().map(String::as_str) == Some("export") {
-        let rest = args.into_iter().skip(1).collect::<Vec<_>>();
-        reject_unknown_options_with_flags(&rest, &["--source", "--output"], &["--check"])?;
-        return run_policy_export(rest);
+    match args.first().map(String::as_str) {
+        Some("export") => {
+            let rest = args.into_iter().skip(1).collect::<Vec<_>>();
+            reject_unknown_options_with_flags(&rest, &["--source", "--output"], &["--check"])?;
+            return run_policy_export(rest);
+        }
+        Some("slices") => {
+            let rest = args.into_iter().skip(1).collect::<Vec<_>>();
+            reject_unknown_options(&rest, &["--policy"])?;
+            reject_positional_arguments(&rest)?;
+            return run_policy_slices(rest);
+        }
+        Some("compat") => {
+            let rest = args.into_iter().skip(1).collect::<Vec<_>>();
+            reject_unknown_options(&rest, &["--policy"])?;
+            reject_positional_arguments(&rest)?;
+            return run_policy_compat(rest);
+        }
+        Some("check-budgets") => {
+            let rest = args.into_iter().skip(1).collect::<Vec<_>>();
+            reject_unknown_options(
+                &rest,
+                &[
+                    "--root",
+                    "--policy",
+                    "--max-archive-bytes",
+                    "--max-cross-repo-targets",
+                ],
+            )?;
+            reject_positional_arguments(&rest)?;
+            return run_policy_check_budgets(rest);
+        }
+        _ => {}
     }
     reject_unknown_options(&args, &["--policy"])?;
     reject_positional_arguments(&args)?;
     let policy_path = read_option(args, "--policy", default_policy_path());
     let policy = load_policy_file(policy_path)?;
     print_json(policy.raw)
+}
+
+fn read_raw_policy_json(path: &Path) -> Result<Value, Box<dyn Error>> {
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let leaf = path.file_name().ok_or("policy path has no file name")?;
+    let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?;
+    let bytes = capability
+        .read_bounded(Path::new(leaf), MAX_POLICY_OUTPUT_BYTES)
+        .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?;
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|source| format!("failed to parse policy {}: {source}", path.display()))?;
+    Ok(value)
+}
+
+fn run_policy_slices(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let policy_path = read_option(args, "--policy", default_policy_path());
+    let raw = read_raw_policy_json(&policy_path)?;
+    if !raw.is_object() {
+        return Err(format!(
+            "failed to slice policy {}: policy root must be a JSON object",
+            policy_path.display()
+        )
+        .into());
+    }
+    let digests = compute_policy_slice_digests(&raw);
+    print_json(serde_json::to_value(digests)?)
+}
+
+fn run_policy_compat(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let policy_path = read_option(args, "--policy", default_policy_path());
+    let raw = read_raw_policy_json(&policy_path)?;
+    let report = evaluate_policy_compatibility(&raw, env!("CARGO_PKG_VERSION"));
+    print_json(serde_json::to_value(report)?)
+}
+
+fn parse_u64_option(args: &[String], name: &str) -> Result<Option<u64>, Box<dyn Error>> {
+    let Some(raw) = read_string_option(args, name) else {
+        return Ok(None);
+    };
+    let parsed = raw
+        .parse::<u64>()
+        .map_err(|_| format!("{name} requires a non-negative integer"))?;
+    Ok(Some(parsed))
+}
+
+fn parse_usize_option(args: &[String], name: &str) -> Result<Option<usize>, Box<dyn Error>> {
+    let Some(raw) = read_string_option(args, name) else {
+        return Ok(None);
+    };
+    let parsed = raw
+        .parse::<usize>()
+        .map_err(|_| format!("{name} requires a non-negative integer"))?;
+    Ok(Some(parsed))
+}
+
+fn run_policy_check_budgets(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let root = read_option(args.clone(), "--root", ".");
+    if !root.is_dir() {
+        return Err(format!("root path does not exist: {}", root.display()).into());
+    }
+    let max_archive_bytes_override = parse_u64_option(&args, "--max-archive-bytes")?;
+    let max_cross_repo_targets_override = parse_usize_option(&args, "--max-cross-repo-targets")?;
+    let selected_policy = crate::project_policy::load(&root, &args)?;
+    let policy = selected_policy.policy;
+
+    let mut cap_policy = policy.capability_payload_budget.clone();
+    if let Some(limit) = max_cross_repo_targets_override {
+        cap_policy.max_cross_repo_targets = limit;
+        cap_policy.enabled = true;
+    }
+
+    let mut evidence_policy = policy.evidence_size_budget.clone();
+    if let Some(limit) = max_archive_bytes_override {
+        evidence_policy.max_archive_bytes = limit;
+        evidence_policy.enabled = true;
+    }
+
+    let selected = detect_layout(&root);
+    let status = scan_repo(root.clone(), selected.layout)?;
+    let cap_inputs = collect_capability_payload_inputs(&root, selected.layout, &status.changes)?;
+    let cap_report = evaluate_capability_payload_budget(&cap_policy, &cap_inputs);
+
+    let archive_entries = collect_archive_evidence_entries(&root, selected.layout)?;
+    let evidence_report = evaluate_evidence_size_budget(&evidence_policy, &archive_entries);
+
+    let passed = cap_report.passed && evidence_report.passed;
+    let output = json!({
+        "schema": "cairn.policy-budget-check.v1",
+        "root": path_string(&root),
+        "policy": policy.name,
+        "passed": passed,
+        "capability_payload_budget": cap_report,
+        "evidence_size_budget": evidence_report,
+        "nix_source_filter": evidence_report.nix_source_filter,
+    });
+    print_json(output)?;
+    if !passed {
+        return Err("policy budget check failed".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn collect_capability_payload_inputs(
+    root: &Path,
+    layout: LifecycleLayout,
+    changes: &[ChangeStatus],
+) -> Result<Vec<CapabilityPayloadChangeInput>, Box<dyn Error>> {
+    let mut reader = SourceReader::open(root)?;
+    let changes_root = PathBuf::from(changes_dir(layout));
+    let mut inputs = Vec::with_capacity(changes.len());
+    for change in changes {
+        let change_dir = changes_root.join(&change.name);
+        let proposal = read_optional_source_text(&mut reader, &change_dir.join("proposal.md"))?;
+        let design = read_optional_source_text(&mut reader, &change_dir.join("design.md"))?;
+        let metadata_raw =
+            read_optional_source_text(&mut reader, &change_dir.join("metadata.json"))?
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        inputs.push(extract_capability_payload_change_input(
+            change,
+            proposal.as_deref(),
+            design.as_deref(),
+            metadata_raw.as_ref(),
+        ));
+    }
+    Ok(inputs)
+}
+
+pub(crate) fn capability_payload_budget_errors(
+    root: &Path,
+    layout: LifecycleLayout,
+    changes: &[ChangeStatus],
+    policy: &cairn_core::Policy,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    if !policy.capability_payload_budget.enabled {
+        return Ok(Vec::new());
+    }
+    let inputs = collect_capability_payload_inputs(root, layout, changes)?;
+    let report = evaluate_capability_payload_budget(&policy.capability_payload_budget, &inputs);
+    Ok(report.errors)
+}
+
+fn read_optional_source_text(
+    reader: &mut SourceReader,
+    relative: &Path,
+) -> Result<Option<String>, Box<dyn Error>> {
+    match reader.read_to_string(relative) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn collect_archive_evidence_entries(
+    root: &Path,
+    layout: LifecycleLayout,
+) -> Result<Vec<ArchiveEvidenceFileEntry>, Box<dyn Error>> {
+    let archive_rel = PathBuf::from(archive_dir(layout));
+    let mut reader = SourceReader::open(root)?;
+    let mut dirs = vec![archive_rel];
+    let mut entries = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        let dir_entries = match reader.entries(&dir) {
+            Ok(found) => found,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in dir_entries {
+            let relative = dir.join(entry.file_name());
+            if entry.file_type().is_dir() {
+                dirs.push(relative);
+            } else if entry.file_type().is_file() {
+                let metadata = reader.metadata(&relative)?;
+                entries.push(ArchiveEvidenceFileEntry {
+                    relative_path: path_string(&relative),
+                    byte_size: metadata.len(),
+                });
+            }
+        }
+    }
+    entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    Ok(entries)
 }
 
 fn read_existing_policy_output(path: &Path) -> Result<String, Box<dyn Error>> {

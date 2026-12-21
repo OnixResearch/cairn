@@ -57,6 +57,16 @@ pub(crate) fn run_workflow(
                 request.policy.as_deref(),
             )?
         }
+        WorkflowRequestKind::LatticeDag {
+            change,
+            out,
+            execute,
+        } => crate::active_loop::run_workflow_lattice_dag(
+            &request.root,
+            change,
+            out.as_deref(),
+            *execute,
+        )?,
     };
     print_json(value)
 }

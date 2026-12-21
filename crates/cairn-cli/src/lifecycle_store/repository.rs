@@ -87,8 +87,14 @@ pub(super) fn build_setup_material(
     let Some(identity) = admission.identity else {
         return Err(admission.diagnostics);
     };
-    let mut projection_bytes = serde_json::to_vec_pretty(&projection)
-        .expect("lifecycle-store projection serialization is infallible");
+    let mut projection_bytes = serde_json::to_vec_pretty(&projection).map_err(|error| {
+        vec![diagnostic(
+            DIAGNOSTIC_IDENTITY_INVALID,
+            "projection",
+            store_id,
+            &format!("lifecycle-store projection serialization failed: {error}"),
+        )]
+    })?;
     projection_bytes.push(b'\n');
     Ok(StoreSetupMaterial {
         source_bytes,
@@ -388,7 +394,7 @@ let StoreIdentitySource = {{\n\
 }
 
 fn nickel_string(value: &str) -> String {
-    serde_json::to_string(value).expect("safe lifecycle-store text serializes")
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
 }
 
 fn normalize_existing_directory(path: &Path) -> Result<PathBuf, LifecycleStoreDiagnostic> {

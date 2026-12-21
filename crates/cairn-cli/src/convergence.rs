@@ -10,13 +10,16 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use cairn_core::assurance_targets::ISSUE_UNKNOWN_SCHEMA as ADMISSION_UNKNOWN_SCHEMA;
+use cairn_advisory::assurance_targets::ISSUE_UNKNOWN_SCHEMA as ADMISSION_UNKNOWN_SCHEMA;
+use cairn_advisory::{
+    admit_generated_sources, admit_producer_job, admit_targets, parse_assurance_targets_policy,
+    AssuranceTargetIssue, AssuranceTargetsPolicy, BytesFacts, ContractCaseFacts,
+    ConvergenceRequest, FileFacts, GeneratedSources, HandoffFacts, ProducerOutputFacts,
+    TargetsFile, CONVERGENCE_RECEIPT_SCHEMA_V1,
+};
 use cairn_core::{
-    admit_generated_sources, admit_producer_job, admit_targets, blake3_hex, canonical_json,
-    parse_assurance_targets_policy, parse_content_bound_requirement_registry_value,
-    verify_content_bound_requirement_registry, AssuranceTargetIssue, AssuranceTargetsPolicy,
-    BytesFacts, ContractCaseFacts, ConvergenceRequest, FileFacts, GeneratedSources, HandoffFacts,
-    ProducerOutputFacts, TargetsFile, CONVERGENCE_RECEIPT_SCHEMA_V1,
+    blake3_hex, canonical_json, parse_content_bound_requirement_registry_value,
+    verify_content_bound_requirement_registry,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -662,7 +665,7 @@ fn inspect(case_path: &Path, root_path: &Path, policy_bytes: &[u8]) -> Result<Va
         trusted_builder_keys: case.trusted_builder_keys.clone(),
         contracts,
     };
-    Ok(cairn_core::convergence::evaluate_convergence(&request))
+    Ok(cairn_advisory::convergence::evaluate_convergence(&request))
 }
 
 /// Inspect one convergence case with the policy the caller selects.

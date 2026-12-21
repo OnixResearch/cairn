@@ -64,11 +64,11 @@ fn named_options<'a>(
         return Err("check-evidence plan requires named input pairs".into());
     }
     let mut options = BTreeMap::new();
-    for pair in args.chunks_exact(2) {
-        if !allowed.contains(&pair[0].as_str())
-            || pair[1].is_empty()
-            || pair[1].starts_with("--")
-            || options.insert(pair[0].as_str(), pair[1].as_str()).is_some()
+    for [flag, value] in args.as_chunks::<2>().0 {
+        if !allowed.contains(&flag.as_str())
+            || value.is_empty()
+            || value.starts_with("--")
+            || options.insert(flag.as_str(), value.as_str()).is_some()
         {
             return Err(
                 "check-evidence plan rejected an unknown, empty, or repeated option".into(),

@@ -1,4 +1,91 @@
 use preserves::value::{self, packed::PackedWriter};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::ops::Deref;
+
+/// Validated lowercase 64-character hexadecimal BLAKE3 digest.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Blake3Hex(String);
+
+impl Blake3Hex {
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        Self(blake3_hex(bytes))
+    }
+
+    pub fn parse(value: impl Into<String>) -> Result<Self, String> {
+        let raw = value.into();
+        if content_identity_core::is_blake3_hex(&raw) {
+            Ok(Self(raw))
+        } else {
+            Err(format!("invalid lowercase 64-hex BLAKE3 digest: `{raw}`"))
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Blake3Hex {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(value)
+    }
+}
+
+impl From<Blake3Hex> for String {
+    fn from(value: Blake3Hex) -> Self {
+        value.0
+    }
+}
+
+impl Deref for Blake3Hex {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Blake3Hex {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Blake3Hex {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl PartialEq<str> for Blake3Hex {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for Blake3Hex {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<String> for Blake3Hex {
+    fn eq(&self, other: &String) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<Blake3Hex> for String {
+    fn eq(&self, other: &Blake3Hex) -> bool {
+        *self == other.0
+    }
+}
 
 // r[impl cairn.supersede.blake3_receipts] r[impl cairn.supersede.blake3_receipts.canonical]
 // r[impl cairn.supersede.blake3_receipts.gate] r[impl cairn.supersede.blake3_receipts.lifecycle_plans]

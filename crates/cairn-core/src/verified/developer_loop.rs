@@ -197,9 +197,11 @@ pub fn developer_loop_cache_key(input: &DeveloperLoopCacheKeyInput<'_>) -> Strin
         match key.as_str() {
             "profile" => selected.push(serde_json::json!(input.profile_id)),
             "subject" => selected.push(serde_json::json!(input.subject_hash)),
-            "dependency" => selected.push(serde_json::json!(
-                input.dependencies.iter().cloned().collect::<Vec<_>>()
-            )),
+            "dependency" => selected.push(serde_json::json!(input
+                .dependencies
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>())),
             "target" => selected.push(serde_json::json!(input.target)),
             "toolchain" => selected.push(serde_json::json!(input.toolchain)),
             "policy" => selected.push(serde_json::json!(input.policy_hash)),
@@ -1131,11 +1133,9 @@ mod tests {
         let mut invalid = policy();
         invalid.profiles[0].checks.push("unknown-check".to_string());
         let issues = admit_developer_loop_policy(invalid).expect_err("must reject");
-        assert!(
-            issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.profile.form")
-        );
+        assert!(issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.profile.form"));
     }
 
     #[test]
@@ -1153,12 +1153,10 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(
-            summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.posture.overclaim")
-        );
+        assert!(summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.posture.overclaim"));
     }
 
     #[test]
@@ -1197,12 +1195,10 @@ mod tests {
                 &value,
             );
             assert!(!summary.valid);
-            assert!(
-                summary
-                    .issues
-                    .iter()
-                    .any(|issue| issue.code == "developer_loop.receipt.schema")
-            );
+            assert!(summary
+                .issues
+                .iter()
+                .any(|issue| issue.code == "developer_loop.receipt.schema"));
         }
     }
 
@@ -1224,18 +1220,14 @@ mod tests {
         );
         assert!(!summary.valid);
         assert!(!summary.budget_met);
-        assert!(
-            summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.subject.stale")
-        );
-        assert!(
-            summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.budget.over")
-        );
+        assert!(summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.subject.stale"));
+        assert!(summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.budget.over"));
     }
 
     #[test]
@@ -1254,12 +1246,10 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(
-            summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.cache.incomplete")
-        );
+        assert!(summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.cache.incomplete"));
     }
 
     #[test]
@@ -1277,12 +1267,10 @@ mod tests {
             &std::collections::BTreeSet::new(),
             &value,
         );
-        assert!(
-            summary
-                .issues
-                .iter()
-                .any(|issue| issue.code == "developer_loop.diagnostics.unsafe")
-        );
+        assert!(summary
+            .issues
+            .iter()
+            .any(|issue| issue.code == "developer_loop.diagnostics.unsafe"));
     }
 
     #[test]

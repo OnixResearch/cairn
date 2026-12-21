@@ -69,7 +69,7 @@ fn resolve_target(
     target: &[u8],
     limits: crate::TreeLimits,
 ) -> Result<crate::RelativePath, crate::BlockerKind> {
-    debug_assert!(!link.components().is_empty());
+    debug_assert_ne!(link.components().len(), 0);
     debug_assert!(limits.depth() > 0);
     validate_target_bytes(target, limits)?;
     let component_count = link

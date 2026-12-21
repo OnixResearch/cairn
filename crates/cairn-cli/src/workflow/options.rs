@@ -4,11 +4,23 @@ const ROOT_FLAG: &str = "--root";
 const POLICY_FLAG: &str = "--policy";
 const SCHEMA_FLAG: &str = "--schema";
 const CHANGE_FLAG: &str = "--change";
+const OUT_FLAG: &str = "--out";
+const EXECUTE_FLAG: &str = "--execute";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum WorkflowRequestKind {
-    Status { change: String },
-    Instructions { change: String, artifact: String },
+    Status {
+        change: String,
+    },
+    Instructions {
+        change: String,
+        artifact: String,
+    },
+    LatticeDag {
+        change: String,
+        out: Option<PathBuf>,
+        execute: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,12 +36,77 @@ pub(super) fn parse_workflow_request(args: &[String]) -> Result<WorkflowRequest,
     let subcommand = values
         .next()
         .map(String::as_str)
-        .ok_or("workflow requires status or instructions")?;
+        .ok_or("workflow requires status, instructions, or lattice-dag")?;
     match subcommand {
         "status" => parse_status_request(&mut values),
         "instructions" => parse_instructions_request(&mut values),
+        "lattice-dag" => parse_lattice_dag_request(&mut values),
         unknown => Err(format!("unknown workflow subcommand: {unknown}").into()),
     }
+}
+
+fn parse_lattice_dag_request<'a>(
+    values: &mut impl Iterator<Item = &'a String>,
+) -> Result<WorkflowRequest, Box<dyn Error>> {
+    let mut change: Option<String> = None;
+    let mut root = PathBuf::from(".");
+    let mut out: Option<PathBuf> = None;
+    let mut execute = false;
+    let mut saw_root = false;
+
+    while let Some(arg) = values.next() {
+        match arg.as_str() {
+            ROOT_FLAG => {
+                let val = values
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.starts_with('-'))
+                    .ok_or("workflow argument --root requires a value")?;
+                if saw_root {
+                    return Err("duplicate workflow argument: --root".into());
+                }
+                saw_root = true;
+                root = PathBuf::from(val);
+            }
+            OUT_FLAG => {
+                let val = values
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.starts_with('-'))
+                    .ok_or("workflow argument --out requires a value")?;
+                if out.replace(PathBuf::from(val)).is_some() {
+                    return Err("duplicate workflow argument: --out".into());
+                }
+            }
+            EXECUTE_FLAG => {
+                if execute {
+                    return Err("duplicate workflow argument: --execute".into());
+                }
+                execute = true;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown workflow argument: {other}").into());
+            }
+            positional => {
+                if positional.is_empty() {
+                    return Err("workflow lattice-dag requires a change name".into());
+                }
+                if change.replace(positional.to_string()).is_some() {
+                    return Err(format!("unexpected workflow argument: {positional}").into());
+                }
+            }
+        }
+    }
+
+    let change = change.ok_or("workflow lattice-dag requires a change name")?;
+    Ok(WorkflowRequest {
+        kind: WorkflowRequestKind::LatticeDag {
+            change,
+            out,
+            execute,
+        },
+        root,
+        policy: None,
+        schema: None,
+    })
 }
 
 fn parse_status_request<'a>(

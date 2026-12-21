@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::MetadataExt;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,8 +114,7 @@ pub(super) fn finish_plan(
     };
     manifest.validate_for(&declaration)?;
     let selection_bytes = serde_json::to_vec(&declaration)?;
-    let metadata = root.try_clone()?.into_std_file().metadata()?;
-    record["root_identity"] = json!({"device": metadata.dev(), "inode": metadata.ino()});
+    record["root_identity"] = root_identity_json(root)?;
     record["prior_selection"] = json!(prior.map(|prior| &prior.selection_identity));
     record["complete_manifest"] = json!(BootstrapIdentity::from_bytes(&complete_bytes));
     record["selection"] = json!(BootstrapIdentity::from_bytes(&selection_bytes));
@@ -135,6 +133,20 @@ pub(super) fn finish_plan(
             bytes: selection_bytes,
         },
     })
+}
+
+fn root_identity_json(root: &Dir) -> Result<serde_json::Value, Box<dyn Error>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = root.try_clone()?.into_std_file().metadata()?;
+        Ok(json!({"device": metadata.dev(), "inode": metadata.ino()}))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = root.try_clone()?.into_std_file().metadata()?;
+        Ok(json!({"device": 0_u64, "inode": 0_u64}))
+    }
 }
 
 pub(super) fn inspect(

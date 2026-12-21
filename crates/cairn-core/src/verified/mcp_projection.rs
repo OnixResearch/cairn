@@ -211,7 +211,7 @@ impl ResponsePolicy {
         if !out.ends_with(": ") {
             out.push_str("; ");
         }
-        write!(out, "{label}={value}").expect("writing to String cannot fail");
+        let _ = write!(out, "{label}={value}");
     }
 
     fn closed(&self, out: &mut String, label: &str, value: &Value, admitted: &[String]) -> bool {
@@ -253,7 +253,7 @@ impl ResponsePolicy {
             if !out.ends_with(": ") {
                 out.push_str("; ");
             }
-            write!(out, "{label}={max}+ (omitted)").expect("writing to String cannot fail");
+            let _ = write!(out, "{label}={max}+ (omitted)");
         } else {
             Self::field(out, label, number);
         }

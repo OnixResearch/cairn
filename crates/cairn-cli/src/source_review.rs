@@ -127,7 +127,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 return Err("source-review approval threshold insufficient".into());
             }
         }
-        _ => unreachable!("command checked above"),
+        other => return Err(format!("unsupported source-review command: {other}").into()),
     }
     Ok(())
 }

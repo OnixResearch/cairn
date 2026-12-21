@@ -858,9 +858,9 @@ fn derive_source_delta(
     deleted.retain(|path| !renamed_deleted.contains(path));
 
     for path in deleted {
-        let before_member = before_members
-            .get(&path)
-            .expect("path from before map exists");
+        let Some(before_member) = before_members.get(&path) else {
+            continue;
+        };
         changes.push(VerificationSourceChange {
             path,
             kind: VerificationSourceChangeKind::Deleted,
@@ -870,9 +870,9 @@ fn derive_source_delta(
         });
     }
     for path in added {
-        let after_member = after_members
-            .get(&path)
-            .expect("path from after map exists");
+        let Some(after_member) = after_members.get(&path) else {
+            continue;
+        };
         changes.push(VerificationSourceChange {
             path,
             kind: VerificationSourceChangeKind::Added,
@@ -881,14 +881,10 @@ fn derive_source_delta(
             counterpart_path: None,
         });
     }
-    for path in before_members
-        .keys()
-        .filter(|path| after_members.contains_key(*path))
-    {
-        let before_member = before_members
-            .get(path)
-            .expect("path from before map exists");
-        let after_member = after_members.get(path).expect("path from after map exists");
+    for (path, before_member) in &before_members {
+        let Some(after_member) = after_members.get(path) else {
+            continue;
+        };
         if before_member.content_blake3 != after_member.content_blake3 {
             changes.push(VerificationSourceChange {
                 path: path.clone(),

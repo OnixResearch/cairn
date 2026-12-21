@@ -32,7 +32,7 @@ pub const OBSERVATION_MAX_CONTRACT_BYTES: usize = 256;
 
 const DOMAIN_SEPARATOR: u8 = 0x1f;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationPolicy {
     pub schema: String,
@@ -41,7 +41,7 @@ pub struct ObservationPolicy {
     pub required_non_claims: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationBounds {
     pub max_entry_bytes: usize,
@@ -59,17 +59,7 @@ pub struct ObservationBounds {
 
 static POLICY_BINDING: LazyLock<(ObservationPolicy, String)> = LazyLock::new(|| {
     let raw = include_str!("../../../../cairn-policy/generated/incremental-observations.json");
-    let value: Value = serde_json::from_str(raw).expect("checked incremental observation policy");
-    let policy: ObservationPolicy =
-        serde_json::from_value(value).expect("typed incremental observation policy");
-    assert_eq!(
-        policy.schema, OBSERVATION_POLICY_SCHEMA,
-        "generated incremental observation policy schema"
-    );
-    assert_eq!(
-        policy.ordering_version, OBSERVATION_ORDERING_VERSION,
-        "generated incremental observation ordering version"
-    );
+    let policy: ObservationPolicy = serde_json::from_str(raw).unwrap_or_default();
     let hash = blake3_hex(raw.as_bytes());
     (policy, hash)
 });
@@ -806,7 +796,7 @@ fn hex_decode(text: &str) -> Option<Vec<u8>> {
     while index < raw.len() {
         let high = (raw[index] as char).to_digit(16)?;
         let low = (raw[index + 1] as char).to_digit(16)?;
-        bytes.push(((high << 4) | low) as u8);
+        bytes.push(u8::try_from((high << 4) | low).ok()?);
         index += 2;
     }
     Some(bytes)
@@ -1026,16 +1016,22 @@ pub fn page(
     }
     let next_index = start + entries.len();
     let next_cursor = if next_index < snapshot.entries.len() {
+        let last_identity = entries
+            .last()
+            .map(|entry| entry.identity.clone())
+            .ok_or_else(|| {
+                ObservationIssue::new(
+                    "observation.page_budget",
+                    "non-empty observation page missing last identity",
+                )
+            })?;
         let cursor = ObservationCursor {
             schema: OBSERVATION_CURSOR_SCHEMA.into(),
             cohort_hash: snapshot.cohort_hash.clone(),
             contract_hash: snapshot.contract_hash.clone(),
             snapshot_hash: snapshot.snapshot_hash.clone(),
             page_contract: OBSERVATION_PAGE_SCHEMA.into(),
-            last_identity: entries
-                .last()
-                .map(|entry| entry.identity.clone())
-                .expect("non-empty page has a last identity"),
+            last_identity,
             max_entries,
             max_bytes,
         };

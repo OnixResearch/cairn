@@ -271,7 +271,7 @@ fn run_decision(args: &[String], decision: &str) -> Result<(), Box<dyn Error>> {
             successor: read_string_option(args, "--successor")
                 .ok_or("supersede requires --successor")?,
         }],
-        _ => unreachable!(),
+        other => return Err(format!("unsupported policy-exception decision: {other}").into()),
     };
     let receipt = match decision {
         "approve" => "cairn.policy-exception-approve-receipt.v1",
@@ -280,7 +280,7 @@ fn run_decision(args: &[String], decision: &str) -> Result<(), Box<dyn Error>> {
         "expire" => "cairn.policy-exception-expire-receipt.v1",
         "close" => "cairn.policy-exception-close-receipt.v1",
         "supersede" => "cairn.policy-exception-supersede-receipt.v1",
-        _ => unreachable!(),
+        other => return Err(format!("unsupported policy-exception decision: {other}").into()),
     };
     mutate(args, actions, &actor, receipt)
 }

@@ -246,7 +246,7 @@ pub fn positive_release_run_ledger_fixture(expected_policy_hash: &str) -> serde_
         path: "target/release-run/validation.json".to_string(),
         blake3: fixture_hash('c'),
     });
-    let mut value = serde_json::to_value(ledger).expect("fixture serializes");
+    let mut value = serde_json::to_value(ledger).unwrap_or(serde_json::Value::Null);
     value["ledger_hash"] = serde_json::Value::String(release_run_ledger_hash(&value));
     value
 }

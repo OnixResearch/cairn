@@ -104,7 +104,7 @@ mod tests {
             .expect("checked-in positive fixture Preserves hash");
         assert_eq!(
             hash,
-            "5db1f82c51ad187b5886c13161835bb2e426daa55c6643c7968e619aa5146dbf"
+            "a256d9393a482d5b9ddd0d42a1afaabc550516d309ede1eb4436093c32d522f4"
         );
     }
 

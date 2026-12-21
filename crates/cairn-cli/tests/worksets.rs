@@ -183,7 +183,7 @@ fn create_list_show_and_remove_are_preview_first_and_preserve_members() -> Resul
             .as_array()
             .ok_or("member array")?
             .len(),
-        EXPECTED_MEMBER_COUNT as usize
+        usize::try_from(EXPECTED_MEMBER_COUNT)?
     );
 
     let remove_preview = successful_json(workset_command(&fixture, "remove").output()?)?;

@@ -385,13 +385,17 @@ fn run_decision(args: &[String], decision: &str) -> Result<(), Box<dyn Error>> {
             decision: "invalidate".to_string(),
             subject_root,
         }],
-        _ => unreachable!(),
+        other => {
+            return Err(format!("unsupported verification-obligation decision: {other}").into())
+        }
     };
     let receipt = match decision {
         "discharge" => "cairn.vo-discharge-receipt.v1",
         "reject" => "cairn.vo-reject-receipt.v1",
         "invalidate" => "cairn.vo-invalidate-receipt.v1",
-        _ => unreachable!(),
+        other => {
+            return Err(format!("unsupported verification-obligation decision: {other}").into())
+        }
     };
     mutate(args, actions, &actor, receipt)
 }

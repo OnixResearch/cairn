@@ -85,6 +85,12 @@ pub(crate) fn validation_with_policy(
                 .map(|blocker| format!("{change}: {blocker}")),
         );
     }
+    change_issues.extend(crate::policy::capability_payload_budget_errors(
+        &root,
+        selected.layout,
+        &status.changes,
+        policy,
+    )?);
     change_issues.extend(loaded_evidence.issues.iter().cloned());
     change_issues.sort();
     change_issues.dedup();
@@ -168,9 +174,10 @@ pub(crate) fn validation_with_policy(
         "layout": layout_name(selected.layout),
     });
     if !workflow_profiles.is_empty() || !profile_issues.is_empty() {
-        let object = receipt.as_object_mut().expect("validation receipt object");
-        object.insert("profile_issues".to_string(), json!(profile_issues));
-        object.insert("workflow_profiles".to_string(), json!(workflow_profiles));
+        if let Some(object) = receipt.as_object_mut() {
+            object.insert("profile_issues".to_string(), json!(profile_issues));
+            object.insert("workflow_profiles".to_string(), json!(workflow_profiles));
+        }
     }
     Ok(receipt)
 }

@@ -1156,3 +1156,289 @@ fn generated_policy_value() -> serde_json::Value {
     ))
     .expect("generated policy json")
 }
+
+#[test]
+fn policy_domain_slice_digests_are_stable_and_isolated() {
+    let base = generated_policy_value();
+    let baseline = compute_policy_slice_digests(&base);
+    assert!(
+        baseline.unknown_fields.is_empty(),
+        "{:?}",
+        baseline.unknown_fields
+    );
+    for slice in baseline.as_slice_list() {
+        assert_eq!(slice.blake3.len(), 64, "{}", slice.domain);
+        assert!(slice.field_count > 0, "{}", slice.domain);
+        assert!(slice.byte_size > 2, "{}", slice.domain);
+    }
+
+    // Re-hashing identical content yields identical digests.
+    let repeat = compute_policy_slice_digests(&base);
+    assert_eq!(baseline, repeat);
+
+    // Mutating an agent-domain field changes only the agent slice digest.
+    let mut mutated_agent = base.clone();
+    mutated_agent["agent_guidance_policy"]["known_operations"]
+        .as_array_mut()
+        .expect("known_operations array")
+        .push(serde_json::Value::String("slice-probe".to_string()));
+    let after_agent = compute_policy_slice_digests(&mutated_agent);
+    assert_ne!(after_agent.agent.blake3, baseline.agent.blake3);
+    assert_eq!(after_agent.core.blake3, baseline.core.blake3);
+    assert_eq!(
+        after_agent.traceability.blake3,
+        baseline.traceability.blake3
+    );
+    assert_eq!(after_agent.evidence.blake3, baseline.evidence.blake3);
+    assert_eq!(after_agent.collab.blake3, baseline.collab.blake3);
+    assert_eq!(after_agent.advisory.blake3, baseline.advisory.blake3);
+}
+
+#[test]
+fn ambient_annotations_and_annotation_drift_are_classified_into_known_slice() {
+    assert_eq!(policy_field_domain("ambient_annotations"), Some("evidence"));
+    assert_eq!(policy_field_domain("annotation_drift"), Some("evidence"));
+
+    let mut with_annotations = generated_policy_value();
+    with_annotations["ambient_annotations"] = serde_json::json!({
+        "version": 1,
+        "close": { "self_session": true, "fixed_requires_ref": true, "decisions": "declared-human" },
+        "max_line_bytes": 65536,
+        "max_log_bytes": 1048576,
+        "max_records": 4096,
+        "max_depth": 32
+    });
+    with_annotations["annotation_drift"] = serde_json::json!({
+        "version": 1,
+        "default_mode": "advisory",
+        "default_block_on": []
+    });
+
+    let baseline = compute_policy_slice_digests(&with_annotations);
+    assert!(
+        baseline.unknown_fields.is_empty(),
+        "ambient_annotations and annotation_drift must not be unknown: {:?}",
+        baseline.unknown_fields
+    );
+    assert!(baseline
+        .evidence
+        .fields
+        .contains(&"ambient_annotations".to_string()));
+    assert!(baseline
+        .evidence
+        .fields
+        .contains(&"annotation_drift".to_string()));
+
+    let mut mutated_ambient = with_annotations.clone();
+    mutated_ambient["ambient_annotations"]["max_records"] = serde_json::json!(2048);
+    let after_ambient = compute_policy_slice_digests(&mutated_ambient);
+    assert_ne!(after_ambient.evidence.blake3, baseline.evidence.blake3);
+    assert_eq!(after_ambient.core.blake3, baseline.core.blake3);
+
+    let mut mutated_drift = with_annotations;
+    mutated_drift["annotation_drift"]["default_mode"] = serde_json::json!("required");
+    let after_drift = compute_policy_slice_digests(&mutated_drift);
+    assert_ne!(after_drift.evidence.blake3, baseline.evidence.blake3);
+    assert_eq!(after_drift.core.blake3, baseline.core.blake3);
+}
+
+#[test]
+fn forward_compatible_unknown_section_and_version_skew_diagnostics() {
+    let mut with_unknown = generated_policy_value();
+    with_unknown["future_experimental_policy"] = serde_json::json!({ "enabled": true });
+
+    // Strict validation succeeds while ignoring unrecognized top-level section.
+    validate_policy_json(with_unknown.clone()).expect("unknown top-level field is tolerated");
+    let slices = compute_policy_slice_digests(&with_unknown);
+    assert_eq!(slices.unknown_fields, vec!["future_experimental_policy"]);
+
+    let report = evaluate_policy_compatibility(&with_unknown, "0.2.1");
+    assert!(report.compatible);
+    assert_eq!(report.status, "compatible-with-unknown-fields");
+    assert_eq!(
+        report.unknown_top_level_fields,
+        vec!["future_experimental_policy"]
+    );
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|msg| msg.contains("future_experimental_policy") && msg.contains("0.2.1")));
+
+    // Field set digest mismatch + unknown section yields actionable warning.
+    let mut with_digest_skew = with_unknown.clone();
+    with_digest_skew[POLICY_SCHEMA_METADATA_FIELD]["field_set_digest"] =
+        serde_json::Value::String("a".repeat(64));
+    let digest_report = evaluate_policy_compatibility(&with_digest_skew, "0.2.1");
+    assert!(digest_report.compatible);
+    assert!(digest_report.field_set_digest_mismatch);
+    assert_eq!(digest_report.status, "compatible-with-warning");
+    assert!(digest_report
+        .diagnostics
+        .iter()
+        .any(|msg| msg.contains("field_set_digest")));
+
+    // Newer schema_version fails closed with actionable skew diagnostic.
+    let mut newer_schema = with_unknown.clone();
+    newer_schema[POLICY_SCHEMA_METADATA_FIELD]["schema_version"] =
+        serde_json::Value::String("cairn.policy-schema.v2".to_string());
+    let skew_err = validate_policy_json(newer_schema.clone()).expect_err("newer schema fails");
+    let diag = policy_schema_compatibility_diagnostic(&newer_schema, &skew_err)
+        .expect("skew diagnostic available");
+    assert!(diag.contains("policy-schema-skew"), "{diag}");
+    assert!(diag.contains("cairn.policy-schema.v2"), "{diag}");
+    assert!(diag.contains("future_experimental_policy"), "{diag}");
+    assert!(diag.contains("upgrade_command="), "{diag}");
+    let skew_report = evaluate_policy_compatibility(&newer_schema, "0.2.1");
+    assert!(!skew_report.compatible);
+    assert!(skew_report.version_skew_detected);
+    assert_eq!(skew_report.status, "schema-skew");
+    assert!(skew_report.upgrade_command.is_some());
+
+    // Newer min_cairn_version fails closed with CLI version skew diagnostic.
+    let mut min_ver_skew = generated_policy_value();
+    min_ver_skew[POLICY_SCHEMA_METADATA_FIELD]["min_cairn_version"] =
+        serde_json::Value::String("99.0.0".to_string());
+    let min_report = evaluate_policy_compatibility(&min_ver_skew, "0.2.1");
+    assert!(!min_report.compatible);
+    assert!(min_report.version_skew_detected);
+    assert_eq!(min_report.min_cairn_version.as_deref(), Some("99.0.0"));
+    assert!(min_report
+        .diagnostics
+        .iter()
+        .any(|msg| msg.contains("99.0.0") && msg.contains("0.2.1")));
+
+    // Malformed known field still fails strict validation even when unknown fields exist.
+    let mut malformed_known = with_unknown;
+    malformed_known["steel_orchestration_policy"]["enabled"] =
+        serde_json::Value::String("not-a-bool".to_string());
+    assert!(validate_policy_json(malformed_known.clone()).is_err());
+    let malformed_report = evaluate_policy_compatibility(&malformed_known, "0.2.1");
+    assert!(!malformed_report.compatible);
+    assert_eq!(malformed_report.status, "malformed");
+    assert!(malformed_report.parse_error.is_some());
+}
+
+#[test]
+fn capability_payload_budget_enforces_opt_in_and_bypasses_single_repo() {
+    let default_policy = CapabilityPayloadBudgetPolicy::default();
+    assert!(!default_policy.enabled);
+
+    let missing_payload_multi = CapabilityPayloadChangeInput {
+        change_name: "cross-contract".to_string(),
+        cross_repo_targets: vec!["repo-a".to_string(), "repo-b".to_string()],
+        adds_plumbing_schema: true,
+        capability_payload: Some("TBD".to_string()),
+        scope_justification: None,
+    };
+    let single_repo = CapabilityPayloadChangeInput {
+        change_name: "local-bugfix".to_string(),
+        cross_repo_targets: Vec::new(),
+        adds_plumbing_schema: false,
+        capability_payload: None,
+        scope_justification: None,
+    };
+
+    // Default-off passes everything without triggering.
+    let off_report = evaluate_capability_payload_budget(
+        &default_policy,
+        &[missing_payload_multi.clone(), single_repo.clone()],
+    );
+    assert!(off_report.passed);
+    assert_eq!(off_report.triggered_changes, 0);
+
+    // Enabled: single-repo passes with zero ceremony; missing-payload multi-repo fails closed.
+    let enabled_policy = CapabilityPayloadBudgetPolicy {
+        enabled: true,
+        max_cross_repo_targets: 2,
+        enforcement: "error".to_string(),
+    };
+    let single_only =
+        evaluate_capability_payload_budget(&enabled_policy, std::slice::from_ref(&single_repo));
+    assert!(single_only.passed);
+    assert_eq!(single_only.triggered_changes, 0);
+    assert_eq!(single_only.bypassed_single_repo_changes, 1);
+
+    let fail_report =
+        evaluate_capability_payload_budget(&enabled_policy, &[missing_payload_multi, single_repo]);
+    assert!(!fail_report.passed);
+    assert_eq!(fail_report.triggered_changes, 1);
+    assert_eq!(fail_report.bypassed_single_repo_changes, 1);
+    assert!(fail_report.errors[0].contains("missing_capability_payload"));
+
+    // Over max_cross_repo_targets without Scope Justification fails; with both passes.
+    let over_targets_no_just = CapabilityPayloadChangeInput {
+        change_name: "three-repo".to_string(),
+        cross_repo_targets: vec![
+            "repo-a".to_string(),
+            "repo-b".to_string(),
+            "repo-c".to_string(),
+        ],
+        adds_plumbing_schema: false,
+        capability_payload: Some("Unblocks end-to-end typed trace index lookup".to_string()),
+        scope_justification: None,
+    };
+    let over_report = evaluate_capability_payload_budget(
+        &enabled_policy,
+        std::slice::from_ref(&over_targets_no_just),
+    );
+    assert!(!over_report.passed);
+    assert!(over_report.errors[0].contains("max_cross_repo_targets_exceeded"));
+
+    let mut compliant = over_targets_no_just;
+    compliant.scope_justification =
+        Some("Requires coordinated schema bump in upstream and consumer".to_string());
+    let pass_report = evaluate_capability_payload_budget(&enabled_policy, &[compliant]);
+    assert!(pass_report.passed);
+    assert!(pass_report.errors.is_empty());
+}
+
+#[test]
+fn evidence_size_budget_validates_limits_and_emits_nix_source_filter() {
+    let entries = vec![
+        ArchiveEvidenceFileEntry {
+            relative_path: ".cairn/archive/2026-01-01-a/proposal.md".to_string(),
+            byte_size: 400,
+        },
+        ArchiveEvidenceFileEntry {
+            relative_path: ".cairn/archive/2026-01-01-b/heavy.json".to_string(),
+            byte_size: 800,
+        },
+    ];
+
+    let default_policy = EvidenceSizeBudgetPolicy::default();
+    let off_report = evaluate_evidence_size_budget(&default_policy, &entries);
+    assert!(off_report.passed);
+    assert_eq!(off_report.total_archive_bytes, 1200);
+    assert_eq!(off_report.total_archive_files, 2);
+    assert_eq!(
+        off_report.nix_source_filter.excluded_prefixes,
+        vec![".cairn/archive"]
+    );
+    assert!(!off_report
+        .nix_source_filter
+        .allowed_paths
+        .iter()
+        .any(|p| p.starts_with(".cairn/archive")));
+    assert_eq!(off_report.nix_source_filter.allowlist_blake3.len(), 64);
+
+    let strict_policy = EvidenceSizeBudgetPolicy {
+        enabled: true,
+        max_archive_bytes: 1000,
+        max_file_bytes: 500,
+        max_archive_files: 1,
+        enforcement: "error".to_string(),
+        nix_source_filter_allowlist: vec![
+            "crates".to_string(),
+            ".cairn/archive/should-exclude".to_string(),
+            "Cargo.toml".to_string(),
+        ],
+    };
+    let fail_report = evaluate_evidence_size_budget(&strict_policy, &entries);
+    assert!(!fail_report.passed);
+    assert_eq!(fail_report.errors.len(), 3);
+    assert_eq!(fail_report.oversized_files.len(), 1);
+    assert_eq!(
+        fail_report.nix_source_filter.allowed_paths,
+        vec!["Cargo.toml", "crates"]
+    );
+}

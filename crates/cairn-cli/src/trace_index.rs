@@ -602,8 +602,8 @@ fn execute_comparison_cases(
                         )
                     }
                 };
-                if preparation.as_ref().is_some_and(|run| run.exit_code != 0) {
-                    preparation.expect("preparation run")
+                if let Some(failed_prep) = preparation.filter(|run| run.exit_code != 0) {
+                    failed_prep
                 } else {
                     let index = repository.join("target/trace-index.json");
                     let index_bytes = if case.execution.mode

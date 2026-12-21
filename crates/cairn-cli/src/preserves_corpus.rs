@@ -175,11 +175,11 @@ fn run_preserves_corpus_update(args: Vec<String>) -> Result<(), Box<dyn Error>> 
     let execute = has_flag(&args, "--execute");
     let (mut receipt, updated) = preserves_corpus_update_receipt(path.clone(), execute);
     let valid = receipt["valid"].as_bool().unwrap_or(false);
-    let should_write = valid && execute && updated.is_some();
-    if should_write {
-        let updated = updated.expect("updated corpus text exists when should_write");
-        fs::write(&path, updated)?;
-        receipt["mutated"] = json!(true);
+    if valid && execute {
+        if let Some(updated) = updated {
+            fs::write(&path, updated)?;
+            receipt["mutated"] = json!(true);
+        }
     }
     print_json(with_receipt_hash(receipt))?;
     if !valid {

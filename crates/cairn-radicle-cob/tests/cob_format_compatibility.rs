@@ -337,11 +337,12 @@ fn concurrent_signed_heads_resolve_without_losing_history() -> Result<(), Box<dy
     let stale_entry = delegate_operation
         .operation_id
         .parse::<radicle_cob::change::EntryId>()?;
-    let before_ref = repository.namespace_ref_target(&fixture.other, &TYPENAME, &object_id)?;
+    let type_name = TYPENAME.as_ref().expect("valid static COB type name");
+    let before_ref = repository.namespace_ref_target(&fixture.other, type_name, &object_id)?;
     let stale_update = <GitCobStore as radicle_cob::object::Storage>::update(
         &repository,
         &fixture.other,
-        &TYPENAME,
+        type_name,
         &object_id,
         &stale_entry,
     );
@@ -350,7 +351,7 @@ fn concurrent_signed_heads_resolve_without_losing_history() -> Result<(), Box<dy
         Err(GitCobStoreError::ReferenceDrift { .. })
     ));
     assert_eq!(
-        repository.namespace_ref_target(&fixture.other, &TYPENAME, &object_id)?,
+        repository.namespace_ref_target(&fixture.other, type_name, &object_id)?,
         before_ref
     );
 

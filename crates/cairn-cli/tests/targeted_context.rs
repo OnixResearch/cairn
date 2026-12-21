@@ -74,10 +74,12 @@ fn exact_unicode_crlf_requirement_and_mcp_parity() -> Result<(), Box<dyn Error>>
     let (ok, cli, stderr) = cli(&root, &args)?;
     assert!(ok, "{stderr}");
     assert_eq!(cli["selection"]["status"], "selected");
-    let start = cli["selection"]["span"]["start_byte"]
-        .as_u64()
-        .ok_or("start")? as usize;
-    let end = cli["selection"]["span"]["end_byte"].as_u64().ok_or("end")? as usize;
+    let start = usize::try_from(
+        cli["selection"]["span"]["start_byte"]
+            .as_u64()
+            .ok_or("start")?,
+    )?;
+    let end = usize::try_from(cli["selection"]["span"]["end_byte"].as_u64().ok_or("end")?)?;
     assert_eq!(
         cli["selection"]["text"],
         String::from_utf8(source.as_bytes()[start..end].to_vec())?

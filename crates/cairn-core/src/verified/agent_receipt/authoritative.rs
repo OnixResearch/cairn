@@ -957,7 +957,7 @@ fn non_claims() -> Vec<String> {
 }
 
 fn canonical_report_hash(report: &AgentAuthoritativeCompletionReport) -> String {
-    let mut value = serde_json::to_value(report).expect("authoritative report serializes");
+    let mut value = serde_json::to_value(report).unwrap_or(serde_json::Value::Null);
     if let Some(object) = value.as_object_mut() {
         object.remove("receipt_hash");
     }

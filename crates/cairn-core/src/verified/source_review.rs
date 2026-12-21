@@ -635,8 +635,8 @@ fn decode_hex<const N: usize>(value: &str) -> Result<[u8; N]> {
         }
     }
     let mut output = [0; N];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
-        output[index] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+    for (index, &[high_byte, low_byte]) in value.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        output[index] = (nibble(high_byte)? << 4) | nibble(low_byte)?;
     }
     Ok(output)
 }

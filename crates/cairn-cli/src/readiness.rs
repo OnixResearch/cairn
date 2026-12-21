@@ -19,89 +19,110 @@ use std::{
 };
 
 pub(crate) fn run_readiness(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let change = args
-        .first()
-        .filter(|change| !change.is_empty())
-        .ok_or("readiness requires a change")?;
-    let mut input = json!({"change": change});
-    let mut format = "json";
+    let mut change: Option<String> = None;
+    let mut input = json!({});
+    let mut format = String::from("json");
     let mut format_seen = false;
-    let mut view = "full";
+    let mut view = String::from("full");
     let mut view_seen = false;
-    let mut pairs = args[1..].chunks_exact(2);
-    for pair in &mut pairs {
-        if pair[1].is_empty() || pair[1].starts_with("--") {
-            return Err("readiness options require values".into());
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg.starts_with("--") {
+            let Some(val) = args.get(index + 1) else {
+                return Err("readiness options require values".into());
+            };
+            if val.is_empty() || val.starts_with("--") {
+                return Err("readiness options require values".into());
+            }
+            match arg.as_str() {
+                "--root" => {
+                    set_readiness_string(&mut input, "root", val)?;
+                }
+                "--policy" => {
+                    set_readiness_string(&mut input, "policy", val)?;
+                }
+                "--contract" => {
+                    set_readiness_string(&mut input, "contract", val)?;
+                }
+                "--results" => {
+                    set_readiness_string(&mut input, "results", val)?;
+                }
+                "--subject-hash" => {
+                    set_readiness_string(&mut input, "subject_hash", val)?;
+                }
+                "--cross-repo-evidence" => {
+                    if input.get("cross_repo_evidence").is_none() {
+                        input["cross_repo_evidence"] = json!([]);
+                    }
+                    input["cross_repo_evidence"]
+                        .as_array_mut()
+                        .ok_or("cross_repo_evidence must be an array")?
+                        .push(json!(val));
+                }
+                "--format" => {
+                    if format_seen {
+                        return Err("duplicate readiness option".into());
+                    }
+                    format_seen = true;
+                    format = val.clone();
+                }
+                "--view" => {
+                    if view_seen {
+                        return Err("duplicate readiness option".into());
+                    }
+                    view_seen = true;
+                    view = val.clone();
+                    input["view"] = json!(view);
+                }
+                "--max-bytes" | "--max-entries" => {
+                    let key = if arg == "--max-bytes" {
+                        "max_bytes"
+                    } else {
+                        "max_entries"
+                    };
+                    if input.get(key).is_some() {
+                        return Err("duplicate readiness option".into());
+                    }
+                    input[key] =
+                        json!(val.parse::<u64>().map_err(|_| "invalid readiness budget")?);
+                }
+                "--detail-kind" | "--detail-id" | "--expected-receipt" => {
+                    let key = match arg.as_str() {
+                        "--detail-kind" => "kind",
+                        "--detail-id" => "id",
+                        _ => "expected_receipt",
+                    };
+                    if input["detail"].get(key).is_some() {
+                        return Err("duplicate readiness option".into());
+                    }
+                    input["detail"][key] = json!(val);
+                }
+                unknown => {
+                    return Err(format!(
+                        "unknown readiness option {unknown} (usage: cairn readiness <change> [--root PATH] [--policy PATH])"
+                    )
+                    .into());
+                }
+            }
+            index += 2;
+        } else if arg.is_empty() {
+            return Err("readiness requires a change".into());
+        } else if change.is_none() {
+            change = Some(arg.clone());
+            index += 1;
+        } else {
+            return Err(format!(
+                "unexpected argument '{arg}' (usage: cairn readiness <change> [--root PATH] [--policy PATH])"
+            )
+            .into());
         }
-        let key = match pair[0].as_str() {
-            "--root" => "root",
-            "--policy" => "policy",
-            "--contract" => "contract",
-            "--results" => "results",
-            "--subject-hash" => "subject_hash",
-            "--cross-repo-evidence" => {
-                if input.get("cross_repo_evidence").is_none() {
-                    input["cross_repo_evidence"] = json!([]);
-                }
-                input["cross_repo_evidence"]
-                    .as_array_mut()
-                    .expect("array initialized")
-                    .push(json!(pair[1]));
-                continue;
-            }
-            "--format" => {
-                if format_seen {
-                    return Err("duplicate readiness option".into());
-                }
-                format_seen = true;
-                format = &pair[1];
-                continue;
-            }
-            "--view" => {
-                if view_seen {
-                    return Err("duplicate readiness option".into());
-                }
-                view_seen = true;
-                view = &pair[1];
-                input["view"] = json!(view);
-                continue;
-            }
-            "--max-bytes" | "--max-entries" => {
-                let key = if pair[0] == "--max-bytes" {
-                    "max_bytes"
-                } else {
-                    "max_entries"
-                };
-                if input.get(key).is_some() {
-                    return Err("duplicate readiness option".into());
-                }
-                input[key] = json!(pair[1]
-                    .parse::<u64>()
-                    .map_err(|_| "invalid readiness budget")?);
-                continue;
-            }
-            "--detail-kind" | "--detail-id" | "--expected-receipt" => {
-                let key = match pair[0].as_str() {
-                    "--detail-kind" => "kind",
-                    "--detail-id" => "id",
-                    _ => "expected_receipt",
-                };
-                if input["detail"].get(key).is_some() {
-                    return Err("duplicate readiness option".into());
-                }
-                input["detail"][key] = json!(pair[1]);
-                continue;
-            }
-            _ => return Err("unsupported readiness option (inspection cannot execute)".into()),
-        };
-        if input.get(key).is_some() {
-            return Err("duplicate readiness option".into());
-        }
-        input[key] = json!(pair[1]);
     }
-    if !pairs.remainder().is_empty()
-        || !matches!(format, "json" | "summary")
-        || !matches!(view, "full" | "agent")
+    let change = change.ok_or(
+        "readiness requires a change (usage: cairn readiness <change> [--root PATH] [--policy PATH])",
+    )?;
+    input["change"] = json!(change);
+    if !matches!(format.as_str(), "json" | "summary") || !matches!(view.as_str(), "full" | "agent")
     {
         return Err("invalid readiness options".into());
     }
@@ -142,6 +163,14 @@ pub(crate) fn run_readiness(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn set_readiness_string(input: &mut Value, key: &str, val: &str) -> Result<(), Box<dyn Error>> {
+    if input.get(key).is_some() {
+        return Err("duplicate readiness option".into());
+    }
+    input[key] = json!(val);
+    Ok(())
+}
+
 // r[impl cairn.unified_readiness.transport]
 // r[impl cairn.unified_readiness.boundary]
 pub(crate) fn readiness_value(input: &Value) -> Result<Value, Box<dyn Error>> {
@@ -171,12 +200,22 @@ pub(crate) fn readiness_value(input: &Value) -> Result<Value, Box<dyn Error>> {
         if view != "full" {
             return Err("readiness detail cannot combine with agent view".into());
         }
-        DetailKind::parse(object["kind"].as_str().unwrap())?;
-        let expected = object["expected_receipt"].as_str().unwrap();
+        let detail_kind_raw = object
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires kind")?;
+        DetailKind::parse(detail_kind_raw)?;
+        let expected = object
+            .get("expected_receipt")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires expected_receipt")?;
         if !content_identity_core::is_blake3_hex(expected) {
             return Err("invalid expected readiness receipt".into());
         }
-        let id = object["id"].as_str().unwrap();
+        let id = object
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires id")?;
         if id.len() > 64
             || !id
                 .bytes()
@@ -226,11 +265,23 @@ pub(crate) fn readiness_value(input: &Value) -> Result<Value, Box<dyn Error>> {
     };
     let report = fresh_readiness_report(source_input)?;
     if let Some(detail) = detail {
+        let kind_raw = detail
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires kind")?;
+        let id = detail
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires id")?;
+        let expected_receipt = detail
+            .get("expected_receipt")
+            .and_then(Value::as_str)
+            .ok_or("readiness detail requires expected_receipt")?;
         return Ok(readiness_detail(
             &report,
-            DetailKind::parse(detail["kind"].as_str().unwrap())?,
-            detail["id"].as_str().unwrap(),
-            detail["expected_receipt"].as_str().unwrap(),
+            DetailKind::parse(kind_raw)?,
+            id,
+            expected_receipt,
         )?);
     }
     if view == "agent" {
@@ -533,6 +584,16 @@ fn gather_once(
     };
     let probes =
         crate::probe::observe_gate_probes_with_budget(root, layout, change, &policy, Some(budget));
+    let drift = crate::annotate::observe_annotation_drift_for_change(
+        root,
+        change,
+        &policy,
+        Some(&profile.selection.profile_id),
+        None,
+        None,
+    );
+    let drift_enabled =
+        drift.mode != cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Off;
 
     let mut dependency_blockers = graph
         .as_ref()
@@ -548,32 +609,33 @@ fn gather_once(
     };
     let source_input =
         crate::plan_receipts::gate_input_json(layout, GateStage::Tasks, &policy, &gate_snapshot);
+    let mut evidence_obj = json!({
+        "profile": profile.profile_identity_hash, "probe": probes.binding, "dependencies": dependency_blockers,
+        "dependency_graph": graph.as_ref().ok().map(|graph| json!({
+            "nodes": graph.nodes.iter().map(crate::native::change_dependency_node_json).collect::<Vec<_>>(),
+            "edges": graph.edges.iter().map(crate::native::change_dependency_edge_json).collect::<Vec<_>>(),
+            "issues": graph.issues.iter().map(crate::native::change_dependency_issue_json).collect::<Vec<_>>(),
+            "drain_order": graph.drain_order,
+        })),
+        "completion": completion.as_ref().ok(), "completion_unavailable": completion.is_err(),
+        "cross_repo": cross.as_ref().map(|cross| cross.to_json()),
+        "metadata_input_hash": metadata.as_ref().ok().map(|(_, hash)| hash),
+        "external": external.as_ref().ok().map(|evidence| evidence.iter().map(|summary| json!({
+            "repo": summary.repo, "change": summary.change, "receipt_hash": summary.receipt_hash,
+            "policy_hash": summary.policy_hash, "subject_hash": summary.subject_hash,
+            "status": summary.status, "receipt_kind": summary.receipt_kind,
+            "artifact_ref": summary.artifact_ref, "diagnostic_summary": summary.diagnostic_summary,
+        })).collect::<Vec<_>>()),
+        "external_unavailable": external.is_err(),
+    });
+    if drift_enabled {
+        evidence_obj["annotation_drift"] = json!(drift);
+    }
     let scope = ReadinessScope {
         change: change.into(),
         policy_hash,
         source_hash: portable_json_hash(root, &source_input),
-        evidence_hash: portable_json_hash(
-            root,
-            &json!({
-                "profile": profile.profile_identity_hash, "probe": probes.binding, "dependencies": dependency_blockers,
-                "dependency_graph": graph.as_ref().ok().map(|graph| json!({
-                    "nodes": graph.nodes.iter().map(crate::native::change_dependency_node_json).collect::<Vec<_>>(),
-                    "edges": graph.edges.iter().map(crate::native::change_dependency_edge_json).collect::<Vec<_>>(),
-                    "issues": graph.issues.iter().map(crate::native::change_dependency_issue_json).collect::<Vec<_>>(),
-                    "drain_order": graph.drain_order,
-                })),
-                "completion": completion.as_ref().ok(), "completion_unavailable": completion.is_err(),
-                "cross_repo": cross.as_ref().map(|cross| cross.to_json()),
-                "metadata_input_hash": metadata.as_ref().ok().map(|(_, hash)| hash),
-                "external": external.as_ref().ok().map(|evidence| evidence.iter().map(|summary| json!({
-                    "repo": summary.repo, "change": summary.change, "receipt_hash": summary.receipt_hash,
-                    "policy_hash": summary.policy_hash, "subject_hash": summary.subject_hash,
-                    "status": summary.status, "receipt_kind": summary.receipt_kind,
-                    "artifact_ref": summary.artifact_ref, "diagnostic_summary": summary.diagnostic_summary,
-                })).collect::<Vec<_>>()),
-                "external_unavailable": external.is_err(),
-            }),
-        ),
+        evidence_hash: portable_json_hash(root, &evidence_obj),
     };
     let mut artifacts = readiness_artifacts(&scope, &profile.report);
     readiness_profile_causes(
@@ -586,23 +648,43 @@ fn gather_once(
     let mut observations = vec![artifacts];
     for stage in [GateStage::Proposal, GateStage::Design, GateStage::Tasks] {
         let report = profile.gate_report(&gate_snapshot, stage, &policy);
-        let report = finalize_gate_report(
-            report,
-            if stage == GateStage::Tasks {
-                probes.issues.clone()
-            } else {
-                Vec::new()
-            },
-        );
-        observations.push(readiness_gate_with_external_causes(
-            &scope,
-            &report,
-            if stage == GateStage::Tasks {
-                &probes.readiness_causes
-            } else {
-                &[]
-            },
-        ));
+        let mut extra_issues = if stage == GateStage::Tasks {
+            probes.issues.clone()
+        } else {
+            Vec::new()
+        };
+        let mut extra_causes = if stage == GateStage::Tasks {
+            probes.readiness_causes.clone()
+        } else {
+            Vec::new()
+        };
+        if stage == GateStage::Tasks
+            && drift.mode
+                == cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Required
+            && !drift.passed
+        {
+            for msg in &drift.issues {
+                extra_issues.push(cairn_core::GateIssue {
+                    code: "annotation_drift.blocked".to_string(),
+                    message: msg.clone(),
+                    scope: policy.gate_finding_scope.clone(),
+                    promoted: policy.gate_finding_promoted.clone(),
+                });
+            }
+            for cause in &drift.causes {
+                extra_causes.push(cairn_core::verified::readiness::readiness_cause(
+                    "annotation_drift.blocked",
+                    &cause.target,
+                    &cause.message,
+                ));
+            }
+        }
+        let report = finalize_gate_report(report, extra_issues);
+        let mut obs = readiness_gate_with_external_causes(&scope, &report, &extra_causes);
+        if stage == GateStage::Tasks && drift_enabled {
+            obs.decision["annotation_drift"] = json!(drift);
+        }
+        observations.push(obs);
     }
     if let Ok(Some(completion)) = &completion {
         observations.push(readiness_completion(
@@ -790,9 +872,9 @@ fn gather_partial_gates(
             } else {
                 None
             };
-            let profile = profile
-                .or(local_profile.as_ref())
-                .expect("admitted gate profile");
+            let Some(profile) = profile.or(local_profile.as_ref()) else {
+                return unavailable(scope, stage.as_str());
+            };
             let snapshot = match crate::support::read_gate_stage_snapshot_with_budget(
                 root,
                 layout,

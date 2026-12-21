@@ -34,13 +34,21 @@ pub const PREFLIGHT_OPERATION_ID: &str = "cairn-rd-preflight";
 // r[impl cairn.release_decision_cob.policy.invalid]
 // r[verify cairn.release_decision_cob.interop.outward]
 
-pub static TYPE: std::sync::LazyLock<TypeName> =
-    std::sync::LazyLock::new(
-        || match TypeName::from_str(RELEASE_DECISION_COB_TYPE_NAME) {
-            Ok(type_name) => type_name,
-            Err(error) => panic!("invalid static release-decision COB type name: {error}"),
-        },
-    );
+pub static TYPE: std::sync::LazyLock<Result<TypeName, String>> = std::sync::LazyLock::new(|| {
+    TypeName::from_str(RELEASE_DECISION_COB_TYPE_NAME).map_err(|error| error.to_string())
+});
+
+pub fn cob_type_name() -> Result<&'static TypeName, ReleaseCobError> {
+    TYPE.as_ref().map_err(|error| {
+        ReleaseCobError::Operation(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid static release-decision COB type name: {error}"),
+            )
+            .into(),
+        )
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CairnReleaseDecisionCob {
@@ -150,8 +158,9 @@ fn inspect_open_release(
     repository: &GitCobStore,
     decision_id: &str,
 ) -> Result<ReleaseDecisionInspection, ReleaseCobError> {
+    let type_name = cob_type_name()?;
     let mut matches = Vec::new();
-    for object_id in repository.object_ids(&TYPE)? {
+    for object_id in repository.object_ids(type_name)? {
         let Some(object) = load_object(repository, object_id)? else {
             return Err(ReleaseCobError::ObjectMissing {
                 object_id: object_id.to_string(),
@@ -161,7 +170,7 @@ fn inspect_open_release(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|item| item.id);
     if matches.len() > 1 {
         return Err(ReleaseCobError::Duplicate {
             decision_id: decision_id.to_string(),
@@ -236,7 +245,7 @@ pub fn create_release(
         &public_key,
         Create {
             contents,
-            type_name: TYPE.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{CREATE_MESSAGE_PREFIX} {}", decision_id_of(&action)),
             embeds: Vec::new(),
             version: Version::default(),
@@ -297,7 +306,8 @@ pub fn update_release(
         ObjectId::from_str(object_id).map_err(|_| ReleaseCobError::InvalidGitOid {
             value: object_id.to_string(),
         })?;
-    let prior_target = repository.namespace_ref_target(&public_key, &TYPE, &parsed_object)?;
+    let prior_target =
+        repository.namespace_ref_target(&public_key, cob_type_name()?, &parsed_object)?;
     let updated = radicle_cob::update::<CairnReleaseDecisionCob, _, _>(
         &repository,
         &signer,
@@ -307,7 +317,7 @@ pub fn update_release(
         Update {
             changes: encode_actions(actions.iter())?,
             object_id: parsed_object,
-            type_name: TYPE.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{UPDATE_MESSAGE_PREFIX} {decision_id}"),
             embeds: Vec::new(),
         },
@@ -340,7 +350,7 @@ fn load_object(
     repository: &GitCobStore,
     object_id: ObjectId,
 ) -> Result<Option<CollaborativeObject<CairnReleaseDecisionCob>>, ReleaseCobError> {
-    radicle_cob::get::<CairnReleaseDecisionCob, _>(repository, &TYPE, &object_id)
+    radicle_cob::get::<CairnReleaseDecisionCob, _>(repository, cob_type_name()?, &object_id)
         .map_err(operation_error)
 }
 
@@ -359,7 +369,7 @@ fn mutation_outcome_or_restore(
         Err(mutation) => {
             if let Err(rollback) = repository.restore_namespace_ref(
                 namespace,
-                &TYPE,
+                cob_type_name()?,
                 &object_id,
                 new_target,
                 prior_target,
@@ -394,9 +404,10 @@ fn mutation_outcome(
 }
 
 fn validate_manifest(entry: &Entry) -> Result<(), ReleaseCobError> {
-    if entry.manifest.type_name != *TYPE {
+    let expected = cob_type_name()?;
+    if entry.manifest.type_name != *expected {
         return Err(ReleaseCobError::TypeMismatch {
-            expected: TYPE.to_string(),
+            expected: expected.to_string(),
             actual: entry.manifest.type_name.to_string(),
         });
     }

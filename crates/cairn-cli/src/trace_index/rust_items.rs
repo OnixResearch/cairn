@@ -226,15 +226,17 @@ fn collect_items(
                 macros.visit_trait_item(member);
                 push_member(
                     out,
-                    span,
-                    attrs,
-                    kind,
-                    name,
-                    &locator,
-                    member_index,
-                    member.to_token_stream().to_string(),
-                    macros.0,
-                    parent_unsupported.as_deref(),
+                    MemberCandidateInput {
+                        span,
+                        attrs,
+                        kind,
+                        name,
+                        scope: &locator,
+                        ordinal: member_index,
+                        normalized: member.to_token_stream().to_string(),
+                        has_macro: macros.0,
+                        inherited: parent_unsupported.as_deref(),
+                    },
                     cfg,
                 )?;
             }
@@ -252,15 +254,17 @@ fn collect_items(
                 macros.visit_impl_item(member);
                 push_member(
                     out,
-                    span,
-                    attrs,
-                    kind,
-                    name,
-                    &locator,
-                    member_index,
-                    member.to_token_stream().to_string(),
-                    macros.0,
-                    parent_unsupported.as_deref(),
+                    MemberCandidateInput {
+                        span,
+                        attrs,
+                        kind,
+                        name,
+                        scope: &locator,
+                        ordinal: member_index,
+                        normalized: member.to_token_stream().to_string(),
+                        has_macro: macros.0,
+                        inherited: parent_unsupported.as_deref(),
+                    },
                     cfg,
                 )?;
             }
@@ -269,20 +273,34 @@ fn collect_items(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn push_member(
-    out: &mut Vec<Candidate>,
+struct MemberCandidateInput<'a> {
     span: std::ops::Range<usize>,
-    attrs: &[Attribute],
-    kind: &str,
+    attrs: &'a [Attribute],
+    kind: &'a str,
     name: String,
-    scope: &str,
+    scope: &'a str,
     ordinal: usize,
     normalized: String,
     has_macro: bool,
-    inherited: Option<&str>,
+    inherited: Option<&'a str>,
+}
+
+fn push_member(
+    out: &mut Vec<Candidate>,
+    input: MemberCandidateInput<'_>,
     cfg: &RustItemConfiguration,
 ) -> Result<(), String> {
+    let MemberCandidateInput {
+        span,
+        attrs,
+        kind,
+        name,
+        scope,
+        ordinal,
+        normalized,
+        has_macro,
+        inherited,
+    } = input;
     if out.len() >= MAX_ITEMS {
         return Err("Rust item budget exceeded".into());
     }
@@ -521,7 +539,7 @@ mod tests {
         .unwrap();
         assert_eq!(resolved.len(), 2);
         assert_eq!(
-            resolved[0].start_byte as usize,
+            usize::try_from(resolved[0].start_byte).unwrap(),
             text.find("fn x()").unwrap()
         );
         assert_ne!(resolved[0].scoped_locator, resolved[1].scoped_locator);
@@ -628,9 +646,12 @@ mod tests {
             text: text.into(),
         };
         let selected = facts(&[file], &[link("src/lib.rs", 3, 20)], &config()).unwrap();
-        assert_eq!(selected[0].start_byte as usize, text.find("#[doc").unwrap());
         assert_eq!(
-            selected[0].end_byte as usize,
+            usize::try_from(selected[0].start_byte).unwrap(),
+            text.find("#[doc").unwrap()
+        );
+        assert_eq!(
+            usize::try_from(selected[0].end_byte).unwrap(),
             text.find("}\r\n").unwrap() + 1
         );
     }

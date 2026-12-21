@@ -87,7 +87,7 @@ pub(super) fn run_evidence_manifest_generate(args: Vec<String>) -> Result<(), Bo
         ))?;
         std::process::exit(1);
     }
-    let manifest = manifest.expect("manifest exists when generation issues are empty");
+    let manifest = manifest.ok_or("manifest missing after generation succeeded")?;
     let manifest_hash = Value::String(portable_json_hash(&options.root, &manifest));
     match options.out.as_deref() {
         Some("-") | None => print_json(manifest)?,

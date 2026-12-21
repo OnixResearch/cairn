@@ -14,10 +14,11 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use cairn_core::{
-    admit_generated_sources, admit_targets, blake3_hex, parse_assurance_targets_policy,
-    project_contract, ContentBoundRequirementRegistry, TargetsFile,
+use cairn_advisory::{
+    admit_generated_sources, admit_targets, parse_assurance_targets_policy, project_contract,
+    TargetsFile,
 };
+use cairn_core::{blake3_hex, ContentBoundRequirementRegistry};
 use serde_json::{json, Value};
 
 const POLICY_JSON: &str = include_str!(concat!(
@@ -688,8 +689,9 @@ fn a_record_of_exactly_its_bound_is_admitted_and_one_byte_more_is_rejected() {
         .case_dir
         .join("handoff/tool-closure.derivation-json.json");
     let realization = fixture.case_dir.join("realization.json");
-    pad_file_to(&tool_graph, BOUND as usize);
-    pad_file_to(&realization, BOUND as usize);
+    let bound_usize = usize::try_from(BOUND).unwrap();
+    pad_file_to(&tool_graph, bound_usize);
+    pad_file_to(&realization, bound_usize);
     rebind_tool_graph_identity(&fixture);
 
     let exact = policy_with_record_bounds(&fixture, "exact", BOUND, BOUND);

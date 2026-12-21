@@ -40,7 +40,7 @@ pub(super) fn validate_selector(selector: &str) -> Result<(), String> {
 }
 
 fn admit(bytes: &[u8]) -> Result<Profiles, Box<dyn Error>> {
-    if bytes.len() > MAX_PROFILE_BYTES as usize {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_PROFILE_BYTES {
         return Err("prose profile collection exceeds its byte limit".into());
     }
     let profiles: Profiles = serde_json::from_slice(bytes)?;

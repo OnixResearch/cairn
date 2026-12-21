@@ -46,6 +46,13 @@ pub use crate::verified::change_dependencies::{
     EXTERNAL_DEPENDENCY_ISSUE_EMPTY_ID, EXTERNAL_DEPENDENCY_ISSUE_INVALID_ID,
     EXTERNAL_DEPENDENCY_ISSUE_INVALID_ITEM, EXTERNAL_DEPENDENCY_ISSUE_INVALID_TYPE,
 };
+pub use crate::verified::delta_merge::{
+    merge_delta_spec, DeltaMerge, DeltaMergeDiagnostic, DeltaOperation, DeltaOperationKind,
+    DeltaOperationOutcome, DeltaOperationState,
+};
+pub use crate::verified::doctor::{
+    build_doctor_report, DoctorCheck, DoctorCheckStatus, DoctorReport, DoctorSnapshot,
+};
 pub use crate::verified::fleet_reuse::{
     inject_fleet_reuse_into_design, inject_kamacite_domain_types_into_design,
     inject_mneme_playbook_into_design, render_fleet_reuse_design_section,
@@ -54,20 +61,6 @@ pub use crate::verified::fleet_reuse::{
     KamaciteDomainTypesInventory, MnemePlaybook, MnemePlaybookEntry, DEFAULT_FLEET_REUSE_LIMIT,
     FLEET_REUSE_DESIGN_HEADING, KAMACITE_DOMAIN_TYPES_DESIGN_HEADING,
     KAMACITE_DOMAIN_TYPES_SCHEMA_V1, MNEME_PLAYBOOK_DESIGN_HEADING, MNEME_PLAYBOOK_SCHEMA_V1,
-};
-pub use crate::verified::tminus1_provenance::{
-    inject_tminus1_quantities_and_valence_into_design,
-    render_tminus1_quantities_and_valence_design_section, KamaciteQuantitiesInventory,
-    KamaciteQuantityContract, ValenceCacheEntry, ValenceContractCacheMatch,
-    ValenceProvenanceSummary, ValenceVerificationCache, KAMACITE_QUANTITIES_SCHEMA_V1,
-    TMINUS1_QUANTITIES_VALENCE_DESIGN_HEADING, VALENCE_VERIFICATION_CACHE_SCHEMA_V1,
-};
-pub use crate::verified::delta_merge::{
-    merge_delta_spec, DeltaMerge, DeltaMergeDiagnostic, DeltaOperation, DeltaOperationKind,
-    DeltaOperationOutcome, DeltaOperationState,
-};
-pub use crate::verified::doctor::{
-    build_doctor_report, DoctorCheck, DoctorCheckStatus, DoctorReport, DoctorSnapshot,
 };
 pub use crate::verified::lifecycle::{
     archive_dir, build_cairn_migration_plan, build_change_skeleton, build_change_skeleton_for,
@@ -116,6 +109,13 @@ pub use crate::verified::readiness::{
     DrainReadinessSelection, DrainSelectedAction, DrainTaskOrdering, WorkflowReadinessBounds,
     WorkflowReadinessInstruction, WorkflowReadinessPolicy, WORKFLOW_READINESS_BOUND,
     WORKFLOW_READINESS_POLICY_BOUNDS, WORKFLOW_READINESS_POLICY_INVALID,
+};
+pub use crate::verified::tminus1_provenance::{
+    inject_tminus1_quantities_and_valence_into_design,
+    render_tminus1_quantities_and_valence_design_section, KamaciteQuantitiesInventory,
+    KamaciteQuantityContract, ValenceCacheEntry, ValenceContractCacheMatch,
+    ValenceProvenanceSummary, ValenceVerificationCache, KAMACITE_QUANTITIES_SCHEMA_V1,
+    TMINUS1_QUANTITIES_VALENCE_DESIGN_HEADING, VALENCE_VERIFICATION_CACHE_SCHEMA_V1,
 };
 #[rustfmt::skip]
 root_type_compatibility! {

@@ -39,7 +39,7 @@ pub(super) fn render(report: &Value, format: &str) -> Result<String, String> {
         "text" => text(report),
         "github" => github(report),
         "sarif" => sarif(report),
-        _ => unreachable!(),
+        other => Err(format!("unsupported prose render format: {other}")),
     }
 }
 
@@ -584,17 +584,17 @@ mod tests {
         // A consumer must recover the same original bytes and scalar columns,
         // rather than interpreting byte positions as character positions.
         let source = "é\nαβcafé";
-        let offset = region["byteOffset"].as_u64().unwrap() as usize;
-        let length = region["byteLength"].as_u64().unwrap() as usize;
+        let offset = usize::try_from(region["byteOffset"].as_u64().unwrap()).unwrap();
+        let length = usize::try_from(region["byteLength"].as_u64().unwrap()).unwrap();
         assert_eq!(&source[offset..offset + length], "café");
         let line_start = source[..offset].rfind('\n').unwrap() + 1;
         assert_eq!(
             source[line_start..offset].chars().count() + 1,
-            region["startColumn"].as_u64().unwrap() as usize
+            usize::try_from(region["startColumn"].as_u64().unwrap()).unwrap()
         );
         assert_eq!(
             source[line_start..offset + length].chars().count() + 1,
-            region["endColumn"].as_u64().unwrap() as usize
+            usize::try_from(region["endColumn"].as_u64().unwrap()).unwrap()
         );
         assert!(region.get("snippet").is_none());
         assert_eq!(result["properties"]["requirementId"], "cairn.sample");

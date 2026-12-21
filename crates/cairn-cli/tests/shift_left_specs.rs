@@ -89,8 +89,8 @@ fn sample_fleet_index_json() -> String {
 }
 
 #[test]
-fn zero_config_init_change_create_and_workflow_status_use_builtin_policy() -> Result<(), Box<dyn Error>>
-{
+fn zero_config_init_change_create_and_workflow_status_use_builtin_policy(
+) -> Result<(), Box<dyn Error>> {
     let workdir = temp_dir("zero-config")?;
     let root = workdir.join("repo");
     fs::create_dir_all(&root)?;
@@ -105,11 +105,19 @@ fn zero_config_init_change_create_and_workflow_status_use_builtin_policy() -> Re
     )?;
     assert_eq!(created["command"], "change_create");
     assert_eq!(created["workflow_profile"], "spec-driven");
-    assert!(root.join(".cairn/changes/zero-config-demo/design.md").exists());
+    assert!(root
+        .join(".cairn/changes/zero-config-demo/design.md")
+        .exists());
 
     let status = run_json_in(
         &workdir,
-        &["workflow", "status", "zero-config-demo", "--root", root_text],
+        &[
+            "workflow",
+            "status",
+            "zero-config-demo",
+            "--root",
+            root_text,
+        ],
     )?;
     assert_eq!(status["command"], "workflow status");
     assert_eq!(status["workflow_profile"], "spec-driven");
@@ -158,8 +166,8 @@ fn zero_config_init_change_create_and_workflow_status_use_builtin_policy() -> Re
 }
 
 #[test]
-fn fleet_index_injects_proven_primitives_into_change_create_and_scaffold() -> Result<(), Box<dyn Error>>
-{
+fn fleet_index_injects_proven_primitives_into_change_create_and_scaffold(
+) -> Result<(), Box<dyn Error>> {
     let workdir = temp_dir("fleet-index")?;
     let root = workdir.join("repo");
     fs::create_dir_all(&root)?;
@@ -217,7 +225,8 @@ fn fleet_index_injects_proven_primitives_into_change_create_and_scaffold() -> Re
         fs::read_to_string(root.join(".cairn/changes/bearer-redaction/design.md"))?;
     assert!(scaffold_design.contains("## Existing Proven Primitives & Contracts"));
     assert!(scaffold_design.contains("`secret_screen_core::redact_bearer_tokens`"));
-    assert!(scaffold_design.contains("2222222222222222222222222222222222222222222222222222222222222222"));
+    assert!(scaffold_design
+        .contains("2222222222222222222222222222222222222222222222222222222222222222"));
 
     // 3. Invalid --fleet-index fails closed.
     let bad_index = workdir.join("bad-index.json");
@@ -275,9 +284,9 @@ fn executable_ncl_contracts_and_external_depends_on_are_reported_and_graphed(
         .as_array()
         .ok_or("executable_contracts array")?;
     assert_eq!(contracts.len(), 1);
-    assert!(contracts[0]
-        .as_str()
-        .is_some_and(|p| p.ends_with(".cairn/changes/contract-consumer/specs/shift-left/contracts.ncl")));
+    assert!(contracts[0].as_str().is_some_and(
+        |p| p.ends_with(".cairn/changes/contract-consumer/specs/shift-left/contracts.ncl")
+    ));
     assert_eq!(
         change_entry["metadata"]["external_depends_on"],
         json!([
@@ -306,15 +315,23 @@ fn executable_ncl_contracts_and_external_depends_on_are_reported_and_graphed(
         &["change", "graph", "--root", root_text, "--format", "json"],
     )?;
     assert_eq!(graph_json["valid"], true);
-    assert_eq!(graph_json["external_nodes"].as_array().map(Vec::len), Some(2));
-    assert_eq!(graph_json["external_edges"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        graph_json["external_nodes"].as_array().map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        graph_json["external_edges"].as_array().map(Vec::len),
+        Some(2)
+    );
     assert_eq!(
         graph_json["external_nodes"][1]["id"],
         "OnixResearch/vein:fleet-leaf-index"
     );
 
     let mermaid = cairn_in(&workdir)
-        .args(["change", "graph", "--root", root_text, "--format", "mermaid"])
+        .args([
+            "change", "graph", "--root", root_text, "--format", "mermaid",
+        ])
         .output()?;
     assert!(mermaid.status.success());
     let mermaid_text = String::from_utf8_lossy(&mermaid.stdout);
@@ -774,8 +791,8 @@ exit 1
 
     // 6. Opportunistic smoke test against real kamacite-validate binary if present locally
     if let Ok(home) = std::env::var("HOME") {
-        let real_kamacite = PathBuf::from(home)
-            .join(".cache/kamacite-target-w42/debug/kamacite-validate");
+        let real_kamacite =
+            PathBuf::from(home).join(".cache/kamacite-target-w42/debug/kamacite-validate");
         if real_kamacite.is_file() {
             let real_out_dir = workdir.join("real-kamacite-out");
             let real_verified = run_json_in(
@@ -899,8 +916,7 @@ fn tminus1_quantity_receipt_and_valence_cache_inject_into_design_and_fail_closed
             "Validate blake3 hex with TimeoutMs budget",
         ],
     )?;
-    let design =
-        fs::read_to_string(root.join(".cairn/changes/tminus1-blake3-budget/design.md"))?;
+    let design = fs::read_to_string(root.join(".cairn/changes/tminus1-blake3-budget/design.md"))?;
     assert!(design.contains("## T-Minus-1 Verified Quantities & Valence Provenance"));
     assert!(design.contains("- **`ByteBudget`** (`payload_budget`)"));
     assert!(design.contains("- **`TimeoutMs`** (`rpc_timeout`)"));

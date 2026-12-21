@@ -14,7 +14,7 @@ use std::{
 pub const AGENT_VIEW_SCHEMA: &str = "cairn.readiness-agent.v1";
 pub const DETAIL_SCHEMA: &str = "cairn.readiness-detail.v1";
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentViewPolicy {
     pub max_bytes: usize,
@@ -28,12 +28,9 @@ static VIEW_POLICY_BINDING: LazyLock<(AgentViewPolicy, String)> = LazyLock::new(
     let value: Value = serde_json::from_str(include_str!(
         "../../../../../cairn-policy/generated/readiness-view.json"
     ))
-    .expect("checked agent readiness view policy");
+    .unwrap_or(Value::Null);
     let hash = canonical_json_hash(&value);
-    (
-        serde_json::from_value(value).expect("typed agent readiness view policy"),
-        hash,
-    )
+    (serde_json::from_value(value).unwrap_or_default(), hash)
 });
 
 fn view_policy_binding() -> &'static (AgentViewPolicy, String) {

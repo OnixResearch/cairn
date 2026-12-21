@@ -483,10 +483,9 @@ pub fn verify_obligation_node_facts(
     let binding = &predicate.binding.binding_blake3;
     check_alignment(binding, predicate, guidance)?;
     let structural = structural_facts(predicate)?;
-    if facts.len() < structural.len() {
+    let Some((expression_facts, exception_facts)) = facts.split_at_checked(structural.len()) else {
         return Err(mismatch("obligation facts omit expression nodes"));
-    }
-    let (expression_facts, exception_facts) = facts.split_at(structural.len());
+    };
     let mut ids = BTreeSet::new();
     for (fact, expected) in expression_facts.iter().zip(&structural) {
         let mut unsealed = fact.clone();

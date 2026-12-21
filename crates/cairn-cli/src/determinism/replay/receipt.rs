@@ -106,23 +106,40 @@ pub(in crate::determinism) fn replay_entropy_policy_hash(entries: &[ReplayEntrop
     canonical_json_hash(&json!(replay_entropy_inventory_json(entries)))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn replay_receipt(
-    root: PathBuf,
-    cases: Vec<Value>,
-    mismatches: Vec<Value>,
-    mutability_observations: Vec<Value>,
-    skipped: Vec<Value>,
-    nondeterminism_failures: Vec<Value>,
-    available_cases: Vec<String>,
-    available_groups: Vec<String>,
-    selected_cases: Vec<String>,
-    selected_groups: Vec<String>,
-    entropy_inventory: Vec<Value>,
-    entropy_assumptions: Vec<Value>,
-    entropy_policy_hash: String,
-    environment_attestation: Value,
-) -> Value {
+pub(super) struct ReplayReceiptInput {
+    pub(super) root: PathBuf,
+    pub(super) cases: Vec<Value>,
+    pub(super) mismatches: Vec<Value>,
+    pub(super) mutability_observations: Vec<Value>,
+    pub(super) skipped: Vec<Value>,
+    pub(super) nondeterminism_failures: Vec<Value>,
+    pub(super) available_cases: Vec<String>,
+    pub(super) available_groups: Vec<String>,
+    pub(super) selected_cases: Vec<String>,
+    pub(super) selected_groups: Vec<String>,
+    pub(super) entropy_inventory: Vec<Value>,
+    pub(super) entropy_assumptions: Vec<Value>,
+    pub(super) entropy_policy_hash: String,
+    pub(super) environment_attestation: Value,
+}
+
+pub(super) fn replay_receipt(input: ReplayReceiptInput) -> Value {
+    let ReplayReceiptInput {
+        root,
+        cases,
+        mismatches,
+        mutability_observations,
+        skipped,
+        nondeterminism_failures,
+        available_cases,
+        available_groups,
+        selected_cases,
+        selected_groups,
+        entropy_inventory,
+        entropy_assumptions,
+        entropy_policy_hash,
+        environment_attestation,
+    } = input;
     let valid = mismatches.is_empty() && nondeterminism_failures.is_empty();
     let failed_cases = replay_failed_cases(&mismatches, &nondeterminism_failures);
     let summary = json!({

@@ -163,8 +163,10 @@ fn read_change_source(
     Ok(ChangeSource {
         name,
         path: path_string(capability.display_path(&path)?),
-        has_proposal: path_exists(capability, &path.join("proposal.md"))?,
-        has_design: path_exists(capability, &path.join("design.md"))?,
+        has_proposal: path_exists(capability, &path.join("proposal.md"))?
+            || path_exists(capability, &path.join("proposal.adoc"))?,
+        has_design: path_exists(capability, &path.join("design.md"))?
+            || path_exists(capability, &path.join("design.adoc"))?,
         has_tasks: tasks_markdown.is_some(),
         delta_specs,
         executable_contracts,
@@ -468,9 +470,15 @@ pub(crate) fn read_gate_stage_snapshot_with_budget(
     let mut reader = SourceReader::open_with_budget(root, budget)?;
     let relative = PathBuf::from(changes_dir(layout)).join(change);
     CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, &root.join(&relative))?;
-    let proposal = read_gate_artifact(&mut reader, &relative.join("proposal.md"))?;
+    let proposal = match read_gate_artifact(&mut reader, &relative.join("proposal.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut reader, &relative.join("proposal.adoc"))?,
+    };
     let design = if stage != GateStage::Proposal {
-        read_gate_artifact(&mut reader, &relative.join("design.md"))?
+        match read_gate_artifact(&mut reader, &relative.join("design.md"))? {
+            Some(artifact) => Some(artifact),
+            None => read_gate_artifact(&mut reader, &relative.join("design.adoc"))?,
+        }
     } else {
         None
     };
@@ -532,8 +540,14 @@ pub(crate) fn read_gate_snapshot_with_budget(
     let mut capability = SourceReader::open_with_budget(root, budget)?;
     let changes_dir_text = changes_dir(layout);
     let change_dir = Path::new(&changes_dir_text).join(&change.name);
-    let proposal = read_gate_artifact(&mut capability, &change_dir.join("proposal.md"))?;
-    let design = read_gate_artifact(&mut capability, &change_dir.join("design.md"))?;
+    let proposal = match read_gate_artifact(&mut capability, &change_dir.join("proposal.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut capability, &change_dir.join("proposal.adoc"))?,
+    };
+    let design = match read_gate_artifact(&mut capability, &change_dir.join("design.md"))? {
+        Some(artifact) => Some(artifact),
+        None => read_gate_artifact(&mut capability, &change_dir.join("design.adoc"))?,
+    };
     let tasks = read_gate_artifact(&mut capability, &change_dir.join("tasks.md"))?;
     let mut delta_specs = Vec::with_capacity(change.delta_specs.len());
     for path in &change.delta_specs {
@@ -642,6 +656,28 @@ pub(crate) fn mutation_gate_observation_with_budget(
                 .map(|issue| format!("gate {}: {}: {}", stage.as_str(), issue.code, issue.message)),
         );
     }
+    let drift = matches!(stage, GateStage::Tasks).then(|| {
+        crate::annotate::observe_annotation_drift_for_change(
+            root,
+            &change_status.name,
+            policy,
+            Some(&profile_context.selection.profile_id),
+            None,
+            None,
+        )
+    });
+    if let Some(drift) = &drift {
+        if drift.mode == cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Required
+            && !drift.passed
+        {
+            blockers.extend(
+                drift
+                    .issues
+                    .iter()
+                    .map(|msg| format!("gate {}: annotation_drift.blocked: {msg}", stage.as_str())),
+            );
+        }
+    }
     let mut reader = SourceReader::open_with_budget(root, budget)?;
     let accepted = PathBuf::from(specs_dir(layout));
     let mut validation_sources =
@@ -655,7 +691,7 @@ pub(crate) fn mutation_gate_observation_with_budget(
         source.id = format!("change/{}/{}", change_status.name, source.id);
     }
     validation_sources.extend(delta_sources);
-    let binding = json!({
+    let mut binding = json!({
         "gate": crate::plan_receipts::gate_input_json(layout, stage, policy, &snapshot),
         "profile": profile_context.profile_identity_hash,
         "profile_evidence": profile_context.evidence,
@@ -666,6 +702,11 @@ pub(crate) fn mutation_gate_observation_with_budget(
             "blake3": blake3_hex(source.markdown.as_bytes()),
         })).collect::<Vec<_>>(),
     });
+    if let Some(drift) = &drift {
+        if drift.mode != cairn_core::verified::annotation_drift_probe::AnnotationDriftMode::Off {
+            binding["annotation_drift"] = json!(drift);
+        }
+    }
     blockers.extend(
         validate_spec_sources_with_policy(&validation_sources, &policy.artifact_substance_policy)
             .into_iter()

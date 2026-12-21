@@ -529,7 +529,7 @@ pub fn apply_locator_plan(current: &LocatorState, plan: &LocatorPlan) -> Locator
 
 #[must_use]
 pub fn plan_hash(plan: &LocatorPlan) -> String {
-    let mut value = serde_json::to_value(plan).expect("locator plan serialization is infallible");
+    let mut value = serde_json::to_value(plan).unwrap_or(serde_json::Value::Null);
     if let Some(object) = value.as_object_mut() {
         object.remove("plan_hash");
     }
@@ -538,7 +538,7 @@ pub fn plan_hash(plan: &LocatorPlan) -> String {
 
 #[must_use]
 pub fn portable_hash(facts: &LocatorPortableFacts) -> String {
-    let value = serde_json::to_value(facts).expect("portable fact serialization is infallible");
+    let value = serde_json::to_value(facts).unwrap_or(serde_json::Value::Null);
     super::evidence::canonical_json_hash(&value)
 }
 

@@ -22,13 +22,21 @@ pub const CREATE_MESSAGE_PREFIX: &str = "Import policy exception";
 pub const UPDATE_MESSAGE_PREFIX: &str = "Update policy exception";
 pub const PREFLIGHT_OPERATION_ID: &str = "cairn-pe-preflight";
 
-pub static TYPE: std::sync::LazyLock<TypeName> =
-    std::sync::LazyLock::new(
-        || match TypeName::from_str(POLICY_EXCEPTION_COB_TYPE_NAME) {
-            Ok(type_name) => type_name,
-            Err(error) => panic!("invalid static policy-exception COB type name: {error}"),
-        },
-    );
+pub static TYPE: std::sync::LazyLock<Result<TypeName, String>> = std::sync::LazyLock::new(|| {
+    TypeName::from_str(POLICY_EXCEPTION_COB_TYPE_NAME).map_err(|error| error.to_string())
+});
+
+pub fn cob_type_name() -> Result<&'static TypeName, PolicyExceptionCobError> {
+    TYPE.as_ref().map_err(|error| {
+        PolicyExceptionCobError::Operation(
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid static policy-exception COB type name: {error}"),
+            )
+            .into(),
+        )
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CairnPolicyExceptionCob {
@@ -138,8 +146,9 @@ pub fn inspect_exception(
     exception_id: &str,
 ) -> Result<PolicyExceptionInspection, PolicyExceptionCobError> {
     let repository = GitCobStore::open(repository_path)?;
+    let type_name = cob_type_name()?;
     let mut matches = Vec::new();
-    for object_id in repository.object_ids(&TYPE)? {
+    for object_id in repository.object_ids(type_name)? {
         let Some(object) = load_object(&repository, object_id)? else {
             return Err(PolicyExceptionCobError::ObjectMissing {
                 object_id: object_id.to_string(),
@@ -149,7 +158,7 @@ pub fn inspect_exception(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|item| item.id);
     if matches.len() > 1 {
         return Err(PolicyExceptionCobError::Duplicate {
             exception_id: exception_id.to_string(),
@@ -215,7 +224,7 @@ pub fn create_exception(
         &public_key,
         Create {
             contents: encode_actions([&action])?,
-            type_name: TYPE.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{CREATE_MESSAGE_PREFIX} {}", exception_id_of(&action)),
             embeds: Vec::new(),
             version: Version::default(),
@@ -276,7 +285,8 @@ pub fn update_exception(
         ObjectId::from_str(object_id).map_err(|_| PolicyExceptionCobError::InvalidGitOid {
             value: object_id.to_string(),
         })?;
-    let prior_target = repository.namespace_ref_target(&public_key, &TYPE, &parsed_object)?;
+    let prior_target =
+        repository.namespace_ref_target(&public_key, cob_type_name()?, &parsed_object)?;
     let updated = radicle_cob::update::<CairnPolicyExceptionCob, _, _>(
         &repository,
         &signer,
@@ -286,7 +296,7 @@ pub fn update_exception(
         Update {
             changes: encode_actions(actions.iter())?,
             object_id: parsed_object,
-            type_name: TYPE.clone(),
+            type_name: cob_type_name()?.clone(),
             message: format!("{UPDATE_MESSAGE_PREFIX} {exception_id}"),
             embeds: Vec::new(),
         },
@@ -320,7 +330,7 @@ fn load_object(
     repository: &GitCobStore,
     object_id: ObjectId,
 ) -> Result<Option<CollaborativeObject<CairnPolicyExceptionCob>>, PolicyExceptionCobError> {
-    radicle_cob::get::<CairnPolicyExceptionCob, _>(repository, &TYPE, &object_id)
+    radicle_cob::get::<CairnPolicyExceptionCob, _>(repository, cob_type_name()?, &object_id)
         .map_err(operation_error)
 }
 
@@ -339,7 +349,7 @@ fn mutation_outcome_or_restore(
         Err(mutation) => {
             if let Err(rollback) = repository.restore_namespace_ref(
                 namespace,
-                &TYPE,
+                cob_type_name()?,
                 &object_id,
                 new_target,
                 prior_target,
@@ -374,9 +384,10 @@ fn mutation_outcome(
 }
 
 fn validate_manifest(entry: &Entry) -> Result<(), PolicyExceptionCobError> {
-    if entry.manifest.type_name != *TYPE {
+    let expected = cob_type_name()?;
+    if entry.manifest.type_name != *expected {
         return Err(PolicyExceptionCobError::TypeMismatch {
-            expected: TYPE.to_string(),
+            expected: expected.to_string(),
             actual: entry.manifest.type_name.to_string(),
         });
     }

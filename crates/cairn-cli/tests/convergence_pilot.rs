@@ -342,7 +342,7 @@ fn pilot_negatives_report_the_designed_state() {
         let expected_exit = expected["exit"].as_i64().unwrap();
         assert_eq!(
             output.status.code(),
-            Some(expected_exit as i32),
+            Some(i32::try_from(expected_exit).unwrap()),
             "{label}: stdout {}\nstderr {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)

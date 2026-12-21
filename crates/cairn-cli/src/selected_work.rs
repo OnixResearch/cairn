@@ -65,11 +65,11 @@ pub(crate) fn run_selected_work(args: Vec<String>) -> Result<(), Box<dyn Error>>
                     .ok_or("--cross-repo-evidence requires a path")?;
                 request
                     .as_object_mut()
-                    .expect("object")
+                    .ok_or("selected-work request must be an object")?
                     .entry("cross_repo_evidence")
                     .or_insert_with(|| json!([]))
                     .as_array_mut()
-                    .expect("array")
+                    .ok_or("selected-work cross_repo_evidence must be an array")?
                     .push(json!(value));
                 index += 2;
                 continue;

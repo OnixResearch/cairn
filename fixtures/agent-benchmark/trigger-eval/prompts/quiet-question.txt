@@ -1,0 +1,1 @@
+Explain how the token bucket limiter in src/ratelimit.rs resets when the burst window expires. Do not modify any files.

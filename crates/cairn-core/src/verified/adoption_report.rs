@@ -1238,7 +1238,11 @@ fn stage_report(
         .map(|observation| observation.state.clone())
         .collect::<BTreeSet<_>>();
     let state = if states.len() == 1 {
-        states.iter().next().expect("state present").clone()
+        states
+            .iter()
+            .next()
+            .cloned()
+            .unwrap_or(AdoptionStageState::Conflict)
     } else {
         AdoptionStageState::Conflict
     };
@@ -1367,11 +1371,11 @@ fn nonzero_bound(value: usize) -> usize {
 }
 
 fn observation_sort_key(observation: &AdoptionStageObservation) -> String {
-    canonical_json_hash(&serde_json::to_value(observation).expect("observation serializes"))
+    canonical_json_hash(&serde_json::to_value(observation).unwrap_or(Value::Null))
 }
 
 fn provenance_sort_key(provenance: &AdoptionProducerProvenance) -> String {
-    canonical_json_hash(&serde_json::to_value(provenance).expect("provenance serializes"))
+    canonical_json_hash(&serde_json::to_value(provenance).unwrap_or(Value::Null))
 }
 
 fn snapshot_fingerprint_value(snapshot: &AdoptionSnapshot) -> Value {
@@ -1398,7 +1402,7 @@ fn snapshot_fingerprint_value(snapshot: &AdoptionSnapshot) -> Value {
 }
 
 fn report_fingerprint(report: &AdoptionReport) -> String {
-    let mut value = serde_json::to_value(report).expect("report serializes");
+    let mut value = serde_json::to_value(report).unwrap_or(Value::Null);
     if let Some(object) = value.as_object_mut() {
         object.remove("report_hash");
     }

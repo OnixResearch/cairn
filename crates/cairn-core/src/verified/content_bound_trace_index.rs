@@ -636,11 +636,10 @@ fn structural_binding_hash(binding: &RustItemBinding) -> String {
 }
 
 fn structural_index_hash(index: &ContentBoundTraceIndex) -> String {
-    let mut value = serde_json::to_value(index).expect("trace index is serializable");
-    value
-        .as_object_mut()
-        .expect("trace index is an object")
-        .remove("index_blake3");
+    let mut value = serde_json::to_value(index).unwrap_or(serde_json::Value::Null);
+    if let Some(object) = value.as_object_mut() {
+        object.remove("index_blake3");
+    }
     domain_hash_json(STRUCTURAL_INDEX_DOMAIN, &value).unwrap_or_default()
 }
 

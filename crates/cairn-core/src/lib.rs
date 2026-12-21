@@ -15,29 +15,18 @@
 //! r[impl cairn.supersede.doctor.boundary]
 
 pub mod verified;
-pub use verified::assurance_targets;
-pub use verified::assurance_targets::*;
-pub use verified::concurrent_change_footprints;
-pub use verified::concurrent_change_footprints::*;
-pub use verified::convergence;
-pub use verified::convergence::*;
+pub use verified::active_loop;
+pub use verified::agents_cli;
+pub use verified::agents_cli::*;
+pub use verified::agents_cli_pointer;
+pub use verified::agents_cli_pointer::*;
+pub use verified::lsp_core;
 pub use verified::recipe_verification;
 pub use verified::recipe_verification::*;
-pub use verified::refinement_typed_dependencies;
-pub use verified::refinement_typed_dependencies::*;
-pub use verified::requirement_consistency;
-pub use verified::requirement_consistency::*;
-pub use verified::revision_classification;
-pub use verified::revision_classification::*;
-pub use verified::scoped_claim_derivations;
-pub use verified::scoped_claim_derivations::*;
 pub use verified::source_review;
-pub use verified::support_maintenance;
-pub use verified::support_maintenance::*;
-pub use verified::typed_requirement_contracts;
-pub use verified::typed_requirement_contracts::*;
 pub use verified::workflow_obligations;
 pub use verified::workflow_obligations::*;
+pub use verified::workspace_index;
 
 mod api;
 pub use api::*;

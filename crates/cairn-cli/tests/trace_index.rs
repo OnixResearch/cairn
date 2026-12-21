@@ -336,7 +336,7 @@ fn rust_item_profile_exports_verifies_queries_and_revises() -> Result<(), Box<dy
     );
     let item = &saved["structural"]["bindings"][0]["item"];
     assert_eq!(
-        item["start_byte"].as_u64().unwrap() as usize,
+        usize::try_from(item["start_byte"].as_u64().unwrap()).unwrap(),
         first_source.find("#[cfg").unwrap()
     );
     assert_eq!(item["item_kind"], "fn");

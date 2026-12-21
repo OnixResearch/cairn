@@ -1,0 +1,16 @@
+= Hybrid Demo Change Design
+:change-id: hybrid-demo-change
+:profile: spec-driven
+
+This companion document provides *narrative design rationale* in native AsciiDoc.
+
+== Architecture
+
+Structured lifecycle state lives in `change.ncl`, while narrative prose lives in this file.
+See link:https://docs.asciidoctor.org/asciidoc/latest/[AsciiDoc syntax reference] for formatting rules.
+
+[source,rust]
+----
+// Inside a source block, # comments are valid code and not ATX headings.
+pub fn example() {}
+----

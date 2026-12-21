@@ -8,12 +8,25 @@ pub(super) fn from_value(
         serde_json::from_value(field.clone())
             .map_err(|_| super::PolicyError::InvalidField("developer_loop_policy"))?;
     crate::verified::developer_loop::admit_developer_loop_policy(policy.clone()).map_err(
-        |first| {
-            let first = first.first().expect("admission returns at least one issue");
+        |issues| {
+            let (path, message) = issues.first().map_or_else(
+                || {
+                    (
+                        "developer_loop_policy".to_string(),
+                        "developer loop policy rejected".to_string(),
+                    )
+                },
+                |first| {
+                    (
+                        first.field_path.clone(),
+                        format!("{}: {}", first.code, first.message),
+                    )
+                },
+            );
             super::PolicyError::InvalidWorkflow {
                 code: "developer_loop.policy.invalid",
-                path: first.field_path.clone(),
-                message: format!("{}: {}", first.code, first.message),
+                path,
+                message,
             }
         },
     )?;

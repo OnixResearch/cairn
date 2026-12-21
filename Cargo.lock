@@ -326,6 +326,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
+name = "cairn-advisory"
+version = "0.2.1"
+dependencies = [
+ "blake3",
+ "cairn-core",
+ "content-identity-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "cairn-cli"
 version = "0.2.1"
 dependencies = [
@@ -335,12 +347,13 @@ dependencies = [
  "bounded-exec",
  "bounded-tree-cap",
  "bounded-tree-core",
+ "cairn-advisory",
  "cairn-core",
+ "cairn-tui",
  "cap-fs-ext",
  "cap-root-core",
  "cap-std",
  "content-identity-core",
- "crossterm 0.28.1",
  "durable-file-publication",
  "ed25519-dalek",
  "englishc",
@@ -350,8 +363,6 @@ dependencies = [
  "onix-radicle-cob-git-store",
  "proc-macro2",
  "quote",
- "rat-nodegraph",
- "ratatui",
  "redb",
  "serde",
  "serde_json",
@@ -382,6 +393,16 @@ dependencies = [
  "blake3",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cairn-tui"
+version = "0.2.1"
+dependencies = [
+ "cairn-core",
+ "crossterm 0.28.1",
+ "rat-nodegraph",
+ "ratatui",
 ]
 
 [[package]]

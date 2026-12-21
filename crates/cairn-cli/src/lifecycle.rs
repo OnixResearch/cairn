@@ -62,6 +62,21 @@ pub(crate) fn run_gate(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     } else {
         Value::Null
     };
+    if matches!(stage, GateStage::Proposal) {
+        for message in crate::policy::capability_payload_budget_errors(
+            &root,
+            selected.layout,
+            std::slice::from_ref(&snapshot.change),
+            &policy,
+        )? {
+            external_issues.push(GateIssue {
+                code: "cairn.gate.capability_payload_budget".to_string(),
+                message,
+                scope: policy.gate_finding_scope.clone(),
+                promoted: policy.gate_finding_promoted.clone(),
+            });
+        }
+    }
     let report = finalize_gate_report(report, external_issues);
     let mut gate_input = gate_input_json(selected.layout, stage, &policy, &snapshot);
     gate_input["probe_evidence"] = probe_evidence;

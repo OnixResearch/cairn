@@ -119,8 +119,8 @@ fn import_receipt(args: &[String], policy: &GlobalRegistryPolicy) -> Result<Valu
     let mut issues = snapshot_report
         .issues
         .iter()
-        .map(|issue| serde_json::to_value(issue).expect("registry issue serializes"))
-        .collect::<Vec<_>>();
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()?;
     if !expected_matches {
         issues.push(json!({
             "code": "registry.storage_snapshot_conflict",

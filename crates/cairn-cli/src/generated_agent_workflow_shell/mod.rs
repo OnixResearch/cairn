@@ -1,6 +1,7 @@
 mod execute;
 mod observe;
 mod options;
+mod pointer;
 mod receipt;
 
 use std::{error::Error, path::Path};
@@ -38,15 +39,28 @@ pub(crate) fn run_agent(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         return Err("agent requires the workflow command family".into());
     }
     let options = parse_agent_workflow_options(&args[1..])?;
-    let (policy, catalog, policy_hash) = load_catalog(&options.policy)?;
     match options.command {
-        AgentWorkflowCommand::List => print_json(catalog_receipt(&catalog, &policy_hash)),
-        AgentWorkflowCommand::Show => run_show(&options, &catalog, &policy_hash),
+        AgentWorkflowCommand::Pointer => pointer::run_pointer(&options),
+        AgentWorkflowCommand::List => {
+            let (_policy, catalog, policy_hash) = load_catalog(&options.policy)?;
+            print_json(catalog_receipt(&catalog, &policy_hash))
+        }
+        AgentWorkflowCommand::Show => {
+            let (_policy, catalog, policy_hash) = load_catalog(&options.policy)?;
+            run_show(&options, &catalog, &policy_hash)
+        }
         AgentWorkflowCommand::Plan | AgentWorkflowCommand::Check => {
+            let (_policy, catalog, policy_hash) = load_catalog(&options.policy)?;
             run_install_preview(&options, &catalog, &policy_hash)
         }
-        AgentWorkflowCommand::Install => run_install(&options, &policy, &catalog, &policy_hash),
-        AgentWorkflowCommand::InspectCopy => run_inspect_copy(&options, &catalog),
+        AgentWorkflowCommand::Install => {
+            let (policy, catalog, policy_hash) = load_catalog(&options.policy)?;
+            run_install(&options, &policy, &catalog, &policy_hash)
+        }
+        AgentWorkflowCommand::InspectCopy => {
+            let (_policy, catalog, _policy_hash) = load_catalog(&options.policy)?;
+            run_inspect_copy(&options, &catalog)
+        }
     }
 }
 

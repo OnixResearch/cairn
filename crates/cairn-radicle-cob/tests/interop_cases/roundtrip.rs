@@ -179,9 +179,12 @@ fn direct_reference_consumer_evaluates_cairn_output() -> Result<(), Box<dyn Erro
 
     let reference_repository = ReferenceRepository::open(&repository_path)?;
     let object_id = ObjectId::from_str(&created.object_id)?;
-    let loaded =
-        radicle_cob::get::<ReferenceState, _>(&reference_repository, &TYPENAME, &object_id)?
-            .ok_or("reference consumer did not find Cairn object")?;
+    let loaded = radicle_cob::get::<ReferenceState, _>(
+        &reference_repository,
+        TYPENAME.as_ref().expect("valid static COB type name"),
+        &object_id,
+    )?
+    .ok_or("reference consumer did not find Cairn object")?;
     assert_eq!(loaded.object.change_id, CAIRN_CHANGE_ID);
     assert_eq!(loaded.object.repository_id, CAIRN_REPOSITORY_ID);
     assert_eq!(loaded.object.schema, CHANGE_COLLABORATION_SCHEMA_V1);

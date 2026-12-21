@@ -1,7 +1,7 @@
 //! Read-only advisory support-maintenance inspection. No lifecycle mutation.
 use std::error::Error;
 
-use cairn_core::{
+use cairn_advisory::{
     admit_support_policy, evaluate_support_maintenance, DerivationError, SupportCase,
     SupportPolicy, SUPPORT_BOUNDARY,
 };

@@ -177,7 +177,12 @@ impl FleetReuseInventory {
             right
                 .score
                 .cmp(&left.score)
-                .then(right.matched_keywords.len().cmp(&left.matched_keywords.len()))
+                .then(
+                    right
+                        .matched_keywords
+                        .len()
+                        .cmp(&left.matched_keywords.len()),
+                )
                 .then(left.entry.crate_name.cmp(&right.entry.crate_name))
                 .then(left.entry.qualified_path.cmp(&right.entry.qualified_path))
                 .then(left.entry.fn_name.cmp(&right.entry.fn_name))
@@ -524,9 +529,7 @@ pub fn render_kamacite_domain_types_design_section(
     out.push_str(KAMACITE_DOMAIN_TYPES_DESIGN_HEADING);
     out.push_str("\n\n");
     if contracts.is_empty() {
-        out.push_str(
-            "No Kamacite domain newtypes were found in the supplied codegen receipt.\n",
-        );
+        out.push_str("No Kamacite domain newtypes were found in the supplied codegen receipt.\n");
         return out;
     }
     out.push_str(
@@ -575,9 +578,9 @@ fn token_set_matches(tokens: &BTreeSet<String>, keyword: &str) -> bool {
         return true;
     }
     keyword.len() >= 4
-        && tokens
-            .iter()
-            .any(|token| token.len() >= 4 && (token.contains(keyword) || keyword.contains(token.as_str())))
+        && tokens.iter().any(|token| {
+            token.len() >= 4 && (token.contains(keyword) || keyword.contains(token.as_str()))
+        })
 }
 
 fn tokenize_keywords(input: &str) -> BTreeSet<String> {
@@ -681,7 +684,9 @@ mod tests {
         assert!(section.starts_with(FLEET_REUSE_DESIGN_HEADING));
         assert!(section.contains("`content_identity_core::is_blake3_hex`"));
         assert!(section.contains("`pub fn is_blake3_hex(value: &str) -> bool`"));
-        assert!(section.contains("1111111111111111111111111111111111111111111111111111111111111111"));
+        assert!(
+            section.contains("1111111111111111111111111111111111111111111111111111111111111111")
+        );
     }
 
     #[test]
@@ -925,7 +930,9 @@ mod tests {
             &kamacite.contracts,
         );
         assert_eq!(once, twice);
-        let pos_reuse = once.find(FLEET_REUSE_DESIGN_HEADING).expect("reuse heading");
+        let pos_reuse = once
+            .find(FLEET_REUSE_DESIGN_HEADING)
+            .expect("reuse heading");
         let pos_playbook = once
             .find(MNEME_PLAYBOOK_DESIGN_HEADING)
             .expect("playbook heading");

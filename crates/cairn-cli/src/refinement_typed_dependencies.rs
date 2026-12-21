@@ -1,7 +1,7 @@
 //! Read-only advisory refinement inspection. No lifecycle mutation.
 use std::error::Error;
 
-use cairn_core::{
+use cairn_advisory::{
     admit_refinement_policy, evaluate_refinement, RefinementError, RefinementPolicy,
     RefinementRequest, REFINEMENT_BOUNDARY,
 };

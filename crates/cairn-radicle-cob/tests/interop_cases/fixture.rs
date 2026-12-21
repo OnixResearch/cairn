@@ -163,7 +163,13 @@ fn tampered_missing_unsigned_and_version_fixtures_fail_closed() -> Result<(), Bo
     let mut entry = <GitCobStore as change::Storage>::load(&storage, operation)?;
     let version = NonZeroUsize::new(UNSUPPORTED_VERSION_NUMBER)
         .ok_or("unsupported fixture version must be non-zero")?;
-    entry.manifest = Manifest::new(TYPENAME.clone(), Version::from(version));
+    entry.manifest = Manifest::new(
+        TYPENAME
+            .as_ref()
+            .expect("valid static COB type name")
+            .clone(),
+        Version::from(version),
+    );
     assert!(matches!(
         CairnChangeCob::init(&entry, &storage),
         Err(CobError::VersionMismatch {

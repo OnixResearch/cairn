@@ -88,8 +88,9 @@ pub(crate) use layout::{
     load_policy_hash, load_policy_or_builtin_default, reject_legacy_only_lifecycle_root,
 };
 pub(crate) use mutation::{
-    archive_mutation_manifest, execute_archive_plan, execute_sync_snapshots,
-    load_sync_merge_snapshots, load_sync_merge_snapshots_with_budget, sync_changed_paths,
+    archive_mutation_manifest, execute_archive_plan, execute_archive_plan_with_date,
+    execute_sync_snapshots, is_archive_date, load_sync_merge_snapshots,
+    load_sync_merge_snapshots_with_budget, resolve_archive_destination, sync_changed_paths,
     sync_merge_bindings, sync_merge_blockers, sync_mutation_manifest,
 };
 pub(crate) use paths::{
@@ -105,7 +106,7 @@ pub(crate) use receipts::{
 pub(crate) use scan::{
     collect_archived_change_ids, collect_archived_change_ids_with_budget, collect_spec_sources,
     collect_validation_spec_sources, find_change, find_spec_source, mutation_gate_blockers,
-    mutation_gate_observation_with_budget, read_change_dependency_graph,
+    mutation_gate_observation, mutation_gate_observation_with_budget, read_change_dependency_graph,
     read_change_dependency_graph_with_budget, read_gate_snapshot, read_gate_snapshot_with_budget,
     read_gate_stage_snapshot_with_budget, read_selected_change_with_budget,
     read_selected_dependency_graph_with_budget, read_selected_metadata_with_budget, scan_repo,

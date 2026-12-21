@@ -137,7 +137,21 @@ pub fn empty_global_registry_snapshot(
 ) -> GlobalRegistrySnapshot {
     build_global_registry_snapshot(scope_id, RegistryCandidateRecords::default(), policy)
         .snapshot
-        .expect("non-empty scope and valid policy produce an empty snapshot")
+        .unwrap_or_else(|| {
+            let mut snapshot = GlobalRegistrySnapshot {
+                schema: GLOBAL_REGISTRY_SCHEMA.to_string(),
+                scope_id: scope_id.to_string(),
+                sources: Vec::new(),
+                nodes: Vec::new(),
+                tags: Vec::new(),
+                edges: Vec::new(),
+                adapters: Vec::new(),
+                non_claims: sorted_unique(policy.required_non_claims.clone()),
+                snapshot_hash: String::new(),
+            };
+            snapshot.snapshot_hash = global_registry_snapshot_hash(&snapshot);
+            snapshot
+        })
 }
 
 // r[impl cairn.global_registry.portability.verify]
@@ -217,7 +231,7 @@ pub fn verify_global_registry_snapshot(
 }
 
 pub fn global_registry_snapshot_hash(snapshot: &GlobalRegistrySnapshot) -> String {
-    let mut value = serde_json::to_value(snapshot).expect("registry snapshot serializes");
+    let mut value = serde_json::to_value(snapshot).unwrap_or(serde_json::Value::Null);
     if let Some(object) = value.as_object_mut() {
         object.remove("snapshot_hash");
     }
@@ -746,7 +760,7 @@ where
 }
 
 fn record_hash<T: serde::Serialize>(value: &T, hash_field: &str) -> String {
-    let mut json = serde_json::to_value(value).expect("registry record serializes");
+    let mut json = serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
     if let Some(object) = json.as_object_mut() {
         object.remove(hash_field);
     }
@@ -814,7 +828,7 @@ pub(super) fn issue_order(left: &RegistryIssue, right: &RegistryIssue) -> std::c
 }
 
 pub(super) fn report_hash<T: serde::Serialize>(report: &T) -> String {
-    let mut value = serde_json::to_value(report).expect("registry report serializes");
+    let mut value = serde_json::to_value(report).unwrap_or(serde_json::Value::Null);
     if let Some(object) = value.as_object_mut() {
         object.remove("receipt_hash");
     }

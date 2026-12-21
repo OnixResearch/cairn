@@ -396,13 +396,13 @@ fn run_decision(args: &[String], decision: &str) -> Result<(), Box<dyn Error>> {
         "supersede" => vec![ReleaseDecisionAction::Supersede {
             successor: read_string_option(args, "--successor").unwrap_or_default(),
         }],
-        _ => unreachable!(),
+        other => return Err(format!("unsupported release-decision action: {other}").into()),
     };
     let receipt = match decision {
         "withdraw" => "cairn.release-decision-withdraw-receipt.v1",
         "invalidate" => "cairn.release-decision-invalidate-receipt.v1",
         "supersede" => "cairn.release-decision-supersede-receipt.v1",
-        _ => unreachable!(),
+        other => return Err(format!("unsupported release-decision action: {other}").into()),
     };
     mutate(args, actions, &actor, receipt)
 }

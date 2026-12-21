@@ -1,0 +1,1 @@
+Fix the spelling typo "recieve" -> "receive" in README.md.

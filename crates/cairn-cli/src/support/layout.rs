@@ -91,12 +91,7 @@ pub(crate) fn load_policy_file_with_budget(
         .unwrap_or(Path::new("."));
     let leaf = path.file_name().ok_or("policy path has no file name")?;
     let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)
-        .map_err(|source| {
-            format!(
-                "policy: failed to read policy {}: {source}",
-                path.display()
-            )
-        })?
+        .map_err(|source| format!("policy: failed to read policy {}: {source}", path.display()))?
         .with_budget(budget);
     let bytes = capability
         .read_bounded(Path::new(leaf), MAX_POLICY_BYTES)
@@ -149,7 +144,7 @@ mod tests {
         let path = root.join("policy.json");
         let mut bytes =
             include_bytes!("../../../../cairn-policy/generated/cairn-policy.json").to_vec();
-        bytes.resize(MAX_POLICY_BYTES as usize, b' ');
+        bytes.resize(usize::try_from(MAX_POLICY_BYTES)?, b' ');
         fs::write(&path, &bytes)?;
         assert!(load_policy_file(root.join("child/../policy.json")).is_ok());
         bytes.push(b' ');

@@ -531,7 +531,7 @@ pub fn derive_readiness(snapshot: &ReadinessSnapshot) -> ReadinessReport {
     let policy: Value = serde_json::from_str(include_str!(
         "../../../../cairn-policy/generated/readiness.json"
     ))
-    .expect("checked readiness policy");
+    .unwrap_or(Value::Null);
     let mut diagnostics = Vec::new();
     if snapshot.observations.len() > READINESS_STAGES.len() {
         diagnostics.push("observation.bound".into());

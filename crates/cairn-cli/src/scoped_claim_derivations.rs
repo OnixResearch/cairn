@@ -1,7 +1,7 @@
 //! Read-only advisory claim-derivation inspection. No lifecycle mutation.
 use std::error::Error;
 
-use cairn_core::{
+use cairn_advisory::{
     admit_claim_policy, evaluate_derivations, ClaimPolicy, DerivationError, EvaluationRequest,
     DERIVATION_BOUNDARY,
 };

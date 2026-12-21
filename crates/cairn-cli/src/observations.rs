@@ -569,7 +569,7 @@ pub(crate) fn observe_value(input: &Value) -> Result<Value, Box<dyn Error>> {
                 Ok(json!(difference(&snapshot, &prior)?))
             }
         }
-        _ => unreachable!("resolved observation mode"),
+        other => Err(format!("unsupported observation mode: {other}").into()),
     }
 }
 

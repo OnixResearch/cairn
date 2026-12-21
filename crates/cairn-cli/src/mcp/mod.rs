@@ -369,6 +369,8 @@ fn mcp_call_tool_in_catalog(
             }
             "cairn_adoption_report" => crate::adoption::adoption_report_value(input)?,
             "cairn_convergence_inspect" => mcp_convergence_inspect(input)?,
+            "cairn_annotate_threads" => crate::annotate::mcp_annotate_threads(input)?,
+            "cairn_annotate_review" => crate::annotate::mcp_annotate_review(input)?,
             "cairn_sync_plan" => mcp_sync(input, false)?,
             "cairn_archive_plan" => mcp_archive(input, false)?,
             "cairn_migrate_plan" => mcp_migrate(input, false)?,
