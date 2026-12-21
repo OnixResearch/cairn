@@ -104,6 +104,8 @@ pub enum RfdCobError {
     Core(#[from] cairn_core::DocumentCobError),
     #[error("RFD action JSON is invalid: {0}")]
     ActionJson(#[from] JsonError),
+    #[error("COB action payload of {size} bytes exceeds maximum {max} bytes")]
+    ActionTooLarge { size: usize, max: usize },
     #[error("unexpected COB type {actual}; expected {expected}")]
     TypeMismatch { expected: String, actual: String },
     #[error("unsupported COB manifest version {actual}; expected {expected}")]
@@ -149,6 +151,7 @@ fn map_signer_error(error: onix_radicle_cob_git_store::LoadSignerError) -> RfdCo
             RfdCobError::Filesystem(source)
         }
         onix_radicle_cob_git_store::LoadSignerError::Signer(source) => RfdCobError::Signer(source),
+        other => RfdCobError::SignerUnavailable(other.to_string()),
     }
 }
 
@@ -414,6 +417,10 @@ fn validate_manifest(entry: &Entry) -> Result<(), RfdCobError> {
 }
 
 fn decode_actions(entry: &Entry) -> Result<Vec<DocumentAction>, RfdCobError> {
+    crate::check_entry_action_bounds(entry).map_err(|size| RfdCobError::ActionTooLarge {
+        size,
+        max: crate::MAX_COB_ACTION_BYTES,
+    })?;
     entry
         .contents()
         .iter()

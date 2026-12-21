@@ -99,6 +99,8 @@ pub enum PolicyExceptionCobError {
     Core(#[from] cairn_core::PolicyExceptionError),
     #[error("action JSON is invalid: {0}")]
     ActionJson(#[from] JsonError),
+    #[error("COB action payload of {size} bytes exceeds maximum {max} bytes")]
+    ActionTooLarge { size: usize, max: usize },
     #[error("unexpected COB type {actual}; expected {expected}")]
     TypeMismatch { expected: String, actual: String },
     #[error("unsupported COB manifest version {actual}; expected {expected}")]
@@ -146,10 +148,17 @@ pub fn inspect_exception(
     exception_id: &str,
 ) -> Result<PolicyExceptionInspection, PolicyExceptionCobError> {
     let repository = GitCobStore::open(repository_path)?;
+    inspect_open_exception(&repository, exception_id)
+}
+
+fn inspect_open_exception(
+    repository: &GitCobStore,
+    exception_id: &str,
+) -> Result<PolicyExceptionInspection, PolicyExceptionCobError> {
     let type_name = cob_type_name()?;
     let mut matches = Vec::new();
     for object_id in repository.object_ids(type_name)? {
-        let Some(object) = load_object(&repository, object_id)? else {
+        let Some(object) = load_object(repository, object_id)? else {
             return Err(PolicyExceptionCobError::ObjectMissing {
                 object_id: object_id.to_string(),
             });
@@ -185,6 +194,16 @@ pub fn create_exception(
 ) -> Result<CobMutationOutcome, PolicyExceptionCobError> {
     let repository = GitCobStore::open(repository_path)?;
     repository.validate_local_commit_identity()?;
+    match inspect_open_exception(&repository, &init.exception_id) {
+        Ok(existing) => {
+            return Err(PolicyExceptionCobError::AlreadyExists {
+                exception_id: init.exception_id,
+                object_id: existing.object_id,
+            });
+        }
+        Err(PolicyExceptionCobError::Missing { .. }) => {}
+        Err(error) => return Err(error),
+    }
     validate_exception_init(&init)?;
     let signer =
         onix_radicle_cob_git_store::load_signer(keystore_path).map_err(map_signer_error)?;
@@ -400,6 +419,12 @@ fn validate_manifest(entry: &Entry) -> Result<(), PolicyExceptionCobError> {
 }
 
 fn decode_actions(entry: &Entry) -> Result<Vec<PolicyExceptionAction>, PolicyExceptionCobError> {
+    crate::check_entry_action_bounds(entry).map_err(|size| {
+        PolicyExceptionCobError::ActionTooLarge {
+            size,
+            max: crate::MAX_COB_ACTION_BYTES,
+        }
+    })?;
     entry
         .contents()
         .iter()
@@ -467,4 +492,91 @@ where
     E: std::error::Error + Send + Sync + 'static,
 {
     PolicyExceptionCobError::Operation(Box::new(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeSet, error::Error, fs, io, process};
+
+    use cairn_core::{ExceptionRequest, PolicyScope, POLICY_EXCEPTION_SCHEMA_V1};
+    use radicle_crypto::{ssh::Keystore, KeyPair, Seed};
+
+    use super::*;
+
+    #[test]
+    fn create_exception_rejects_duplicate_exception_id() -> Result<(), Box<dyn Error>> {
+        let root = std::env::temp_dir().join(format!("cairn-policy-cob-dup-{}", process::id()));
+        if let Err(err) = fs::remove_dir_all(&root) {
+            if err.kind() != io::ErrorKind::NotFound {
+                return Err(err.into());
+            }
+        }
+        fs::create_dir_all(&root)?;
+        let repo_path = root.join("repo");
+        let repo = git2::Repository::init(&repo_path)?;
+        let mut cfg = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+        cfg.set_str("user.name", "Test")?;
+        cfg.set_str("user.email", "test@example.invalid")?;
+        let tree_id = repo.treebuilder(None)?.write()?;
+        let tree = repo.find_tree(tree_id)?;
+        let sig = git2::Signature::new(
+            "Test",
+            "test@example.invalid",
+            &git2::Time::new(1_700_000_000, 0),
+        )?;
+        let oid = repo.commit(Some("refs/heads/main"), &sig, &sig, "init", &tree, &[])?;
+        repo.set_head("refs/heads/main")?;
+
+        let keys_dir = root.join("keys");
+        let pk = Keystore::new(&keys_dir).store(
+            KeyPair::from_seed(Seed::new([5u8; 32])),
+            "Test",
+            None,
+        )?;
+        let actor = pk.to_string();
+
+        let mut request = ExceptionRequest {
+            policy_identity: "a".repeat(64),
+            scope: PolicyScope {
+                rule_ids: vec!["allow-network-egress".to_string()],
+                targets: vec!["svc:bar".to_string()],
+            },
+            rationale: "regression test".to_string(),
+            compensating_controls: vec!["control-1".to_string()],
+            request_root: String::new(),
+        };
+        request.request_root = exception_request_root(&request)?;
+
+        let init = PolicyExceptionInit {
+            schema: POLICY_EXCEPTION_SCHEMA_V1.to_string(),
+            kind: "policy-exception".to_string(),
+            exception_id: "pe-dup-1".to_string(),
+            workspace_id: format!("git_oid:{oid}"),
+            request,
+            requesters: BTreeSet::from([actor.clone()]),
+            reviewers: BTreeSet::from(["reviewer".to_string()]),
+            approvers: BTreeSet::from(["approver".to_string()]),
+            revokers: BTreeSet::from(["revoker".to_string()]),
+            observers: BTreeSet::from(["observer".to_string()]),
+        };
+        let init_op = PolicyExceptionOperation {
+            id: "init".to_string(),
+            actor,
+            role: None,
+            actions: vec![PolicyExceptionAction::Init {
+                state: Box::new(init.clone()),
+            }],
+        };
+        let expected_root = exception_content_root(&initialize_exception(init_op)?)?;
+
+        let created = create_exception(&repo_path, &keys_dir, init.clone(), &expected_root)?;
+        let dup = create_exception(&repo_path, &keys_dir, init, &expected_root);
+        let _ = fs::remove_dir_all(&root);
+        assert!(matches!(
+            dup,
+            Err(PolicyExceptionCobError::AlreadyExists { ref exception_id, ref object_id })
+                if exception_id == "pe-dup-1" && object_id == &created.object_id
+        ));
+        Ok(())
+    }
 }

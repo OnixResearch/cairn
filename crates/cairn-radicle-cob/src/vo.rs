@@ -95,6 +95,8 @@ pub enum VoCobError {
     Core(#[from] cairn_core::WorkflowCobError),
     #[error("action JSON is invalid: {0}")]
     ActionJson(#[from] JsonError),
+    #[error("COB action payload of {size} bytes exceeds maximum {max} bytes")]
+    ActionTooLarge { size: usize, max: usize },
     #[error("unexpected COB type {actual}; expected {expected}")]
     TypeMismatch { expected: String, actual: String },
     #[error("unsupported COB manifest version {actual}; expected {expected}")]
@@ -417,6 +419,10 @@ fn validate_manifest(entry: &Entry) -> Result<(), VoCobError> {
 }
 
 fn decode_actions(entry: &Entry) -> Result<Vec<WorkflowAction>, VoCobError> {
+    crate::check_entry_action_bounds(entry).map_err(|size| VoCobError::ActionTooLarge {
+        size,
+        max: crate::MAX_COB_ACTION_BYTES,
+    })?;
     entry
         .contents()
         .iter()

@@ -61,6 +61,22 @@ const UPDATE_MESSAGE_PREFIX: &str = "Update Cairn change";
 const PREFLIGHT_OPERATION_ID: &str = "cairn-cob-preflight";
 const MUTATION_LOCK_DIRECTORY: &str = "cairn/locks/cob";
 const MUTATION_LOCK_CONTENT: &[u8] = b"cairn-cob-mutation\n";
+pub(crate) const MAX_COB_ACTION_BYTES: usize = 1024 * 1024;
+
+pub(crate) fn check_entry_action_bounds(entry: &Entry) -> Result<(), usize> {
+    let mut total = 0usize;
+    for blob in entry.contents().iter() {
+        let len = blob.len();
+        if len > MAX_COB_ACTION_BYTES {
+            return Err(len);
+        }
+        total = total.saturating_add(len);
+        if total > MAX_COB_ACTION_BYTES {
+            return Err(total);
+        }
+    }
+    Ok(())
+}
 
 // r[impl cairn.radicle_cob_only.dependencies]
 // r[impl cairn.radicle_cob_only.store]
@@ -155,6 +171,10 @@ pub enum CobError {
     Operation(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
     #[error("COB action JSON is invalid: {0}")]
     ActionJson(#[from] JsonError),
+    #[error("COB action payload of {size} bytes exceeds maximum {max} bytes")]
+    ActionTooLarge { size: usize, max: usize },
+    #[error("invalid COB change identifier: {change_id}")]
+    InvalidChangeId { change_id: String },
     #[error("Cairn rejected the COB operation: {0}")]
     Core(#[from] ChangeCobError),
     #[error("unexpected COB type {actual}; expected {expected}")]
@@ -183,6 +203,8 @@ pub enum CobError {
     ObjectMissing { object_id: String },
     #[error("keystore path is a symlink: {path}")]
     SymlinkKeystore { path: String },
+    #[error("keystore secret key has overly permissive mode {mode:04o}: {path}")]
+    InsecureKeyPermissions { path: String, mode: u32 },
     #[error("local COB filesystem operation failed: {0}")]
     Filesystem(#[from] std::io::Error),
     #[error("failed to load explicit COB signer: {0}")]
@@ -221,11 +243,76 @@ pub struct CobMutationLock {
     released: bool,
 }
 
+fn validate_lock_change_id(change_id: &str) -> Result<(), CobError> {
+    if change_id.is_empty()
+        || change_id.starts_with('.')
+        || change_id.contains("..")
+        || !change_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(CobError::InvalidChangeId {
+            change_id: change_id.to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn ensure_lock_dir_nofollow(git_dir: &Path) -> Result<PathBuf, CobError> {
+    let git_meta = fs::symlink_metadata(git_dir)?;
+    if git_meta.file_type().is_symlink() || !git_meta.is_dir() {
+        return Err(CobError::Filesystem(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "Git directory is not a non-symlink directory: {}",
+                git_dir.display()
+            ),
+        )));
+    }
+    let mut current = git_dir.to_path_buf();
+    for segment in MUTATION_LOCK_DIRECTORY.split('/') {
+        current.push(segment);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(CobError::Filesystem(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!(
+                            "COB mutation lock directory segment is a symlink or non-directory: {}",
+                            current.display()
+                        ),
+                    )));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match fs::create_dir(&current) {
+                    Ok(()) => {}
+                    Err(create_err) if create_err.kind() == std::io::ErrorKind::AlreadyExists => {
+                        let meta = fs::symlink_metadata(&current)?;
+                        if meta.file_type().is_symlink() || !meta.is_dir() {
+                            return Err(CobError::Filesystem(std::io::Error::new(
+                                std::io::ErrorKind::PermissionDenied,
+                                format!(
+                                    "COB mutation lock directory segment is a symlink or non-directory: {}",
+                                    current.display()
+                                ),
+                            )));
+                        }
+                    }
+                    Err(create_err) => return Err(create_err.into()),
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(current)
+}
+
 impl CobMutationLock {
     pub fn acquire(repository_path: &Path, change_id: &str) -> Result<Self, CobError> {
+        validate_lock_change_id(change_id)?;
         let repository = GitCobStore::open(repository_path)?;
-        let directory = repository.raw().path().join(MUTATION_LOCK_DIRECTORY);
-        fs::create_dir_all(&directory)?;
+        let directory = ensure_lock_dir_nofollow(repository.raw().path())?;
         let lock_name = format!("{change_id}.lock");
         let path = directory.join(&lock_name);
         let display_path = Path::new(MUTATION_LOCK_DIRECTORY)
@@ -235,6 +322,14 @@ impl CobMutationLock {
         let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Ok(meta) = fs::symlink_metadata(&path) {
+                    if meta.file_type().is_symlink() {
+                        return Err(CobError::Filesystem(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("COB mutation lock path is a symlink: {display_path}"),
+                        )));
+                    }
+                }
                 return Err(CobError::ConcurrentMutation {
                     change_id: change_id.to_string(),
                     path: display_path,
@@ -293,6 +388,9 @@ impl From<LoadSignerError> for CobError {
     fn from(error: LoadSignerError) -> Self {
         match error {
             LoadSignerError::SymlinkKeystore { path } => Self::SymlinkKeystore { path },
+            LoadSignerError::InsecureKeyPermissions { path, mode } => {
+                Self::InsecureKeyPermissions { path, mode }
+            }
             LoadSignerError::KeystoreIo(source) => Self::Filesystem(source),
             LoadSignerError::Signer(source) => Self::Signer(source),
         }
@@ -577,6 +675,10 @@ fn validate_manifest(entry: &Entry) -> Result<(), CobError> {
 }
 
 fn decode_actions(entry: &Entry) -> Result<Vec<ChangeCobAction>, CobError> {
+    check_entry_action_bounds(entry).map_err(|size| CobError::ActionTooLarge {
+        size,
+        max: MAX_COB_ACTION_BYTES,
+    })?;
     entry
         .contents()
         .iter()
@@ -1081,6 +1183,67 @@ mod tests {
         }
         let after_drop = CobMutationLock::acquire(&fixture.repository, CHANGE_ID)?;
         after_drop.release()?;
+        Ok(())
+    }
+
+    #[test]
+    fn mutation_lock_rejects_traversal_and_symlink_and_oversized_actions_rejected(
+    ) -> Result<(), Box<dyn Error>> {
+        let fixture = Fixture::new("security-hardening")?;
+        for invalid_id in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "../escape",
+            "a/b",
+            "a\\b",
+            "a..b",
+            "change with space",
+        ] {
+            assert!(
+                matches!(
+                    CobMutationLock::acquire(&fixture.repository, invalid_id),
+                    Err(CobError::InvalidChangeId { .. })
+                ),
+                "expected InvalidChangeId for {invalid_id:?}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            let outside = fixture.root.join("outside-lock-dir");
+            fs::create_dir_all(&outside)?;
+            let git_cairn_dir = fixture.repository.join(".git").join("cairn");
+            fs::create_dir_all(&git_cairn_dir)?;
+            std::os::unix::fs::symlink(&outside, git_cairn_dir.join("locks"))?;
+            assert!(matches!(
+                CobMutationLock::acquire(&fixture.repository, "valid-change"),
+                Err(CobError::Filesystem(_))
+            ));
+        }
+
+        // Verify oversized COB action payload fails before JSON parsing.
+        use radicle_cob::change::{Storage as _, Template};
+        let store = GitCobStore::open(&fixture.repository)?;
+        let signer = load_signer(&fixture.creator_keys)?;
+        let oversized_blob = vec![b'{'; MAX_COB_ACTION_BYTES + 1];
+        let entry = store.store(
+            None,
+            Vec::new(),
+            &signer,
+            Template {
+                type_name: cob_type_name()?.clone(),
+                tips: Vec::new(),
+                message: "oversized".to_string(),
+                embeds: Vec::new(),
+                contents: NonEmpty::new(oversized_blob),
+            },
+        )?;
+        assert!(matches!(
+            decode_actions(&entry),
+            Err(CobError::ActionTooLarge { .. })
+        ));
         Ok(())
     }
 }

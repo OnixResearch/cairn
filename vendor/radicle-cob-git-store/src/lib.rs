@@ -49,22 +49,74 @@ pub enum GitCobStoreError {
 pub enum LoadSignerError {
     #[error("keystore path is a symlink: {path}")]
     SymlinkKeystore { path: String },
+    #[error("keystore secret key has overly permissive mode {mode:04o}: {path} (expected 0600 or stricter)")]
+    InsecureKeyPermissions { path: String, mode: u32 },
     #[error("failed to inspect keystore path: {0}")]
     KeystoreIo(#[from] std::io::Error),
     #[error("failed to load explicit COB signer: {0}")]
     Signer(#[from] MemorySignerError),
 }
 
-/// Load a signer from an explicitly supplied keystore path, rejecting a symlink at that path.
-/// Callers retain responsibility for path authorization and ancestor symlink policy.
+fn reject_path_symlinks<E>(
+    path: &Path,
+    on_symlink: impl Fn(String) -> E,
+    on_io: impl Fn(std::io::Error) -> E,
+) -> Result<(), E> {
+    let absolute = std::path::absolute(path).map_err(&on_io)?;
+    let mut current = std::path::PathBuf::new();
+    for component in absolute.components() {
+        current.push(component.as_os_str());
+        if matches!(
+            component,
+            std::path::Component::RootDir | std::path::Component::Prefix(_)
+        ) {
+            continue;
+        }
+        let metadata = fs::symlink_metadata(&current).map_err(&on_io)?;
+        if metadata.file_type().is_symlink() {
+            return Err(on_symlink(current.display().to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Load a signer from an explicitly supplied keystore path, rejecting symlinks in the
+/// path or its ancestors and enforcing restrictive private-key permissions (`0600` on Unix).
 pub fn load_signer(keystore_path: &Path) -> Result<MemorySigner, LoadSignerError> {
-    let metadata = fs::symlink_metadata(keystore_path)?;
-    if metadata.file_type().is_symlink() {
+    reject_path_symlinks(
+        keystore_path,
+        |path| LoadSignerError::SymlinkKeystore { path },
+        LoadSignerError::KeystoreIo,
+    )?;
+    let keystore = Keystore::new(&keystore_path);
+    let secret_path = keystore.secret_key_path();
+    let secret_meta = fs::symlink_metadata(secret_path)?;
+    if secret_meta.file_type().is_symlink() {
         return Err(LoadSignerError::SymlinkKeystore {
-            path: keystore_path.display().to_string(),
+            path: secret_path.display().to_string(),
         });
     }
-    Ok(MemorySigner::load(&Keystore::new(&keystore_path), None)?)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = secret_meta.permissions().mode() & 0o777;
+        if mode & 0o177 != 0 {
+            return Err(LoadSignerError::InsecureKeyPermissions {
+                path: secret_path.display().to_string(),
+                mode,
+            });
+        }
+    }
+    if let Some(public_path) = keystore.public_key_path() {
+        if let Ok(public_meta) = fs::symlink_metadata(public_path) {
+            if public_meta.file_type().is_symlink() {
+                return Err(LoadSignerError::SymlinkKeystore {
+                    path: public_path.display().to_string(),
+                });
+            }
+        }
+    }
+    Ok(MemorySigner::load(&keystore, None)?)
 }
 
 /// Local Git storage for signed Radicle collaborative objects.
@@ -74,15 +126,25 @@ pub struct GitCobStore {
 
 impl GitCobStore {
     pub fn open(path: &Path) -> Result<Self, GitCobStoreError> {
-        let metadata = fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() {
-            return Err(GitCobStoreError::SymlinkRepository {
-                path: path.display().to_string(),
-            });
+        reject_path_symlinks(
+            path,
+            |symlink| GitCobStoreError::SymlinkRepository { path: symlink },
+            GitCobStoreError::RepositoryIo,
+        )?;
+        let dot_git = path.join(".git");
+        if let Ok(dot_git_meta) = fs::symlink_metadata(&dot_git) {
+            if dot_git_meta.file_type().is_symlink() {
+                return Err(GitCobStoreError::SymlinkRepository {
+                    path: dot_git.display().to_string(),
+                });
+            }
         }
-        Ok(Self {
-            raw: git2::Repository::open(path)?,
-        })
+        let raw = git2::Repository::open_ext(
+            path,
+            git2::RepositoryOpenFlags::NO_SEARCH,
+            &[] as &[&std::ffi::OsStr],
+        )?;
+        Ok(Self { raw })
     }
 
     pub fn raw(&self) -> &git2::Repository {
@@ -266,6 +328,29 @@ impl object::Storage for GitCobStore {
             .references_glob(&glob)?
             .map(|reference| {
                 let reference = reference?;
+                let name = reference.name().ok_or(GitCobStoreError::NonUtf8Reference)?;
+                let formatted = RefString::try_from(name.to_string())?;
+                let Some((observed_type, observed_object_id)) =
+                    radicle_cob::object::parse_refstr(&formatted)
+                else {
+                    return Err(GitCobStoreError::InvalidCobReference {
+                        reference: name.to_string(),
+                    });
+                };
+                if observed_type != *type_name
+                    || observed_object_id != *object_id
+                    || RefStr::try_from_str(name).is_err()
+                {
+                    return Err(GitCobStoreError::InvalidCobReference {
+                        reference: name.to_string(),
+                    });
+                }
+                let namespace = namespace_from_ref(name)?;
+                if cob_ref_name(&namespace, type_name, object_id)? != name {
+                    return Err(GitCobStoreError::InvalidCobReference {
+                        reference: name.to_string(),
+                    });
+                }
                 self.validate_reference_change(&reference, type_name)?;
                 Ok(Reference::try_from(reference)?)
             })
@@ -290,6 +375,12 @@ impl object::Storage for GitCobStore {
                 });
             };
             if observed_type != *type_name || RefStr::try_from_str(name).is_err() {
+                return Err(GitCobStoreError::InvalidCobReference {
+                    reference: name.to_string(),
+                });
+            }
+            let namespace = namespace_from_ref(name)?;
+            if cob_ref_name(&namespace, type_name, &object_id)? != name {
                 return Err(GitCobStoreError::InvalidCobReference {
                     reference: name.to_string(),
                 });
@@ -369,4 +460,110 @@ fn cob_ref_name(
     let candidate =
         format!("{COB_REF_PREFIX}/{namespace}/{COB_REF_MIDDLE}/{type_name}/{object_id}");
     Ok(RefString::try_from(candidate)?.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use radicle_cob::object::Storage as _;
+    use radicle_crypto::{KeyPair, Seed};
+
+    fn init_repo(dir: &Path) -> git2::Repository {
+        let repo = git2::Repository::init(dir).expect("init repo");
+        let mut cfg = repo
+            .config()
+            .expect("config")
+            .open_level(git2::ConfigLevel::Local)
+            .expect("local");
+        cfg.set_str("user.name", "Test").expect("name");
+        cfg.set_str("user.email", "test@example.invalid")
+            .expect("email");
+        let tree_id = repo.treebuilder(None).expect("tb").write().expect("write");
+        {
+            let tree = repo.find_tree(tree_id).expect("tree");
+            let sig = git2::Signature::now("Test", "test@example.invalid").expect("sig");
+            let _oid = repo
+                .commit(Some("refs/heads/main"), &sig, &sig, "init", &tree, &[])
+                .expect("commit");
+        }
+        repo.set_head("refs/heads/main").expect("head");
+        repo
+    }
+
+    #[test]
+    fn open_uses_no_search_and_rejects_subdir_and_ancestor_symlinks() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let repo_dir = tmp.path().join("repo");
+        init_repo(&repo_dir);
+        let sub = repo_dir.join("nested");
+        fs::create_dir_all(&sub).expect("mkdir");
+
+        // NO_SEARCH prevents walking up to parent git repo.
+        assert!(matches!(
+            GitCobStore::open(&sub),
+            Err(GitCobStoreError::Git(_))
+        ));
+
+        #[cfg(unix)]
+        {
+            let link_parent = tmp.path().join("link-parent");
+            std::os::unix::fs::symlink(tmp.path(), &link_parent).expect("symlink");
+            assert!(matches!(
+                GitCobStore::open(&link_parent.join("repo")),
+                Err(GitCobStoreError::SymlinkRepository { .. })
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_signer_enforces_0600_and_rejects_symlinks() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ks_dir = tmp.path().join("keys");
+        let seed = Seed::new([7u8; 32]);
+        let _pk = Keystore::new(&ks_dir)
+            .store(KeyPair::from_seed(seed), "test", None)
+            .expect("store");
+        assert!(load_signer(&ks_dir).is_ok());
+
+        let secret = ks_dir.join("radicle");
+        fs::set_permissions(&secret, fs::Permissions::from_mode(0o644)).expect("chmod");
+        assert!(matches!(
+            load_signer(&ks_dir),
+            Err(LoadSignerError::InsecureKeyPermissions { mode: 0o644, .. })
+        ));
+
+        fs::set_permissions(&secret, fs::Permissions::from_mode(0o600)).expect("chmod");
+        assert!(load_signer(&ks_dir).is_ok());
+
+        let link_ks = tmp.path().join("keys-link");
+        std::os::unix::fs::symlink(&ks_dir, &link_ks).expect("symlink");
+        assert!(matches!(
+            load_signer(&link_ks),
+            Err(LoadSignerError::SymlinkKeystore { .. })
+        ));
+    }
+
+    #[test]
+    fn objects_rejects_extra_namespace_segment_matching_glob() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let repo_dir = tmp.path().join("repo");
+        let raw = init_repo(&repo_dir);
+        let head = raw.head().expect("head").peel_to_commit().expect("c").id();
+        let type_name = TypeName::from_str("xyz.onixresearch.cairn-change").expect("type");
+        let object_id = ObjectId::from(Oid::from(head));
+        let seed = Seed::new([9u8; 32]);
+        let pk = PublicKey::from(KeyPair::from_seed(seed).pk);
+        // Inject a malformed ref with extra segment between namespace and refs/cobs
+        let forged = format!("refs/namespaces/{pk}/extra/refs/cobs/{type_name}/{object_id}");
+        raw.reference(&forged, head, true, "forged").expect("ref");
+
+        let store = GitCobStore::open(&repo_dir).expect("open");
+        assert!(matches!(
+            store.objects(&type_name, &object_id),
+            Err(GitCobStoreError::InvalidCobReference { .. })
+        ));
+    }
 }
