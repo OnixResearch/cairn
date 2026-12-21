@@ -74,6 +74,16 @@ impl SourceIdLookup for std::collections::HashMap<String, String> {
     }
 }
 
+/// Returns `true` when canonical Preserves digests differ or when either/both
+/// inputs failed Preserves encoding (`None`), failing closed on encoding failure.
+pub(crate) fn preserves_hashes_differ(baseline: Option<&str>, candidate: Option<&str>) -> bool {
+    match (baseline, candidate) {
+        (Some(left), Some(right)) => left != right,
+        // Fail closed: Preserves encoding failure on either/both inputs is never a clean match.
+        _ => true,
+    }
+}
+
 /// Compute a deterministic structural diff between two receipt-shaped JSON values.
 ///
 /// - Object key reordering is ignored (keys are compared sorted).
@@ -92,11 +102,10 @@ pub fn receipt_field_drift(
     let candidate_bytes = super::evidence::canonical_preserves_bytes(candidate);
     let baseline_preserves_hash = baseline_bytes.as_ref().map(|bytes| blake3_hex(bytes)).ok();
     let candidate_preserves_hash = candidate_bytes.as_ref().map(|bytes| blake3_hex(bytes)).ok();
-    let canonical_bytes_differ = match (&baseline_preserves_hash, &candidate_preserves_hash) {
-        (Some(left), Some(right)) => left != right,
-        // Fail closed: Preserves encoding failure on either/both inputs is never a clean match.
-        _ => true,
-    };
+    let canonical_bytes_differ = preserves_hashes_differ(
+        baseline_preserves_hash.as_deref(),
+        candidate_preserves_hash.as_deref(),
+    );
 
     let mut entries = Vec::new();
     compute_drift("", baseline, candidate, &mut entries);
@@ -528,20 +537,29 @@ mod tests {
 
     #[test]
     fn preserves_encoding_failure_never_reports_clean_match_and_utf8_summary_is_safe() {
-        // Test UTF-8 multi-byte string longer than 80 bytes does not panic in value_summary.
-        let multibyte = "é".repeat(50);
+        // Test UTF-8 multi-byte string > 80 chars exercises chars().take(77) truncation safely.
+        let multibyte = "é".repeat(90);
         let baseline = serde_json::json!({"msg": multibyte});
         let candidate = serde_json::json!({"msg": "short"});
         let report = receipt_field_drift(&baseline, &candidate, &empty_map());
         assert_eq!(report.entries.len(), 1);
         assert!(report.canonical_bytes_differ);
+        let summary = report.entries[0]
+            .expected
+            .as_deref()
+            .expect("expected summary present");
+        assert!(summary.ends_with("…\""), "summary was: {summary}");
+        assert!(
+            summary.chars().count() <= 80,
+            "summary chars: {}",
+            summary.chars().count()
+        );
 
-        // Verify canonical_bytes_differ logic fails closed when Preserves hashes are None.
-        let both_none: (Option<String>, Option<String>) = (None, None);
-        let differs = match (&both_none.0, &both_none.1) {
-            (Some(l), Some(r)) => l != r,
-            _ => true,
-        };
-        assert!(differs);
+        // Directly exercise production helper for all Preserves hash combinations.
+        assert!(preserves_hashes_differ(None, None));
+        assert!(preserves_hashes_differ(Some("a"), None));
+        assert!(preserves_hashes_differ(None, Some("a")));
+        assert!(!preserves_hashes_differ(Some("a"), Some("a")));
+        assert!(preserves_hashes_differ(Some("a"), Some("b")));
     }
 }

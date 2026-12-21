@@ -359,17 +359,15 @@ pub struct ValenceContractCacheMatch {
 }
 
 /// Computes the domain-separated, sorted, deduplicated BLAKE3 digest for a
-/// multi-contract bundle.
+/// multi-contract bundle using injective length-prefixed framing.
 #[must_use]
 pub fn compute_valence_contract_bundle_hash(contract_hashes: &[String]) -> String {
     let unique: BTreeSet<&str> = contract_hashes.iter().map(String::as_str).collect();
     let mut hasher = blake3::Hasher::new();
     hasher.update(VALENCE_CONTRACT_BUNDLE_DOMAIN_V1.as_bytes());
-    for (index, digest) in unique.iter().enumerate() {
-        if index > 0 {
-            hasher.update(b"\n");
-        }
-        hasher.update(digest.as_bytes());
+    update_len_u64(&mut hasher, unique.len());
+    for digest in &unique {
+        update_len_prefixed_str(&mut hasher, digest);
     }
     hasher.finalize().to_hex().to_string()
 }
@@ -1428,6 +1426,11 @@ mod tests {
         assert_ne!(
             bundle,
             crate::verified::evidence::blake3_hex(format!("{contract_a}\n{contract_b}").as_bytes())
+        );
+        // Length-prefixed framing is injective even across embedded newlines.
+        assert_ne!(
+            compute_valence_contract_bundle_hash(&["a\nb".to_string(), "c".to_string()]),
+            compute_valence_contract_bundle_hash(&["a".to_string(), "b\nc".to_string()])
         );
     }
 

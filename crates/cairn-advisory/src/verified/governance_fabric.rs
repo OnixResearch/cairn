@@ -635,17 +635,23 @@ pub enum GovernanceFabricError {
     },
 }
 
-/// Engine 1: Evaluates qualified cross-revision evidence transfer across a rebased `tree_id`.
+/// Engine 1 (legacy): Deprecated wrapper that fails closed with an empty trusted policy set.
 ///
-/// Observable-preserving hermetic WASM pack rebases backed by an explicitly admitted
-/// qualification rule transfer valid `octet`, `test`, and `noble_proof` receipts directly
-/// onto `rebased_tree_id`. Semantic, non-hermetic, or unqualified changes fail closed
-/// by returning `EvidenceTransferDecision::Invalidated` with all receipts invalidated.
+/// # Security
+///
+/// Never trust `input.admitted_transfer_rules` as a policy authority. This legacy entrypoint
+/// always evaluates against an empty trusted policy set (`&BTreeSet::new()`) so untrusted
+/// inputs cannot self-admit qualification rules. Migrate all callers to
+/// [`evaluate_revision_evidence_transfer_with_policy`] with a caller-supplied trusted policy set.
 // r[impl derive.cairn_gov.evidence_transfer]
+#[deprecated(
+    note = "use evaluate_revision_evidence_transfer_with_policy with caller-supplied trusted policy rules"
+)]
 pub fn evaluate_revision_evidence_transfer(
     input: &RevisionEvidenceTransferInput,
 ) -> Result<RevisionEvidenceTransferV1, GovernanceFabricError> {
-    evaluate_revision_evidence_transfer_with_policy(input, &input.admitted_transfer_rules)
+    let empty_trusted_policy = BTreeSet::new();
+    evaluate_revision_evidence_transfer_with_policy(input, &empty_trusted_policy)
 }
 
 /// Engine 1 (policy-separated): Evaluates qualified cross-revision evidence transfer
@@ -2093,7 +2099,11 @@ mod tests {
             receipts: sample_receipts(&src),
         };
 
-        let verdict = evaluate_revision_evidence_transfer(&input).expect("transfer succeeds");
+        let trusted_policy_rules =
+            BTreeSet::from(["mantle.wasm.rustfmt.observable-preserving.v1".to_string()]);
+        let verdict =
+            evaluate_revision_evidence_transfer_with_policy(&input, &trusted_policy_rules)
+                .expect("transfer succeeds");
         assert_eq!(verdict.decision, EvidenceTransferDecision::Transferred);
         assert!(verdict.observable_preserving);
         assert_eq!(verdict.transferred_receipts.len(), 3);
@@ -2109,6 +2119,8 @@ mod tests {
     fn revision_classification_unqualified_or_semantic_change_invalidates_receipts_fail_closed() {
         let src = hex64('1');
         let rebased = hex64('2');
+        let trusted_policy_rules =
+            BTreeSet::from(["mantle.wasm.rustfmt.observable-preserving.v1".to_string()]);
 
         // Case A: semantic strengthening fails closed and invalidates all receipts.
         let semantic_input = RevisionEvidenceTransferInput {
@@ -2135,7 +2147,8 @@ mod tests {
             receipts: sample_receipts(&src),
         };
         let semantic_verdict =
-            evaluate_revision_evidence_transfer(&semantic_input).expect("evaluates fail-closed");
+            evaluate_revision_evidence_transfer_with_policy(&semantic_input, &trusted_policy_rules)
+                .expect("evaluates fail-closed");
         assert_eq!(
             semantic_verdict.decision,
             EvidenceTransferDecision::Invalidated
@@ -2166,8 +2179,11 @@ mod tests {
             admitted_transfer_rules: BTreeSet::new(),
             receipts: sample_receipts(&src),
         };
-        let unadmitted = evaluate_revision_evidence_transfer(&unadmitted_input)
-            .expect("unadmitted rule invalidates");
+        let unadmitted = evaluate_revision_evidence_transfer_with_policy(
+            &unadmitted_input,
+            &trusted_policy_rules,
+        )
+        .expect("unadmitted rule invalidates");
         assert_eq!(unadmitted.decision, EvidenceTransferDecision::Invalidated);
         assert!(unadmitted.transferred_receipts.is_empty());
         assert_eq!(unadmitted.invalidated_receipts.len(), 3);
@@ -2184,7 +2200,8 @@ mod tests {
             receipts: sample_receipts(&src),
         };
         let residual =
-            evaluate_revision_evidence_transfer(&residual_input).expect("residual invalidates");
+            evaluate_revision_evidence_transfer_with_policy(&residual_input, &trusted_policy_rules)
+                .expect("residual invalidates");
         assert_eq!(residual.decision, EvidenceTransferDecision::Invalidated);
         assert!(residual.transferred_receipts.is_empty());
 
@@ -2209,10 +2226,47 @@ mod tests {
             ]),
             receipts: sample_receipts(&src),
         };
-        let partial = evaluate_revision_evidence_transfer(&partial_input)
-            .expect("partial projection invalidates");
+        let partial =
+            evaluate_revision_evidence_transfer_with_policy(&partial_input, &trusted_policy_rules)
+                .expect("partial projection invalidates");
         assert_eq!(partial.decision, EvidenceTransferDecision::Invalidated);
         assert!(partial.transferred_receipts.is_empty());
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn legacy_evaluate_revision_evidence_transfer_fails_closed_against_self_admission() {
+        let src = hex64('1');
+        let rebased = hex64('2');
+        let self_admitted = RevisionEvidenceTransferInput {
+            source_tree_id: src.clone(),
+            rebased_tree_id: rebased,
+            revision_class: RevisionClass::Editorial,
+            revision_relation: RevisionRelation::Equivalent,
+            derivation_mode: RecipeDerivationMode::HermeticRecipe,
+            qualification: Some(QualifiedTransformReceipt {
+                rule_id: "mantle.wasm.rustfmt.observable-preserving.v1".to_string(),
+                wasm_pack_digest: pinned_b3('a'),
+                preserved_observables: BTreeSet::from([
+                    "ast.hir".to_string(),
+                    "abi.v1".to_string(),
+                ]),
+                sensitivity_projection: BTreeSet::from([
+                    "ast.hir".to_string(),
+                    "abi.v1".to_string(),
+                ]),
+            }),
+            admitted_transfer_rules: BTreeSet::from([
+                "mantle.wasm.rustfmt.observable-preserving.v1".to_string(),
+            ]),
+            receipts: sample_receipts(&src),
+        };
+        let verdict =
+            evaluate_revision_evidence_transfer(&self_admitted).expect("evaluates fail-closed");
+        assert_eq!(verdict.decision, EvidenceTransferDecision::Invalidated);
+        assert!(!verdict.observable_preserving);
+        assert!(verdict.transferred_receipts.is_empty());
+        assert_eq!(verdict.invalidated_receipts.len(), 3);
     }
 
     #[test]

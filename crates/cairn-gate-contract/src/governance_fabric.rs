@@ -664,9 +664,25 @@ pub fn compute_revision_evidence_transfer_attestation(
     String::from(hasher.finalize().to_hex().as_str())
 }
 
-/// Validates [`RevisionEvidenceTransferV1`] fail-closed.
+/// Performs structural and attestation validation of [`RevisionEvidenceTransferV1`] only.
+///
+/// # Security
+///
+/// This deprecated helper performs structural and digest validation ONLY and does **not**
+/// verify that `verdict.qualification_rule` belongs to a caller-supplied trusted policy set.
+/// Use [`validate_revision_evidence_transfer_with_policy`] whenever enforcing admission
+/// or trust boundaries.
 // r[impl derive.cairn_gov.evidence_transfer]
+#[deprecated(
+    note = "use validate_revision_evidence_transfer_with_policy with caller-supplied trusted policy rules"
+)]
 pub fn validate_revision_evidence_transfer(
+    verdict: &RevisionEvidenceTransferV1,
+) -> Result<(), GovernanceFabricContractError> {
+    validate_revision_evidence_transfer_structural(verdict)
+}
+
+fn validate_revision_evidence_transfer_structural(
     verdict: &RevisionEvidenceTransferV1,
 ) -> Result<(), GovernanceFabricContractError> {
     require_schema(
@@ -755,7 +771,7 @@ pub fn validate_revision_evidence_transfer_with_policy(
     verdict: &RevisionEvidenceTransferV1,
     trusted_policy_rules: &BTreeSet<String>,
 ) -> Result<(), GovernanceFabricContractError> {
-    validate_revision_evidence_transfer(verdict)?;
+    validate_revision_evidence_transfer_structural(verdict)?;
     if verdict.decision == EvidenceTransferDecision::Transferred {
         if !trusted_policy_rules.contains(&verdict.qualification_rule) {
             return Err(GovernanceFabricContractError::InvalidPolicyInvariant {
@@ -1508,7 +1524,11 @@ mod tests {
         };
         transfer.attestation_digest = compute_revision_evidence_transfer_attestation(&transfer);
 
-        assert_eq!(validate_revision_evidence_transfer(&transfer), Ok(()));
+        let trusted_rules = BTreeSet::from(["mantle.wasm.observable-preserving.v1".to_string()]);
+        assert_eq!(
+            validate_revision_evidence_transfer_with_policy(&transfer, &trusted_rules),
+            Ok(())
+        );
         let encoded = serde_json::to_string(&transfer);
         assert!(encoded.is_ok());
         if let Ok(json) = encoded {
@@ -1521,7 +1541,7 @@ mod tests {
         bad.observable_preserving = false;
         bad.attestation_digest = compute_revision_evidence_transfer_attestation(&bad);
         assert_eq!(
-            validate_revision_evidence_transfer(&bad),
+            validate_revision_evidence_transfer_with_policy(&bad, &trusted_rules),
             Err(GovernanceFabricContractError::InvalidPolicyInvariant {
                 detail: "transferred decision requires observable_preserving == true",
             })
