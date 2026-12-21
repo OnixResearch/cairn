@@ -396,12 +396,21 @@ fn check_invalid_policy_fixtures(fixtures: PathBuf) -> Result<(), Box<dyn Error>
         {
             continue;
         }
+        let raw_path = path_string(&path);
+        let safe_path = if path.is_absolute() || raw_path.starts_with("./") {
+            raw_path
+        } else {
+            format!("./{raw_path}")
+        };
+        if safe_path.starts_with('-') {
+            return Err(format!("unsafe nickel fixture path argument: {safe_path}").into());
+        }
+        // Nickel treats `--` as Customize Mode, so guard option injection via `./` or `/` prefix.
         let args = vec![
             "export".to_string(),
             "--format".to_string(),
             "json".to_string(),
-            "--".to_string(),
-            path_string(&path),
+            safe_path,
         ];
         let output = crate::support::run_bounded_command(
             "nickel",

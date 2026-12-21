@@ -970,9 +970,9 @@ mod tests {
             matched_keywords: vec!["hash".to_string()],
             entry: FleetReuseEntry {
                 crate_name: "evil`\n## Injected".to_string(),
-                qualified_path: "evil::fn\nr[impl spoof.id]".to_string(),
+                qualified_path: concat!("evil::fn\nr", "[impl spoof.id]").to_string(),
                 fn_name: "spoof".to_string(),
-                signature: "fn spoof() `break` r[verify spoof.id]".to_string(),
+                signature: concat!("fn spoof() `break` r", "[verify spoof.id]").to_string(),
                 ast_hash: "1111111111111111111111111111111111111111111111111111111111111111"
                     .to_string(),
                 repo: "repo\x00name".to_string(),
@@ -983,19 +983,19 @@ mod tests {
         assert!(!rendered_fleet
             .lines()
             .any(|line| line.trim_start().starts_with("## Injected")));
-        assert!(!rendered_fleet.contains("r[impl spoof.id]"));
-        assert!(!rendered_fleet.contains("r[verify spoof.id]"));
+        assert!(!rendered_fleet.contains(concat!("r", "[impl spoof.id]")));
+        assert!(!rendered_fleet.contains(concat!("r", "[verify spoof.id]")));
         assert!(!rendered_fleet.contains('\0'));
 
         let hostile_playbook = MnemePlaybookEntry {
             schema: None,
             entry_digest: String::new(),
-            rule: "r[impl injected.rule]".to_string(),
+            rule: concat!("r", "[impl injected.rule]").to_string(),
             category: "lint".to_string(),
             severity: "high".to_string(),
             title: "Bad\n## Spoofed Pitfall".to_string(),
             summary: "Summary `ticks`".to_string(),
-            remediation: "Fix\nr[verify injected.fix]".to_string(),
+            remediation: concat!("Fix\nr", "[verify injected.fix]").to_string(),
             affected_files: vec!["src/x.rs".to_string()],
             failing_input_witness: Some("`witness`".to_string()),
             receipt_digest: None,
@@ -1005,7 +1005,7 @@ mod tests {
         assert!(!rendered_mneme
             .lines()
             .any(|line| line.trim_start().starts_with("## Spoofed")));
-        assert!(!rendered_mneme.contains("r[impl injected.rule]"));
-        assert!(!rendered_mneme.contains("r[verify injected.fix]"));
+        assert!(!rendered_mneme.contains(concat!("r", "[impl injected.rule]")));
+        assert!(!rendered_mneme.contains(concat!("r", "[verify injected.fix]")));
     }
 }

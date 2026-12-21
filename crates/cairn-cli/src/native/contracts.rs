@@ -400,9 +400,9 @@ fn find_refuted_cache_entry(
 ) -> Option<String> {
     let mut target_hashes: Vec<String> = contract_hashes.to_vec();
     if contract_hashes.len() > 1 {
-        let mut sorted = contract_hashes.to_vec();
-        sorted.sort();
-        target_hashes.push(blake3_hex(sorted.join("\n").as_bytes()));
+        target_hashes.push(cairn_core::compute_valence_contract_bundle_hash(
+            contract_hashes,
+        ));
     }
     for (key, entry) in &cache.entries {
         if !entry.verdict.eq_ignore_ascii_case("refuted") {
@@ -429,6 +429,12 @@ fn evaluate_valence_cache_for_contracts(
         ));
     }
     let cache_match = cache.match_contracts(contract_hashes);
+    if cache_match.refuted {
+        return Err(
+            "valence verification cache records a refuted verdict for matched contracts"
+                .to_string(),
+        );
+    }
     let lean_satisfied = !lean_requested || cache_match.lean_verified;
     if cache_match.cache_hit && lean_satisfied {
         Ok(Some(cache_match))
@@ -444,6 +450,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn sample_entry(
+        key_hash: &str,
         hash: &str,
         verifier_kind: &str,
         verdict: &str,
@@ -451,26 +458,35 @@ mod tests {
     ) -> ValenceCacheEntry {
         ValenceCacheEntry {
             schema: None,
-            key_hash: String::new(),
+            key_hash: key_hash.to_string(),
             canonical_fn_blake3: hash.to_string(),
             contract_hash: hash.to_string(),
             policy_hash: String::new(),
             verifier_kind: verifier_kind.to_string(),
             verifier_version: String::new(),
             verdict: verdict.to_string(),
-            proof_artifact_hash: None,
+            proof_artifact_hash: (verifier_kind == "lean4_proof")
+                .then(|| blake3_hex(b"lean4-proof-artifact")),
             provenance_badge: badge.to_string(),
             observed_repos: Vec::new(),
+            attestation: None,
         }
     }
 
     #[test]
     fn valence_cache_cannot_bypass_lean_when_not_lean_verified() {
         let hash = blake3_hex(b"{ X = String }");
+        let entry_key = blake3_hex(b"kamacite-only");
         let mut entries = BTreeMap::new();
         entries.insert(
-            "kamacite-only".to_string(),
-            sample_entry(&hash, "kamacite", "verified", "✓ Kamacite contract"),
+            entry_key.clone(),
+            sample_entry(
+                &entry_key,
+                &hash,
+                "kamacite",
+                "verified",
+                "✓ Kamacite contract",
+            ),
         );
         let cache = ValenceVerificationCache {
             schema: "valence.verification-cache.v1".to_string(),
@@ -489,14 +505,28 @@ mod tests {
     #[test]
     fn valence_cache_rejects_refuted_entry_even_with_verified_sibling() {
         let hash = blake3_hex(b"{ X = String }");
+        let verified_key = blake3_hex(b"verified-entry");
+        let refuted_key = blake3_hex(b"refuted-entry");
         let mut entries = BTreeMap::new();
         entries.insert(
-            "verified-entry".to_string(),
-            sample_entry(&hash, "lean4_proof", "verified", "✓ Lean 4 proved"),
+            verified_key.clone(),
+            sample_entry(
+                &verified_key,
+                &hash,
+                "lean4_proof",
+                "verified",
+                "✓ Lean 4 proved",
+            ),
         );
         entries.insert(
-            "refuted-entry".to_string(),
-            sample_entry(&hash, "lean4_proof", "refuted", "✗ Lean 4 refuted"),
+            refuted_key.clone(),
+            sample_entry(
+                &refuted_key,
+                &hash,
+                "lean4_proof",
+                "refuted",
+                "✗ Lean 4 refuted",
+            ),
         );
         let cache = ValenceVerificationCache {
             schema: "valence.verification-cache.v1".to_string(),

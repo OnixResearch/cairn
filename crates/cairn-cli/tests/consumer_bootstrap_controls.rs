@@ -134,9 +134,17 @@ fn low_level_init_preserves_missing_policy_and_explicit_policy_controls(
     );
     assert!(root.join(".cairn/specs").is_dir());
     assert!(!root.join(POLICY_RELATIVE).exists());
-    let missing = invoke(&["validate", "--root", "."])?;
-    assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("failed to read policy"));
+    // Zero-config repos fall back to Cairn's universal embedded default policy,
+    // while explicit missing/invalid --policy flags still fail closed.
+    let zero_config = invoke(&["validate", "--root", "."])?;
+    assert!(
+        zero_config.status.success(),
+        "{}",
+        String::from_utf8_lossy(&zero_config.stderr)
+    );
+    let missing_explicit = invoke(&["validate", "--root", ".", "--policy", "missing-policy.json"])?;
+    assert!(!missing_explicit.status.success());
+    assert!(String::from_utf8_lossy(&missing_explicit.stderr).contains("failed to read policy"));
     let explicit = source.join(POLICY_RELATIVE).canonicalize()?;
     let good = invoke(&[
         "validate",

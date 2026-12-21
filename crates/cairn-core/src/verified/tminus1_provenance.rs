@@ -1464,8 +1464,8 @@ mod tests {
 
         // Markdown injection / r[...] marker injection is sanitized.
         let hostile = KamaciteQuantityContract {
-            type_name: "TimeoutMs`\n## Fake Heading\nr[impl spoof.req]".to_string(),
-            meaning: "bad\r\n`code` r[verify fake]".to_string(),
+            type_name: concat!("TimeoutMs`\n## Fake Heading\nr", "[impl spoof.req]").to_string(),
+            meaning: concat!("bad\r\n`code` r", "[verify fake]").to_string(),
             dimension: "time".to_string(),
             unit: "ms".to_string(),
             character: "absolute".to_string(),
@@ -1478,7 +1478,7 @@ mod tests {
         assert!(!rendered
             .lines()
             .any(|line| line.trim_start().starts_with("## Fake")));
-        assert!(!rendered.contains("r[impl spoof.req]"));
-        assert!(!rendered.contains("r[verify fake]"));
+        assert!(!rendered.contains(concat!("r", "[impl spoof.req]")));
+        assert!(!rendered.contains(concat!("r", "[verify fake]")));
     }
 }

@@ -1037,6 +1037,7 @@ fn change_verify_contracts_valence_cache_fast_path_and_miss_behavior() -> Result
                     "contract_hash": contract_hash,
                     "verifier_kind": "lean4_proof",
                     "verdict": "Verified",
+                    "proof_artifact_hash": "2222222222222222222222222222222222222222222222222222222222222222",
                     "provenance_badge": "✓ Lean 4 proved",
                     "observed_repos": ["cairn", "vein"]
                 }

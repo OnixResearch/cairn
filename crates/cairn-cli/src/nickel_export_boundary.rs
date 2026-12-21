@@ -268,6 +268,22 @@ fn run_standalone_shell(request: &ExportRequest) -> Result<BoundedExecResult, Bo
     })
 }
 
+fn safe_nickel_file_arg(path: &Path) -> Result<String, Box<dyn Error>> {
+    let raw = path_string(path);
+    if raw.is_empty() {
+        return Err("nickel file path must not be empty".into());
+    }
+    let normalized = if path.is_absolute() || raw.starts_with("./") {
+        raw
+    } else {
+        format!("./{raw}")
+    };
+    if normalized.starts_with('-') {
+        return Err(format!("unsafe nickel file path argument: {normalized}").into());
+    }
+    Ok(normalized)
+}
+
 fn run_nickel(source: &Path, contract: Option<&Path>) -> Result<BoundedExecResult, Box<dyn Error>> {
     let mut args = vec![
         "export".to_string(),
@@ -276,10 +292,11 @@ fn run_nickel(source: &Path, contract: Option<&Path>) -> Result<BoundedExecResul
     ];
     if let Some(contract) = contract {
         args.push("--apply-contract".to_string());
-        args.push(path_string(contract));
+        args.push(safe_nickel_file_arg(contract)?);
     }
-    args.push("--".to_string());
-    args.push(path_string(source));
+    // Nickel treats `--` as Customize Mode (reading stdin when no files precede `--`),
+    // so prevent option injection by normalizing relative paths with `./` and rejecting `-*`.
+    args.push(safe_nickel_file_arg(source)?);
     let output = run_bounded_command(
         "nickel",
         &args,

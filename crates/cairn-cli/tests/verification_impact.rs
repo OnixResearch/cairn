@@ -173,6 +173,8 @@ fn parity(name: &str, input: &Value, evidence: Option<&Value>) -> Value {
     let cli = run(&args);
     let mcp = run(&[
         "mcp",
+        "--root",
+        root_text,
         "--call",
         "cairn_verification_impact",
         &request.to_string(),

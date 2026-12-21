@@ -139,7 +139,10 @@ fn sweep_recipe_verification_receipt(
     };
 
     let claimed = rng.next_blake3_hex("recipe-claimed");
-    let replayed = if mode == RecipeDerivationMode::HermeticRecipe {
+    let replayed = if matches!(
+        mode,
+        RecipeDerivationMode::HermeticRecipe | RecipeDerivationMode::FodInference
+    ) {
         claimed.clone()
     } else {
         rng.next_blake3_hex("recipe-replayed")
@@ -154,15 +157,16 @@ fn sweep_recipe_verification_receipt(
     } else {
         None
     };
-    let octet_bundle = if rng.chance(2, 3) {
-        Some(OctetCheckBundleBinding {
-            bundle_digest: rng.next_blake3_hex("octet-bundle"),
-            passed_checks: vec![String::from("verified_purity"), String::from("no_panics")],
-            failed_checks: Vec::new(),
-        })
-    } else {
-        None
-    };
+    let octet_bundle =
+        if review_partition == ReviewSurfacePartition::VerifiedDerived || rng.chance(2, 3) {
+            Some(OctetCheckBundleBinding {
+                bundle_digest: rng.next_blake3_hex("octet-bundle"),
+                passed_checks: vec![String::from("verified_purity"), String::from("no_panics")],
+                failed_checks: Vec::new(),
+            })
+        } else {
+            None
+        };
 
     let mut receipt = RecipeVerificationReceiptV1 {
         schema_version: RECIPE_VERIFICATION_RECEIPT_SCHEMA_V1.to_string(),
@@ -747,14 +751,14 @@ fn sweep_valence_verification_cache(
             "canonical_fn_blake3": fn_hash,
             "contract_hash": contract_hash,
             "policy_hash": policy_hash,
-            "verifier_kind": "Lean4",
+            "verifier_kind": "lean4_proof",
             "verdict": "verified",
             "verifier_version": "lean-4.35",
             "proof_artifact_hash": proof_hash,
             "provenance_badge": "lean4-triple-kernel",
             "observed_repos": ["cairn", "vein"]
         });
-        keys_and_entries.push((format!("entry-{idx}"), entry_val));
+        keys_and_entries.push((key_hash, entry_val));
     }
 
     let json_a = build_valence_cache_json(VALENCE_VERIFICATION_CACHE_SCHEMA_V1, &keys_and_entries)?;
