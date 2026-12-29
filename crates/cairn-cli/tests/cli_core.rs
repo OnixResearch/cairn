@@ -299,7 +299,15 @@ fn grouped_namespaces_completions_help_typo_and_readiness_arg_order() -> Result<
     assert!(!bad_shell.status.success());
 
     // Per-subcommand --help
-    for cmd in ["new", "next", "check", "land", "readiness", "status"] {
+    for cmd in [
+        "new",
+        "next",
+        "check",
+        "land",
+        "readiness",
+        "status",
+        "validate",
+    ] {
         let h = cairn().args([cmd, "--help"]).output()?;
         assert!(h.status.success(), "{cmd} --help");
         assert!(
@@ -714,5 +722,47 @@ fn land_execute_blocks_annotation_drift_and_rejects_substring_waiver_bypass(
     assert!(!work.join(".cairn/archive/2026-12-06-ready").exists());
 
     fs::remove_dir_all(work)?;
+    Ok(())
+}
+
+#[test]
+fn validate_help_documents_mneme_check_and_mneme_bin() -> Result<(), Box<dyn Error>> {
+    let sub_help = cairn().args(["validate", "--help"]).output()?;
+    assert!(
+        sub_help.status.success(),
+        "validate --help failed: {}",
+        String::from_utf8_lossy(&sub_help.stderr)
+    );
+    let sub_stdout = String::from_utf8(sub_help.stdout)?;
+    assert!(sub_stdout.contains("usage: cairn validate"), "{sub_stdout}");
+    assert!(sub_stdout.contains("--mneme-check"), "{sub_stdout}");
+    assert!(sub_stdout.contains("--mneme-bin PATH"), "{sub_stdout}");
+    assert!(sub_stdout.contains("CAIRN_MNEME_CHECK=1"), "{sub_stdout}");
+    assert!(sub_stdout.contains("CAIRN_MNEME_BIN"), "{sub_stdout}");
+
+    // Ensure boolean flags do not swallow a following --help flag
+    let after_flag_help = cairn()
+        .args(["validate", "--mneme-check", "--help"])
+        .output()?;
+    assert!(after_flag_help.status.success());
+    let after_flag_stdout = String::from_utf8(after_flag_help.stdout)?;
+    assert!(
+        after_flag_stdout.contains("--mneme-check") && after_flag_stdout.contains("--mneme-bin"),
+        "{after_flag_stdout}"
+    );
+
+    // Top-level --help also lists validate with --mneme-check and --mneme-bin
+    let top_help = cairn().arg("--help").output()?;
+    assert!(top_help.status.success());
+    let top_stdout = String::from_utf8(top_help.stdout)?;
+    let validate_line = top_stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with("validate "))
+        .ok_or("missing validate line in top-level --help")?;
+    assert!(validate_line.contains("--mneme-check"), "{validate_line}");
+    assert!(
+        validate_line.contains("--mneme-bin PATH"),
+        "{validate_line}"
+    );
     Ok(())
 }

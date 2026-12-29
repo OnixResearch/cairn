@@ -1702,6 +1702,8 @@ fn has_standalone_help_flag(args: &[String]) -> bool {
                 "--execute"
                     | "--check"
                     | "--strict"
+                    | "--advisory"
+                    | "--mneme-check"
                     | "--json"
                     | "--merge-safety"
                     | "--today"
@@ -1758,7 +1760,10 @@ fn print_subcommand_help(command: &str) {
         }
         "status" => "usage: cairn status [--root PATH | --lifecycle-store ID]",
         "validate" => {
-            "usage: cairn validate [--root PATH | --lifecycle-store ID] [--policy PATH] [--cross-repo-evidence FILE|DIR ...] [--strict]"
+            "usage: cairn validate [--root PATH | --lifecycle-store ID] [--policy PATH] [--cross-repo-evidence FILE|DIR ...] [--strict | --advisory] [--mneme-check] [--mneme-bin PATH]\n\n\
+             Validate repository specs, changes, and policy budgets (fails closed by default; pass --advisory to opt out).\n\
+             Pass --mneme-check (or CAIRN_MNEME_CHECK=1) to run zero-write `mneme check --strict --json` on docs/architecture.mneme\n\
+             and embedded [mneme] blocks; override the binary with --mneme-bin PATH (or CAIRN_MNEME_BIN)."
         }
         "doctor" => "usage: cairn doctor [--root PATH | --lifecycle-store ID] [--policy PATH]",
         "gate" => {
