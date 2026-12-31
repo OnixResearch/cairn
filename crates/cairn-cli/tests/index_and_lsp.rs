@@ -52,7 +52,11 @@ fn seed_workspace(root: &Path) -> Result<(), Box<dyn Error>> {
     )?;
     fs::write(
         root.join("src/lib.rs"),
-        "// r[impl demo.widget.create]\npub fn create_widget() {}\n\n// r[verify demo.widget.create.happy]\npub fn test_widget() {}\n",
+        concat!(
+            "// r",
+            "[impl demo.widget.create]\npub fn create_widget() {}\n\n// r",
+            "[verify demo.widget.create.happy]\npub fn test_widget() {}\n"
+        ),
     )?;
     Ok(())
 }
@@ -149,7 +153,10 @@ fn index_build_incremental_reuse_and_verify_detects_staleness_and_tampering(
     // Edit only src/lib.rs -> verify fails as stale
     fs::write(
         work.join("src/lib.rs"),
-        "// r[impl demo.widget.create]\npub fn create_widget() { let _ = 1; }\n",
+        concat!(
+            "// r",
+            "[impl demo.widget.create]\npub fn create_widget() { let _ = 1; }\n"
+        ),
     )?;
     let verify_stale = cairn()
         .args(["index", "verify", "--root"])
@@ -283,10 +290,13 @@ fn lsp_stdio_end_to_end_session_handles_diagnostics_hover_definition_code_action
     // 3. didOpen with valid marker, orphaned marker, and malformed marker
     let src_uri = path_to_uri(&work.join("src/lib.rs"));
     let open_text = concat!(
-        "// r[impl demo.widget.create]\n",
+        "// r",
+        "[impl demo.widget.create]\n",
         "pub fn create_widget() {}\n",
-        "// r[impl demo.orphaned.missing]\n",
-        "// r[verify bad/id]\n",
+        "// r",
+        "[impl demo.orphaned.missing]\n",
+        "// r",
+        "[verify bad/id]\n",
     );
     write_lsp_json(
         &mut stdin,
@@ -314,7 +324,7 @@ fn lsp_stdio_end_to_end_session_handles_diagnostics_hover_definition_code_action
     assert_eq!(diags[1]["code"], "cairn.malformed_marker");
     assert_eq!(diags[1]["range"]["start"]["line"], 3);
 
-    // 4. hover on valid r[impl demo.widget.create]
+    // 4. hover on valid demo.widget.create impl marker
     write_lsp_json(
         &mut stdin,
         &json!({
@@ -343,7 +353,7 @@ fn lsp_stdio_end_to_end_session_handles_diagnostics_hover_definition_code_action
         "{hover_md}"
     );
 
-    // 5. definition from r[impl demo.widget.create] -> spec.md
+    // 5. definition from demo.widget.create impl marker -> spec.md
     write_lsp_json(
         &mut stdin,
         &json!({

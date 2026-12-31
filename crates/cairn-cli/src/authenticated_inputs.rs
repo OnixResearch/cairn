@@ -280,7 +280,8 @@ fn decode_fixed_hex<const SIZE: usize>(value: &str) -> Result<[u8; SIZE], ()> {
         return Err(());
     }
     let mut bytes = [0_u8; SIZE];
-    for (index, pair) in value.as_bytes().chunks_exact(HEX_PAIR_BYTES).enumerate() {
+    let (pairs, _) = value.as_bytes().as_chunks::<HEX_PAIR_BYTES>();
+    for (index, pair) in pairs.iter().enumerate() {
         let high = decode_nibble(pair[0]).ok_or(())?;
         let low = decode_nibble(pair[1]).ok_or(())?;
         bytes[index] = (high << NIBBLE_BITS) | low;

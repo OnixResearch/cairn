@@ -63,7 +63,10 @@ fn init_cairn_git_repo(work: &Path) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(work.join("crates/demo-core/src"))?;
     fs::write(
         work.join("crates/demo-core/src/lib.rs"),
-        "// r[impl demo.active]\npub fn alpha() -> u32 {\n    1\n}\n",
+        concat!(
+            "// r",
+            "[impl demo.active]\npub fn alpha() -> u32 {\n    1\n}\n"
+        ),
     )?;
 
     run_git(work, &["init", "-q"])?;
@@ -133,7 +136,10 @@ fn check_git_diff_projects_requirements_drifted_annotations_and_blocks_flag_inje
 
     fs::write(
         work.join("crates/demo-core/src/lib.rs"),
-        "// r[impl demo.active]\npub fn alpha() -> u32 {\n    42\n}\n",
+        concat!(
+            "// r",
+            "[impl demo.active]\npub fn alpha() -> u32 {\n    42\n}\n"
+        ),
     )?;
     fs::create_dir_all(work.join("docs"))?;
     fs::write(work.join("docs/notes.md"), "Out of footprint note.\n")?;

@@ -24,7 +24,8 @@ fn run_single(operation: &str, rest: &[String]) -> Result<(), Box<dyn Error>> {
         return Err("agent_benchmark.arguments.invalid".into());
     }
     let (mut input, mut root) = (None, None);
-    for pair in rest.chunks_exact(2) {
+    let (pairs, _) = rest.as_chunks::<2>();
+    for pair in pairs {
         let value = pair[1].as_str();
         if value.is_empty() || value.starts_with('-') {
             return Err("agent_benchmark.arguments.invalid".into());
@@ -77,7 +78,8 @@ fn run_trigger_eval(rest: &[String]) -> Result<(), Box<dyn Error>> {
     let mut inputs_paths: Vec<&str> = Vec::new();
     let mut root: Option<&str> = None;
     let mut format: Option<&str> = None;
-    for pair in rest.chunks_exact(2) {
+    let (pairs, _) = rest.as_chunks::<2>();
+    for pair in pairs {
         let value = pair[1].as_str();
         if value.is_empty() || value.starts_with('-') {
             return Err("agent_benchmark.arguments.invalid".into());

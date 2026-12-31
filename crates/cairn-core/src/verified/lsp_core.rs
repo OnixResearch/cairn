@@ -790,10 +790,8 @@ fn infer_root_from_uri(index: &WorkspaceIndex, uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let path_str = if rest.starts_with('/') {
         rest
-    } else if let Some(after) = rest.strip_prefix("localhost") {
-        after
     } else {
-        return None;
+        rest.strip_prefix("localhost")?
     };
     let decoded = percent_decode(path_str).ok()?;
     for rel in index.files.keys() {
@@ -880,7 +878,7 @@ mod tests {
 
     fn sample_index() -> WorkspaceIndex {
         let spec = "# Demo\n\n## Requirements\n\n### Requirement: Work\nr[demo.work] The system MUST work reliably.\n\n#### Scenario: Happy\nr[demo.work.happy]\n- GIVEN valid input\n- WHEN processed\n- THEN output is exact\n";
-        let src = "// r[impl demo.work]\nfn work() {}\n";
+        let src = concat!("// r", "[impl demo.work]\nfn work() {}\n");
         let tasks = "- [ ] [serial] Implement r[demo.work]\n";
         let contents = vec![
             WorkspaceFileContent {
@@ -921,7 +919,7 @@ mod tests {
     #[test]
     fn hover_and_bidirectional_definition_work() {
         let index = sample_index();
-        let src = "// r[impl demo.work]\nfn work() {}\n";
+        let src = concat!("// r", "[impl demo.work]\nfn work() {}\n");
         let hover = lsp_hover(&index, "file:///repo/src/lib.rs", src, 0, 8).unwrap();
         assert!(hover.contents.value.contains("demo.work"));
         assert!(hover.contents.value.contains("MUST"));
@@ -955,11 +953,16 @@ mod tests {
     fn diagnostics_flag_orphaned_and_malformed_markers() {
         let index = sample_index();
         let src = concat!(
-            "// r[impl demo.work]\n",
-            "// r[impl demo.missing]\n",
-            "// r[verify bad/id]\n",
-            "// r[impl unclosed\n",
-            "// r[bogus demo.work]\n",
+            "// r",
+            "[impl demo.work]\n",
+            "// r",
+            "[impl demo.missing]\n",
+            "// r",
+            "[verify bad/id]\n",
+            "// r",
+            "[impl unclosed\n",
+            "// r",
+            "[bogus demo.work]\n",
         );
         let diags = lsp_diagnostics(&index, "file:///repo/src/lib.rs", src);
         assert_eq!(diags.len(), 4);
@@ -976,7 +979,7 @@ mod tests {
     #[test]
     fn code_actions_emit_inspect_and_readiness_actions() {
         let index = sample_index();
-        let src = "// r[impl demo.work]\nfn work() {}\n";
+        let src = concat!("// r", "[impl demo.work]\nfn work() {}\n");
         let actions = lsp_code_actions(
             &index,
             "file:///repo/src/lib.rs",

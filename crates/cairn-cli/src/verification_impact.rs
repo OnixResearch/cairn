@@ -151,7 +151,8 @@ fn named_options(args: &[String]) -> Result<BTreeMap<&str, &str>, Box<dyn Error>
         "--evidence",
     ];
     let mut options = BTreeMap::new();
-    for pair in args.chunks_exact(2) {
+    let (pairs, _) = args.as_chunks::<2>();
+    for pair in pairs {
         if !allowed.contains(&pair[0].as_str())
             || pair[1].is_empty()
             || pair[1].starts_with("--")

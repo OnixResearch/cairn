@@ -166,7 +166,7 @@ fn inspect_open_rfd(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|left| left.id);
     if matches.len() > 1 {
         return Err(RfdCobError::Duplicate {
             document_id: document_id.to_string(),

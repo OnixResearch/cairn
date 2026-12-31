@@ -152,7 +152,7 @@ fn inspect_open_vo(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|left| left.id);
     if matches.len() > 1 {
         return Err(VoCobError::Duplicate {
             obligation_id: obligation_id.to_string(),

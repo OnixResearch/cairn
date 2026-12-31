@@ -1204,7 +1204,11 @@ mod tests {
     #[test]
     fn incremental_build_reuses_unchanged_files_and_detects_changes() {
         let spec_text = "# Demo\n\n## Requirements\n\n### Requirement: Alpha\nr[demo.alpha] The system MUST work.\n\n#### Scenario: Ok\nr[demo.alpha.ok]\n- GIVEN input\n- WHEN run\n- THEN ok\n";
-        let src_text = "// r[impl demo.alpha]\nfn alpha() {}\n// r[verify demo.alpha.ok]\nfn test_alpha() {}\n";
+        let src_text = concat!(
+            "// r",
+            "[impl demo.alpha]\nfn alpha() {}\n// r",
+            "[verify demo.alpha.ok]\nfn test_alpha() {}\n"
+        );
         let tasks_text =
             "- [x] [serial] Implement r[demo.alpha]\n- [ ] [parallel] Verify r[demo.alpha.ok]\n";
 
@@ -1230,8 +1234,10 @@ mod tests {
         verify_index_freshness(&idx1, &inputs).unwrap();
 
         // Modify only src/lib.rs; spec and tasks should be reused.
-        let src_text_v2 =
-            "// r[impl demo.alpha]\nfn alpha() { let pair = [1, 2]; let _ = pair[0]; }\n";
+        let src_text_v2 = concat!(
+            "// r",
+            "[impl demo.alpha]\nfn alpha() { let pair = [1, 2]; let _ = pair[0]; }\n"
+        );
         let c_src_v2 = make_content("src/lib.rs", src_text_v2);
         let inputs_v2 = vec![to_input(&contents[0]), to_input(&c_src_v2)];
         let plan2 = plan_index_refresh(Some(&idx1), &inputs_v2).unwrap();
@@ -1288,7 +1294,7 @@ mod tests {
     #[test]
     fn extracts_utf16_and_utf8_marker_spans_accurately_with_multibyte_prefix() {
         // "é" is 2 UTF-8 bytes, 1 UTF-16 code unit; "🦀" is 4 UTF-8 bytes, 2 UTF-16 code units.
-        let line = "// é 🦀 r[impl demo.unicode]";
+        let line = concat!("// é 🦀 r", "[impl demo.unicode]");
         let markers = extract_code_markers("src/uni.rs", line);
         assert_eq!(markers.len(), 1);
         let m = &markers[0];
@@ -1297,7 +1303,7 @@ mod tests {
         assert_eq!(m.col, 8); // "// " (3) + "é" (1) + " " (1) + "🦀" (2) + " " (1) = 8
         assert_eq!(
             m.end_col,
-            8 + "r[impl demo.unicode]".encode_utf16().count() as u32
+            8 + concat!("r", "[impl demo.unicode]").encode_utf16().count() as u32
         );
         assert_eq!(m.kind, MarkerKind::Impl);
         assert_eq!(m.requirement_id, "demo.unicode");

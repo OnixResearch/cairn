@@ -161,7 +161,7 @@ fn inspect_open_release(
             matches.push(object);
         }
     }
-    matches.sort_by(|left, right| left.id.cmp(&right.id));
+    matches.sort_by_key(|left| left.id);
     if matches.len() > 1 {
         return Err(ReleaseCobError::Duplicate {
             decision_id: decision_id.to_string(),
