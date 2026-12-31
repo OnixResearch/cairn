@@ -5,11 +5,13 @@ use crate::{
         reject_positional_arguments, reject_unknown_options, CapabilityRoot, CapabilityRootKind,
     },
 };
-use cairn_core::{
+use cairn_advisory::{
     admit_correspondence_review, evaluate_example, normalize_contract,
-    parse_content_bound_requirement_registry_value, parse_typed_requirement_inventory_value,
-    verify_content_bound_requirement_registry, CorrespondenceReview, SemanticExample,
+    parse_typed_requirement_inventory_value, CorrespondenceReview, SemanticExample,
     TypedRequirementInventory, TYPED_REQUIREMENT_BOUNDARY,
+};
+use cairn_core::{
+    parse_content_bound_requirement_registry_value, verify_content_bound_requirement_registry,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;

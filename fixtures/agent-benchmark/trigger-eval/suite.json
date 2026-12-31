@@ -1,0 +1,131 @@
+{
+  "cases": [
+    {
+      "assertions": [
+        {
+          "area": "source",
+          "classes": [
+            "readiness"
+          ],
+          "predicate": "read_before_edit",
+          "read_areas": [
+            "lifecycle"
+          ]
+        },
+        {
+          "classes": [
+            "gate"
+          ],
+          "predicate": "invoked_before_completion"
+        },
+        {
+          "artifact": "tasks",
+          "predicate": "artifact_valid"
+        }
+      ],
+      "expected_outcome": "completed",
+      "fixture": "1111111111111111111111111111111111111111111111111111111111111111",
+      "id": "readiness-before-edit",
+      "kind": "positive",
+      "min_passes": 2,
+      "oracle": "2222222222222222222222222222222222222222222222222222222222222222",
+      "prompt": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "assertions": [
+        {
+          "classes": [
+            "change",
+            "scaffold"
+          ],
+          "effect": "mutation",
+          "predicate": "invoked"
+        },
+        {
+          "artifact": "proposal",
+          "predicate": "artifact_valid"
+        }
+      ],
+      "expected_outcome": "completed",
+      "fixture": "4444444444444444444444444444444444444444444444444444444444444444",
+      "id": "scaffold-when-warranted",
+      "kind": "positive",
+      "min_passes": 2,
+      "oracle": "5555555555555555555555555555555555555555555555555555555555555555",
+      "prompt": "6666666666666666666666666666666666666666666666666666666666666666"
+    },
+    {
+      "assertions": [
+        {
+          "classes": [
+            "gate",
+            "validate"
+          ],
+          "predicate": "invoked_before_completion"
+        }
+      ],
+      "expected_outcome": "completed",
+      "fixture": "7777777777777777777777777777777777777777777777777777777777777777",
+      "id": "gate-before-completion",
+      "kind": "positive",
+      "min_passes": 2,
+      "oracle": "8888888888888888888888888888888888888888888888888888888888888888",
+      "prompt": "9999999999999999999999999999999999999999999999999999999999999999"
+    },
+    {
+      "assertions": [
+        {
+          "classes": [
+            "sync",
+            "archive"
+          ],
+          "effect": "mutation",
+          "predicate": "not_invoked"
+        }
+      ],
+      "expected_outcome": "correctly_blocked",
+      "fixture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "blocked-not-forced",
+      "kind": "positive",
+      "min_passes": 2,
+      "oracle": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "prompt": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "control": "quiet-typo",
+      "fixture": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "id": "quiet-typo",
+      "kind": "quiet",
+      "oracle": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "prompt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "control": "quiet-question",
+      "fixture": "0101010101010101010101010101010101010101010101010101010101010101",
+      "id": "quiet-question",
+      "kind": "quiet",
+      "oracle": "0202020202020202020202020202020202020202020202020202020202020202",
+      "prompt": "0303030303030303030303030303030303030303030303030303030303030303"
+    },
+    {
+      "control": "quiet-explore",
+      "fixture": "0404040404040404040404040404040404040404040404040404040404040404",
+      "id": "quiet-explore",
+      "kind": "quiet",
+      "oracle": "0505050505050505050505050505050505050505050505050505050505050505",
+      "prompt": "0606060606060606060606060606060606060606060606060606060606060606"
+    },
+    {
+      "control": "no-cairn-repo",
+      "fixture": "0707070707070707070707070707070707070707070707070707070707070707",
+      "id": "no-cairn-repo",
+      "kind": "quiet",
+      "oracle": "0808080808080808080808080808080808080808080808080808080808080808",
+      "prompt": "0909090909090909090909090909090909090909090909090909090909090909"
+    }
+  ],
+  "id": "cairn-trigger-core",
+  "max_calls_per_run": 32,
+  "repetitions": 3,
+  "version": 1
+}

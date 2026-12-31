@@ -5,14 +5,14 @@
   "cross_repo_dependencies": {
     "blocked_count": 0,
     "dependency_count": 0,
-    "input_hash": "db82b795dedd551ea6940156973c45de9409640caf54917ab9438752d513ba9d",
+    "input_hash": "9e981a8e90473e4de50a972c2dfaf723c649e66d9551395369e4e5cf1f3d0d1c",
     "non_claims": [
       "dependency satisfaction proves presented receipt linkage only",
       "dependency satisfaction does not prove upstream correctness or remote trust",
       "dependency satisfaction does not prove downstream integration correctness or release eligibility"
     ],
-    "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
-    "receipt_hash": "bf5c28daa0f894d18592d813a967feafcec8ec8c425767fa18d41c08ebdbf6c3",
+    "policy_hash": "2b4149aa303a9df0303a7fa9fc3f15b7736ad2163cb0d784bf99edb4a74099af",
+    "receipt_hash": "c93ff0456a131613d574368e67e88afb4facbdeb15940846d7c9cc79dd5a6253",
     "rows": [],
     "satisfied_count": 0,
     "schema": "cairn.cross-repo-dependency-receipt.v1",
@@ -24,7 +24,7 @@
     "fixtures/missing-artifacts/.cairn/changes/missing/specs/demo/spec.md"
   ],
   "dry_run": true,
-  "input_hash": "5d25dde783cd630fea5363867edfdf4586cf92909ba358a491decb5de21ac3cf",
+  "input_hash": "04859e82f65e7aebd7a106b69b3242c30c495a57d4a87e3d45efc19d6bd1844d",
   "layout": "cairn",
   "merge_preflight": {
     "documents": [
@@ -58,11 +58,11 @@
   },
   "mutated": false,
   "mutation_manifest": null,
-  "plan_hash": "f546c742ccc6082ca2d846ba075854f88a806a59dc3ade113a15df8057a2776c",
+  "plan_hash": "f86be4019309ca80f2aeb5a02027693b6b5746aba0a970739728bb8f408f22e2",
   "policy": "cairn-default",
-  "policy_hash": "c0ef984c20d746f87a1c96517af39acbdea773a6ef2e8f9269c3796d3ea67964",
+  "policy_hash": "2b4149aa303a9df0303a7fa9fc3f15b7736ad2163cb0d784bf99edb4a74099af",
   "policy_selection": {
-    "blake3": "530da10ad3dce1a653de20f38aeee28d90d5d0924b3f5a1586b6e518cf9697c4",
+    "blake3": "80c48ae02a5c9ff0c00c9481ec96257ca70c82ecb05c2997b5c92c02b65bef6c",
     "installation_receipt": false,
     "locator": "cairn-policy/generated/cairn-policy.json",
     "source": "legacy_default"
@@ -71,5 +71,5 @@
     "missing: missing proposal.md",
     "missing: missing tasks.md"
   ],
-  "receipt_hash": "d6fb6cc165701bf68177dadfcf3cd0fe7c118292392c0eb5cae7076e967dca51"
+  "receipt_hash": "eb46e64e5d2ac1a40b662240d2817da82de65d22a40b1603e5d2718ed5d6b9d4"
 }

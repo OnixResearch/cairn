@@ -1,3 +1,4 @@
+pub(crate) mod local_snapshot;
 pub(crate) mod materialize;
 pub(crate) mod portable_store;
 pub(crate) mod resolution;
@@ -16,14 +17,14 @@ use cairn_core::{
 };
 use serde_json::{json, Value};
 
-use crate::{
-    radicle_change::{run_cob, status_checkout::read_local_change_snapshot},
-    support::{
-        default_policy_path, load_policy_file, path_string, print_json, with_portable_receipt_hash,
-    },
+#[cfg(feature = "collab-cob")]
+use crate::radicle_change::run_cob;
+use crate::support::{
+    default_policy_path, load_policy_file, path_string, print_json, with_portable_receipt_hash,
 };
 
 use self::{
+    local_snapshot::read_local_change_snapshot,
     materialize::{
         materialize_collaboration_checkout, MaterializationOutcome, RepositoryCheckoutLock,
     },
@@ -149,9 +150,17 @@ pub(crate) fn run_collaboration(args: Vec<String>) -> Result<(), Box<dyn Error>>
             print_json(with_portable_receipt_hash(&root, receipt))
         }
         COB_BACKEND_V1 => {
-            let mut forwarded = vec![command.as_str().to_string()];
-            forwarded.extend(backend_args);
-            run_cob(forwarded)
+            #[cfg(feature = "collab-cob")]
+            {
+                let mut forwarded = vec![command.as_str().to_string()];
+                forwarded.extend(backend_args);
+                run_cob(forwarded)
+            }
+            #[cfg(not(feature = "collab-cob"))]
+            {
+                let _ = (&command, &backend_args);
+                Err("the `radicle-cob.v1` backend requires the `collab-cob` feature (rebuild cairn-cli with `--features collab-cob`)".into())
+            }
         }
         unsupported => Err(format!("unsupported collaboration backend: {unsupported}").into()),
     }

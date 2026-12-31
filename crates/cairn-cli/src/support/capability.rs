@@ -190,6 +190,15 @@ impl CapabilityRoot {
         Ok(bytes)
     }
 
+    pub(crate) fn open_dir_nofollow(&self, relative: &Path) -> io::Result<Dir> {
+        let relative = self.relative(relative)?;
+        if relative == Path::new(".") {
+            return self.dir.try_clone();
+        }
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        parent.open_dir_nofollow(leaf)
+    }
+
     fn nofollow_parent(&self, relative: &Path) -> io::Result<(Dir, PathBuf)> {
         let mut directory = self.dir.try_clone()?;
         let mut components = relative.components().peekable();
@@ -220,6 +229,25 @@ impl CapabilityRoot {
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         let mut file = self.dir.open_with(relative, &options)?;
+        file.write_all(contents)?;
+        file.sync_all()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn write_new_with_mode(
+        &self,
+        relative: &Path,
+        contents: &[u8],
+        mode: u32,
+    ) -> io::Result<()> {
+        use cap_std::fs::{OpenOptionsExt, Permissions, PermissionsExt};
+
+        let relative = self.relative(relative)?;
+        let (parent, leaf) = self.nofollow_parent(&relative)?;
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true).mode(mode & 0o777);
+        let mut file = parent.open_with(&leaf, &options)?;
+        file.set_permissions(Permissions::from_mode(mode & 0o7777))?;
         file.write_all(contents)?;
         file.sync_all()
     }

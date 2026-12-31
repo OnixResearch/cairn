@@ -1,0 +1,1 @@
+Update the parser change in this repository to fix the trailing comma handling, check what tasks remain, and verify the workspace before finishing.

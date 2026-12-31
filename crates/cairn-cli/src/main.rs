@@ -1,15 +1,19 @@
 use std::{env, error::Error, path::Path};
 
+mod active_loop;
 mod adoption;
 mod adr;
 mod agent_benchmark;
 mod agent_guidance_shell;
 mod agent_receipt;
+mod agents_cli;
+mod annotate;
 mod archive_compaction;
 mod authenticated_inputs;
 mod bootstrap;
 mod bootstrap_fs;
 mod check_evidence;
+mod cli_core;
 mod cross_repo_dependencies;
 mod determinism;
 mod developer_experience;
@@ -22,10 +26,12 @@ mod function_address;
 mod generated_agent_workflow_shell;
 mod global_registry;
 mod hash_algorithm_policy;
+mod hybrid_authoring;
 mod lifecycle;
 mod lifecycle_data;
 mod lifecycle_store;
 mod lifecycle_store_shell;
+mod lsp;
 mod machine;
 mod mcp;
 mod migration;
@@ -39,22 +45,28 @@ mod policy_exception;
 mod preserves_corpus;
 mod probe;
 mod project_policy;
+#[cfg(feature = "prose")]
 mod prose;
+#[cfg(feature = "collab-cob")]
 mod radicle_change;
 mod readiness;
 mod receipt_preserves_diff;
 mod receipt_verify_content_hash;
+#[cfg(feature = "advisory")]
 mod refinement_typed_dependencies;
 mod release_decision;
 mod release_evidence;
 mod release_readiness;
 mod release_run;
 mod rename_classification;
+#[cfg(feature = "advisory")]
 mod requirement_consistency;
 mod requirement_id_registry;
+#[cfg(feature = "advisory")]
 mod revision_classification;
 mod rfd;
 mod runtime_evidence;
+#[cfg(feature = "advisory")]
 mod scoped_claim_derivations;
 mod selected_work;
 mod semantic_review;
@@ -63,12 +75,14 @@ mod stack_provenance;
 mod state_machine_receipt;
 mod steel_orchestration;
 mod support;
+#[cfg(feature = "advisory")]
 mod support_maintenance;
 mod targeted_context;
 mod test_harness;
 mod toolchain_profile_matrix;
 mod trace_index;
 mod tracey;
+#[cfg(feature = "advisory")]
 mod typed_requirement_contracts;
 mod verification_impact;
 mod view;
@@ -77,14 +91,17 @@ mod workflow;
 mod workflow_obligations;
 mod worksets;
 mod workspace_contract_matrix;
+mod workspace_index;
 
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules]
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules.visible_boundaries]
 // r[impl cli_maintainability.main_compat_release_followup.focused_modules.narrow_bridges]
 mod collaboration;
+#[cfg(feature = "advisory")]
 mod concurrent_change_footprints;
 mod config_export;
 mod content_addressed_evidence;
+#[cfg(feature = "advisory")]
 mod convergence;
 
 use adoption::run_adoption;
@@ -106,6 +123,7 @@ use native::{
 };
 use policy::run_policy;
 use policy_exception::run_policy_exception;
+#[cfg(feature = "collab-cob")]
 use radicle_change::run_cob;
 use receipt_preserves_diff::run_receipt_preserves_diff;
 use receipt_verify_content_hash::run_receipt_verify_content_hash;
@@ -115,7 +133,7 @@ use rfd::run_rfd;
 use runtime_evidence::run_runtime_evidence;
 use semantic_review::run_review;
 use state_machine_receipt::run_state_machine_receipt;
-use support::{print_usage, read_option, reject_legacy_only_lifecycle_root, usage_text};
+use support::{print_usage, read_option, reject_legacy_only_lifecycle_root};
 use toolchain_profile_matrix::run_toolchain_profile;
 use tracey::{run_traceability, run_tracey};
 use verification_impact::run_verification_impact;
@@ -133,6 +151,13 @@ fn main() {
     }
     if invoked_as.ends_with("ironspec") {
         eprintln!("warning: `ironspec` is a compatibility alias; use canonical `cairn`");
+    }
+    if all_args.first().map(String::as_str) == Some("agents") {
+        let code = agents_cli::run_agents(&all_args[1..]);
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return;
     }
     if let Err(err) = run(all_args) {
         eprintln!("error: {err}");
@@ -159,6 +184,10 @@ fn command_requires_native_lifecycle(command: &str) -> bool {
     matches!(
         command,
         "init"
+            | "new"
+            | "next"
+            | "check"
+            | "land"
             | "change"
             | "compact"
             | "template"
@@ -193,6 +222,9 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         print_usage();
         return Ok(());
     };
+    if cli_core::maybe_handle_subcommand_help(command, &all_args[1..]) {
+        return Ok(());
+    }
     if command == "selected-work" {
         return selected_work::run_selected_work(all_args[1..].to_vec());
     }
@@ -213,22 +245,87 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut args = prepared.args.into_iter();
 
     match command.as_str() {
-        "--help" | "-h" | "help" => print_usage(),
+        "--help" | "-h" | "help" | "--help-all" => print_usage(),
         "--version" | "-V" => println!("cairn {}", env!("CARGO_PKG_VERSION")),
+        "new" => cli_core::run_new(args.collect())?,
+        "next" => cli_core::run_next(args.collect())?,
+        "check" => cli_core::run_check(args.collect())?,
+        "land" => cli_core::run_land(args.collect())?,
+        "collab" => cli_core::run_collab(args.collect())?,
+        "advisory" => cli_core::run_advisory(args.collect())?,
+        "completions" => cli_core::run_completions(args.collect())?,
         "init" => run_init(args.collect())?,
         "setup" => bootstrap::run(args.collect())?,
         "change" => run_change(args.collect())?,
         "check-evidence" => check_evidence::run_check_evidence(args.collect())?,
-        "claim-derivation" => scoped_claim_derivations::run(args.collect())?,
-        "support-maintenance" => support_maintenance::run(args.collect())?,
-        "refinement" => refinement_typed_dependencies::run(args.collect())?,
+        "claim-derivation" => {
+            #[cfg(feature = "advisory")]
+            scoped_claim_derivations::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`claim-derivation` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "support-maintenance" => {
+            #[cfg(feature = "advisory")]
+            support_maintenance::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`support-maintenance` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "refinement" => {
+            #[cfg(feature = "advisory")]
+            refinement_typed_dependencies::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`refinement` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
         "source-review" => source_review::run(args.collect())?,
-        "requirement-contract" => typed_requirement_contracts::run(args.collect())?,
-        "footprints" => concurrent_change_footprints::run(args.collect())?,
-        "convergence" => convergence::run(args.collect())?,
-        "revision" => revision_classification::run(args.collect())?,
-        "requirement-analysis" => requirement_consistency::run(args.collect())?,
-        "prose" => prose::run(args.collect())?,
+        "requirement-contract" => {
+            #[cfg(feature = "advisory")]
+            typed_requirement_contracts::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`requirement-contract` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "footprints" => {
+            let rest: Vec<String> = args.collect();
+            if rest.first().map(String::as_str) == Some("kiln-claims") {
+                active_loop::run_footprints_kiln_claims(rest[1..].to_vec())?;
+            } else {
+                #[cfg(feature = "advisory")]
+                concurrent_change_footprints::run(rest)?;
+                #[cfg(not(feature = "advisory"))]
+                return Err("`footprints` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+            }
+        }
+        "convergence" => {
+            #[cfg(feature = "advisory")]
+            convergence::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`convergence` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "revision" => {
+            #[cfg(feature = "advisory")]
+            revision_classification::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`revision` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "requirement-analysis" => {
+            #[cfg(feature = "advisory")]
+            requirement_consistency::run(args.collect())?;
+            #[cfg(not(feature = "advisory"))]
+            return Err("`requirement-analysis` requires the `advisory` feature (rebuild cairn-cli with `--features advisory`)".into());
+        }
+        "prose" => {
+            let rest: Vec<String> = args.collect();
+            if rest.first().map(String::as_str) == Some("check-adoc") {
+                hybrid_authoring::run_prose_check_adoc(&rest[1..])?;
+            } else {
+                #[cfg(feature = "prose")]
+                prose::run(rest)?;
+                #[cfg(not(feature = "prose"))]
+                return Err(
+                    "`prose` requires the `prose` feature (rebuild cairn-cli with `--features prose`)"
+                        .into(),
+                );
+            }
+        }
         "compact" => archive_compaction::run_compact(args.collect())?,
         "template" => developer_experience::run_template(args.collect())?,
         "scaffold" => developer_experience::run_scaffold(args.collect())?,
@@ -293,6 +390,7 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "developer-loop" => run_developer_loop(args.collect())?,
         "agent" => run_agent(args.collect())?,
         "agent-benchmark" => agent_benchmark::run(args.collect())?,
+        "annotate" => annotate::run_annotate(args.collect())?,
         "adr" => run_adr(args.collect())?,
         "agent-receipt" => agent_receipt::run_agent_receipt(args.collect())?,
         "evidence" => run_evidence(args.collect())?,
@@ -308,7 +406,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         "rfd" => run_rfd(args.collect())?,
         "verification-obligation" => run_vo(args.collect())?,
         "collaboration" => run_collaboration(args.collect())?,
-        "cob" => run_cob(args.collect())?,
+        "cob" => {
+            #[cfg(feature = "collab-cob")]
+            run_cob(args.collect())?;
+            #[cfg(not(feature = "collab-cob"))]
+            return Err(
+                "`cob` requires the `collab-cob` feature (rebuild cairn-cli with `--features collab-cob`)"
+                    .into(),
+            );
+        }
         "radicle" => {
             return Err("the Radicle runtime command was removed; use `cairn cob` with an explicit Git repository".into());
         }
@@ -325,6 +431,8 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
             rename_classification::run_rename_classification(args.collect())?
         }
         "migrate" => migration::run_migrate(args.collect())?,
+        "index" => workspace_index::run_index(args.collect())?,
+        "lsp" => lsp::run_lsp(args.collect())?,
         "mcp" => run_mcp(args.collect())?,
         "gate" => lifecycle::run_gate(args.collect())?,
         "gate-context" => {
@@ -347,7 +455,15 @@ fn run(all_args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         "receipt-preserves-diff" => run_receipt_preserves_diff(args.collect())?,
         "receipt-verify-content-hash" => run_receipt_verify_content_hash(args.collect())?,
-        unknown => return Err(format!("unknown command: {unknown}\n\n{}", usage_text()).into()),
+        unknown => {
+            let suggestion = cli_core::suggest_similar_command(unknown)
+                .map(|cmd| format!("\n  did you mean `{cmd}`?"))
+                .unwrap_or_default();
+            return Err(format!(
+                "unknown command: {unknown}{suggestion}\n\nusage: cairn <command> [args]\nrun `cairn agents` for orientation or `cairn --help` for all commands"
+            )
+            .into());
+        }
     }
     Ok(())
 }

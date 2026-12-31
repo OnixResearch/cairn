@@ -122,6 +122,14 @@
           "requires_mutations": false
         },
         {
+          "name": "cairn_annotate_threads",
+          "requires_mutations": false
+        },
+        {
+          "name": "cairn_annotate_review",
+          "requires_mutations": false
+        },
+        {
           "name": "cairn_init",
           "requires_mutations": true
         },
@@ -222,6 +230,14 @@
         {
           "name": "cairn_convergence_inspect",
           "requires_mutations": false
+        },
+        {
+          "name": "cairn_annotate_threads",
+          "requires_mutations": false
+        },
+        {
+          "name": "cairn_annotate_review",
+          "requires_mutations": false
         }
       ]
     },
@@ -302,6 +318,14 @@
         },
         {
           "name": "cairn_convergence_inspect",
+          "requires_mutations": false
+        },
+        {
+          "name": "cairn_annotate_threads",
+          "requires_mutations": false
+        },
+        {
+          "name": "cairn_annotate_review",
           "requires_mutations": false
         },
         {

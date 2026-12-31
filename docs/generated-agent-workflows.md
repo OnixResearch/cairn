@@ -56,3 +56,28 @@ Rendered guidance has no `--execute` argument. It retains required tests, comple
 Descriptors reference command catalog IDs through `immediate_action_commands`. Policy admission requires each ID to exist and its command class to be allowed by that workflow. The renderer expands the references into command text. Admission does not scan free prose; legacy prose-only policies still load. Shipped-policy tests separately check rendered command references. Diagnostic identifiers are capped at 64 bytes, with a truncation suffix.
 
 Commands consume checked JSON without runtime Nickel evaluation. Receipts omit host root paths, environment values, prompts, model output, credentials, and user-global configuration. Generated instructions guide an agent; they do not prove compliance, gate success, correctness, or release eligibility.
+
+## Self-describing `cairn agents` (AGENTS-CLI 0.1)
+
+For first-contact orientation before or without installing generated workflows, run:
+
+```bash
+cairn agents
+cairn agents <topic> [--format markdown|json]
+```
+
+- Bare `cairn agents` prints the embedded orientation page and sorted topic index (`concepts`, `conventions`, `gate`, `machine-mode`, `observe`, `pitfalls`, `readiness`, `traceability`, `workflows`), requiring no project root, lifecycle policy, environment variable, or network access.
+- Unknown topics exit with status `2` and print `cairn agents: no such topic '<unknown>'. Available: <topics>` on stderr. Invalid arguments exit with status `2` and print `cairn agents: usage: cairn agents [topic] [--format markdown|json]`.
+- Page bounds (`max_orientation_bytes = 4096`, `max_page_bytes = 6144`, `max_summary_bytes = 96`, `max_examples_per_page = 4`, `max_echo_bytes = 64`), pointer rules, and non-claims live in the standalone Nickel projection `cairn-policy/agents-cli.ncl` (`cairn-policy/generated/agents-cli.json`).
+- Every fenced `sh` example in embedded pages is verified by the executable-examples oracle in `crates/cairn-cli/tests/agents_cli.rs` against `fixtures/agents-cli/repo`.
+
+## Repository pointer helper
+
+To add a single pointer line (`Before using Cairn in this repository, run \`cairn agents\` and follow the orientation it prints.`) to existing repository instruction files without creating files or following symlinks:
+
+```bash
+cairn agent workflow pointer --root .
+cairn agent workflow pointer --root . --execute --plan-hash PLAN_HASH
+```
+
+The pointer helper is preview-first, append-only, skips symlinked candidates, rejects unsafe/unappendable `--target` paths, never touches user-home files, and carries no lifecycle or gate authority.

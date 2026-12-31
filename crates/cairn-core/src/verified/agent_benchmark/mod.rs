@@ -24,7 +24,7 @@ pub struct BenchmarkError {
     pub class: &'static str,
 }
 impl BenchmarkError {
-    const fn new(class: &'static str) -> Self {
+    pub(super) const fn new(class: &'static str) -> Self {
         Self { class }
     }
 }
@@ -305,13 +305,13 @@ pub struct ComparisonReport {
     pub non_claims: Vec<String>,
 }
 
-fn identity(value: &str) -> bool {
+pub(super) fn identity(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
-fn bounded_scope(scope: &str, max: usize) -> bool {
+pub(super) fn bounded_scope(scope: &str, max: usize) -> bool {
     !scope.is_empty()
         && scope.len() <= max
         && scope.len() <= 96
@@ -323,7 +323,7 @@ fn bounded_scope(scope: &str, max: usize) -> bool {
             }
         })
 }
-fn hash<T: Serialize>(value: &T) -> String {
+pub(super) fn hash<T: Serialize>(value: &T) -> String {
     canonical_json_hash(&serde_json::to_value(value).expect("benchmark DTO serializes"))
 }
 fn add(left: &mut u64, right: u64) -> Result<(), BenchmarkError> {
@@ -332,7 +332,7 @@ fn add(left: &mut u64, right: u64) -> Result<(), BenchmarkError> {
         .ok_or(BenchmarkError::new("accounting.overflow"))?;
     Ok(())
 }
-fn accumulate(into: &mut Totals, part: &Totals) -> Result<(), BenchmarkError> {
+pub(super) fn accumulate(into: &mut Totals, part: &Totals) -> Result<(), BenchmarkError> {
     add(&mut into.uncached_input, part.uncached_input)?;
     add(&mut into.cached_input, part.cached_input)?;
     add(&mut into.output, part.output)?;
@@ -346,7 +346,7 @@ fn accumulate(into: &mut Totals, part: &Totals) -> Result<(), BenchmarkError> {
     into.reasoning_complete &= part.reasoning_complete;
     Ok(())
 }
-fn check_cohort(cohort: &Cohort) -> Result<(), BenchmarkError> {
+pub(super) fn check_cohort(cohort: &Cohort) -> Result<(), BenchmarkError> {
     if ![
         &cohort.source_projection,
         &cohort.product_revision,
@@ -423,7 +423,7 @@ fn cost(call: &Call, method: &Accounting) -> Result<Option<Totals>, BenchmarkErr
         ..Totals::default()
     }))
 }
-fn run_report<'a>(
+pub(super) fn run_report<'a>(
     run: &'a Run,
     policy: &BenchmarkPolicy,
     max_calls: usize,
@@ -727,6 +727,8 @@ pub fn compare(
         non_claims: NON_CLAIMS.iter().map(|s| (*s).into()).collect(),
     })
 }
+
+pub mod trigger_eval;
 
 #[cfg(test)]
 mod tests;

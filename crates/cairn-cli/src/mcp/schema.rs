@@ -160,6 +160,18 @@ fn mcp_read_tools() -> Vec<Value> {
             false,
             "Select implementation-ready change/task units without mutation",
         ),
+        mcp_tool(
+            "cairn_annotate_threads",
+            true,
+            false,
+            "Inspect reduced ambient annotation threads and close dispositions read-only without mutation",
+        ),
+        mcp_tool(
+            "cairn_annotate_review",
+            true,
+            false,
+            "Inspect ambient annotation line-span freshness rows read-only without mutation",
+        ),
     ]
 }
 
@@ -272,6 +284,17 @@ fn mcp_input_schema(name: &str) -> Value {
         "cairn_adoption_report" => mcp_object_schema(&["snapshot"], &["root"]),
         "cairn_convergence_inspect" => mcp_object_schema(&["case"], &["root", "policy"]),
         "cairn_read_spec" => mcp_object_schema(&["spec"], &["root"]),
+        "cairn_annotate_threads" | "cairn_annotate_review" => json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "root": {"type": "string", "description": mcp_argument_description("root")},
+                "policy": {"type": "string", "description": mcp_argument_description("policy")},
+                "log": {"type": "string", "description": "Repository-relative .qual log path"},
+                "subject": {"type": "string", "description": "Repository-relative subject path"},
+                "open_only": {"type": "boolean", "description": "Filter to open annotations only"}
+            }
+        }),
         "cairn_change_show" | "cairn_gate_context" => mcp_object_schema(&["change"], &["root"]),
         "cairn_change_create" => mcp_object_schema(&["change"], &["root", "policy", "profile"]),
         "cairn_context" => {
@@ -733,6 +756,9 @@ pub(super) fn validate_mcp_tool_input(name: &str, input: &Value) -> Result<(), B
         }
         "cairn_agent_receipt_validate" => validate_agent_receipt_args(name, object),
         "cairn_agent_completion_validate" => validate_agent_completion_args(name, object),
+        "cairn_annotate_threads" | "cairn_annotate_review" => {
+            validate_annotate_read_args(name, object)
+        }
         unknown => Err(format!("unknown MCP tool: {unknown}").into()),
     }
 }
@@ -1154,6 +1180,19 @@ fn validate_agent_completion_args(
         .into());
     }
     Ok(())
+}
+
+fn validate_annotate_read_args(
+    tool: &str,
+    object: &serde_json::Map<String, Value>,
+) -> Result<(), Box<dyn Error>> {
+    let mut strings = object.clone();
+    if let Some(open_only) = strings.remove("open_only") {
+        if !open_only.is_boolean() {
+            return Err(format!("invalid arguments for {tool}: open_only must be boolean").into());
+        }
+    }
+    validate_string_args(tool, &strings, &[], &["root", "policy", "log", "subject"])
 }
 
 pub(super) fn mcp_summary(name: &str, receipt: &Value) -> String {

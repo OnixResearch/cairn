@@ -14,7 +14,11 @@ name = "ironspec"
 path = "src/ironspec.rs"
 
 [features]
-default = []
+default = ["tui", "collab-cob", "prose", "advisory"]
+tui = ["dep:cairn-tui"]
+collab-cob = ["dep:onix-cairn-radicle-cob", "dep:onix-radicle-cob-git-store"]
+prose = ["dep:englishc"]
+advisory = ["dep:cairn-advisory"]
 redb-registry = ["dep:redb"]
 
 [dependencies]
@@ -23,20 +27,19 @@ blake3.workspace = true
 bounded-exec.workspace = true
 bounded-tree-cap.workspace = true
 bounded-tree-core.workspace = true
+cairn-advisory = { path = "../cairn-advisory", optional = true }
 cairn-core = { path = "../cairn-core" }
+cairn-tui = { path = "../cairn-tui", optional = true }
 cap-fs-ext.workspace = true
 cap-root-core.workspace = true
 cap-std.workspace = true
-crossterm.workspace = true
 durable-file-publication.workspace = true
 ed25519-dalek.workspace = true
-englishc.workspace = true
+englishc = { workspace = true, optional = true }
 mantle-build-contract.workspace = true
 nickel-export-core.workspace = true
-onix-cairn-radicle-cob = { path = "../cairn-radicle-cob" }
-onix-radicle-cob-git-store.workspace = true
-rat-nodegraph.workspace = true
-ratatui.workspace = true
+onix-cairn-radicle-cob = { path = "../cairn-radicle-cob", optional = true }
+onix-radicle-cob-git-store = { workspace = true, optional = true }
 redb = { workspace = true, optional = true }
 proc-macro2 = { version = "=1.0.106", features = ["span-locations"] }
 quote = "1.0"

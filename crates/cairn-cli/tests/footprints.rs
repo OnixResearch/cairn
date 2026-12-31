@@ -1,17 +1,18 @@
 // r[verify cairn.concurrent_footprints.inspection]
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::Command, time::SystemTime};
 
-use cairn_core::{
+use cairn_advisory::{
     analyze_concurrent_changes, footprint_guarantee_identity, normalize_contract,
     AffectedInterface, AssumptionDependency, AssuranceScope, CaseContext, ChangeFootprint,
     ChangeIdentity, ChangedGuarantee, CompositionCandidate, ConcurrentChangeCase,
-    ConsumedAssumption, ContentBoundRequirementRow, ContentBoundSourceSpan, EvidenceScope,
-    FiniteDomain, FiniteExpr, FiniteTerm, FiniteValue, FootprintBounds, FootprintPolicy,
-    FootprintRevision, GuaranteeChange, GuaranteeStatement, IntegrationCondition, InterfaceChange,
-    JointEvidence, ObservableMapping, PreservedInvariant, PropositionEvidence, PropositionKind,
-    PropositionState, SemanticContract, SemanticProfile, StatementForm, CASE_SCHEMA_V1,
-    FINITE_INTERPRETATION_V1, FINITE_SEMANTICS_PROFILE_V1, FOOTPRINT_SCHEMA_V1, POLICY_SCHEMA_V1,
+    ConsumedAssumption, EvidenceScope, FiniteDomain, FiniteExpr, FiniteTerm, FiniteValue,
+    FootprintBounds, FootprintPolicy, FootprintRevision, GuaranteeChange, GuaranteeStatement,
+    IntegrationCondition, InterfaceChange, JointEvidence, ObservableMapping, PreservedInvariant,
+    PropositionEvidence, PropositionKind, PropositionState, SemanticContract, SemanticProfile,
+    StatementForm, CASE_SCHEMA_V1, FINITE_INTERPRETATION_V1, FINITE_SEMANTICS_PROFILE_V1,
+    FOOTPRINT_SCHEMA_V1, POLICY_SCHEMA_V1,
 };
+use cairn_core::{ContentBoundRequirementRow, ContentBoundSourceSpan};
 use serde_json::Value;
 
 fn digest(character: char) -> String {

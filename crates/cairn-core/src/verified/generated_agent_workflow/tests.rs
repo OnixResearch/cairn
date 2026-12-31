@@ -1385,3 +1385,75 @@ fn diagnostics_bound_megabyte_identifiers() {
         assert!(issue.message.contains(&marker), "{issue:?}");
     }
 }
+
+#[test]
+fn embedded_pages_name_only_cataloged_commands() {
+    let raw: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../cairn-policy/generated/cairn-policy.json"
+    ))
+    .expect("shipped policy json");
+    let shipped = crate::verified::policy::validate_policy_json(raw).expect("shipped policy");
+    let wf_policy = &shipped.generated_agent_workflow_policy;
+    let registry = crate::verified::agents_cli::admit_embedded_registry(env!("CARGO_PKG_VERSION"))
+        .expect("embedded pages admit");
+
+    let mut named_texts: Vec<(&str, &str)> = Vec::with_capacity(registry.topics.len() + 1);
+    named_texts.push((
+        registry.orientation.name.as_str(),
+        registry.orientation.markdown.as_str(),
+    ));
+    for (name, page) in &registry.topics {
+        named_texts.push((name.as_str(), page.markdown.as_str()));
+    }
+
+    let violations = command_routes::named_text_route_violations(wf_policy, &named_texts);
+    assert!(
+        violations.is_empty(),
+        "page route violations: {violations:#?}"
+    );
+
+    // Read-only routes named in pages must belong to read-only command classes.
+    let read_classes: std::collections::BTreeSet<&str> = wf_policy
+        .command_classes
+        .iter()
+        .filter(|c| c.permission == GeneratedWorkflowPermission::Read)
+        .map(|c| c.id.as_str())
+        .collect();
+    for id in [
+        "agents",
+        "gate-stage",
+        "gate-tasks",
+        "observe",
+        "traceability-coverage",
+    ] {
+        let entry = wf_policy
+            .command_catalog
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap_or_else(|| panic!("missing catalog entry {id}"));
+        assert!(
+            read_classes.contains(entry.command_class.as_str()),
+            "catalog entry {id} must be read-only"
+        );
+    }
+}
+
+#[test]
+fn embedded_page_naming_uncatalogued_command_fails_route_check() {
+    let raw: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../cairn-policy/generated/cairn-policy.json"
+    ))
+    .expect("shipped policy json");
+    let shipped = crate::verified::policy::validate_policy_json(raw).expect("shipped policy");
+    let wf_policy = &shipped.generated_agent_workflow_policy;
+    assert!(admit_generated_agent_workflow_policy(wf_policy).is_ok());
+
+    let bad_pages = [(
+        "negative-control",
+        "Run `cairn nonexistent-verb --root .` now.\n",
+    )];
+    let violations = command_routes::named_text_route_violations(wf_policy, &bad_pages);
+    assert_eq!(violations.len(), 1);
+    assert!(violations[0].field_path.contains("negative-control:1"));
+    assert!(violations[0].message.contains("cairn nonexistent-verb"));
+}

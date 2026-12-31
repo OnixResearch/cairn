@@ -8,8 +8,7 @@ use std::{
 
 use nickel_export_core::{
     build_receipt, ArtifactMaterial, Diagnostic, DiagnosticSeverity, EvaluationObservation,
-    EvaluatorDescriptor, ExportFormat, ExportReceipt, ExportRequest, ImportPathPolicy,
-    REQUEST_SCHEMA,
+    EvaluatorDescriptor, ExportFormat, ExportRequest, ImportPathPolicy, REQUEST_SCHEMA,
 };
 
 pub(crate) const STANDALONE_SOURCE_REVISION: &str = "257fafc1c746f1faf156207043a4c826bfb16d49";
@@ -23,15 +22,10 @@ const EXPORT_FORMAT_OPTION: &str = "format=json";
 const SOURCE_REVISION_OPTION_PREFIX: &str = "source-revision=";
 const EXPORTER_SOURCE_REVISION_OPTION_PREFIX: &str = "exporter-source-revision=";
 const GIT_SHA_HEX_LENGTH: usize = 40;
-const NON_CLAIM: &str = "Nickel export parity proves exact declared input and output identity only; Cairn retains lifecycle semantics, gate authority, generated destinations, replay, and release readiness";
 
 #[derive(Debug)]
 pub(crate) struct DualRunExport {
     pub(crate) bytes: Vec<u8>,
-    #[allow(dead_code)]
-    pub(crate) receipt: ExportReceipt,
-    #[allow(dead_code)]
-    pub(crate) non_claim: &'static str,
 }
 
 #[derive(Debug)]
@@ -156,13 +150,11 @@ fn export_json_dual_run_inner(
         observed_dependencies: Vec::new(),
         diagnostics: diagnostics_from_output(&standalone),
     };
-    let receipt = build_receipt(&observation)
+    let _receipt = build_receipt(&observation)
         .map_err(|error| format!("standalone Nickel export admission failed: {error:?}"))?;
 
     Ok(DualRunExport {
         bytes: legacy.stdout,
-        receipt,
-        non_claim: NON_CLAIM,
     })
 }
 

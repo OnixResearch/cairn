@@ -12,6 +12,16 @@ surface.
 
 ### Added
 
+- Self-describing `cairn agents [topic] [--format markdown|json]` (AGENTS-CLI 0.1)
+  with compile-time embedded orientation and 9 topic pages, `For AI agents:`
+  help announcement, machine-mode envelope support, executable-examples oracle,
+  and preview-first `cairn agent workflow pointer`.
+- Tier-1 core CLI verbs (`new`, `next`, `check [--merge-safety] [--strict]`,
+  `land [--date YYYY-MM-DD | --today]`), grouped `collab` and `advisory`
+  namespaces, per-subcommand `--help`, Levenshtein typo suggestions, shell
+  completions (`cairn completions <bash|zsh|fish|nushell>`), and order-independent
+  `cairn readiness` flag parsing.
+
 - Convergence reads Mantle realization receipt v2 and reports the selected
   root's disposition. A version 2 root must record `built` or `reused`, sign
   with the `builder` role and a fingerprint the case trusts in the new

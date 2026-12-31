@@ -2,9 +2,10 @@ use std::{
     collections::BTreeMap, env, fs, path::Path, path::PathBuf, process::Command, time::SystemTime,
 };
 
+use cairn_advisory::{ConsistencyCase, ConsistencyPolicy};
 use cairn_core::{
-    evaluate_content_bound_requirement_registry, ConsistencyCase, ConsistencyPolicy,
-    ContentBoundRevision, ContentBoundSpecificationInput,
+    evaluate_content_bound_requirement_registry, ContentBoundRevision,
+    ContentBoundSpecificationInput,
 };
 use serde_json::{json, Value};
 

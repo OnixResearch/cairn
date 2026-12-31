@@ -14,10 +14,11 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use cairn_core::{
-    admit_generated_sources, admit_targets, blake3_hex, parse_assurance_targets_policy,
-    project_contract, ContentBoundRequirementRegistry, TargetsFile,
+use cairn_advisory::{
+    admit_generated_sources, admit_targets, parse_assurance_targets_policy, project_contract,
+    TargetsFile,
 };
+use cairn_core::{blake3_hex, ContentBoundRequirementRegistry};
 use serde_json::{json, Value};
 
 const POLICY_JSON: &str = include_str!(concat!(

@@ -1,11 +1,10 @@
-use std::{error::Error, io::IsTerminal, path::Path};
+use std::{error::Error, path::Path};
 
 use serde_json::Value;
 
 mod json;
 mod model;
 mod render;
-mod terminal;
 
 use crate::support::{default_policy_path, has_flag, print_json, read_option, read_string_option};
 
@@ -15,7 +14,6 @@ use self::{
     render::{
         render_graph_dot, render_graph_mermaid, render_kanban_markdown, render_mindmap_mermaid,
     },
-    terminal::run_terminal_view,
 };
 
 const DEFAULT_VIEW_FORMAT: &str = "json";
@@ -50,10 +48,21 @@ pub(crate) fn run_view(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let model = load_lifecycle_view_model(&root, &policy_path)?;
     let receipt = lifecycle_view_receipt(&root, view, &model);
     if interactive {
-        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            return Err("--interactive requires terminal stdin and stdout".into());
+        #[cfg(feature = "tui")]
+        {
+            use std::io::IsTerminal;
+            if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+                return Err("--interactive requires terminal stdin and stdout".into());
+            }
+            return cairn_tui::run_terminal_view(view, &model);
         }
-        return run_terminal_view(view, &model);
+        #[cfg(not(feature = "tui"))]
+        {
+            return Err(
+                "interactive view requires the `tui` feature (rebuild cairn-cli with `--features tui`)"
+                    .into(),
+            );
+        }
     }
     match (view, format.as_str()) {
         (_, "json") => print_json(receipt),

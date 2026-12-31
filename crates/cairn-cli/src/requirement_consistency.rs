@@ -6,10 +6,12 @@ use crate::{
         reject_positional_arguments, reject_unknown_options, CapabilityRoot, CapabilityRootKind,
     },
 };
-use cairn_core::{
-    analyze_consistency, parse_content_bound_requirement_registry_value, replay_witness,
-    verify_content_bound_requirement_registry, AnalysisWitness, ConsistencyCase, ConsistencyError,
+use cairn_advisory::{
+    analyze_consistency, replay_witness, AnalysisWitness, ConsistencyCase, ConsistencyError,
     ConsistencyPolicy, CONSISTENCY_BOUNDARY,
+};
+use cairn_core::{
+    parse_content_bound_requirement_registry_value, verify_content_bound_requirement_registry,
 };
 use serde_json::json;
 use std::{error::Error, path::Path};

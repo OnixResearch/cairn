@@ -158,33 +158,36 @@ fn scan_archives(
         }
         let mut files = Vec::new();
         let mut total_bytes = 0_u64;
-        collect_archive_files(
+        let mut scan_state = ArchiveScanState {
             repository,
-            &archive_path,
-            Path::new("."),
-            0,
-            &mut files,
-            &mut total_bytes,
+            archive_root: &archive_path,
+            files: &mut files,
+            total_bytes: &mut total_bytes,
             issues,
-        );
+        };
+        collect_archive_files(&mut scan_state, Path::new("."), 0);
         archives.push(ArchiveInput { archive_id, files });
     }
     archives.sort_by(|left, right| left.archive_id.cmp(&right.archive_id));
     Ok(archives)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ArchiveScanState<'a> {
+    repository: &'a CapabilityRoot,
+    archive_root: &'a Path,
+    files: &'a mut Vec<ArchiveFileInput>,
+    total_bytes: &'a mut u64,
+    issues: &'a mut Vec<CompactionIssue>,
+}
+
 fn collect_archive_files(
-    repository: &CapabilityRoot,
-    archive_root: &Path,
+    state: &mut ArchiveScanState<'_>,
     relative_directory: &Path,
     depth: usize,
-    files: &mut Vec<ArchiveFileInput>,
-    total_bytes: &mut u64,
-    issues: &mut Vec<CompactionIssue>,
 ) {
+    let archive_root = state.archive_root;
     if depth > ARCHIVE_SCAN_MAX_DEPTH {
-        issues.push(issue(
+        state.issues.push(issue(
             "archive_compaction.scan_depth_exceeded",
             &archive_root.to_string_lossy(),
             "archive scan depth must stay within the configured bound",
@@ -196,8 +199,8 @@ fn collect_archive_files(
     } else {
         archive_root.join(relative_directory)
     };
-    let Ok(mut entries) = repository.entries(&current) else {
-        issues.push(issue(
+    let Ok(mut entries) = state.repository.entries(&current) else {
+        state.issues.push(issue(
             "archive_compaction.directory_unreadable",
             &current.to_string_lossy(),
             "archive directory must remain readable during planning",
@@ -206,8 +209,8 @@ fn collect_archive_files(
     };
     entries.sort_by(|left, right| left.file_name().cmp(right.file_name()));
     for entry in entries {
-        if files.len() >= ARCHIVE_SCAN_MAX_FILES {
-            issues.push(issue(
+        if state.files.len() >= ARCHIVE_SCAN_MAX_FILES {
+            state.issues.push(issue(
                 "archive_compaction.file_count_exceeded",
                 &archive_root.to_string_lossy(),
                 "archive file count exceeds the configured bound",
@@ -221,12 +224,12 @@ fn collect_archive_files(
         };
         // r[impl cairn.bounded_tree_adoption.archive_scan]
         // r[impl cairn.bounded_tree_adoption.core_boundary]
-        if admit_shared_path(&relative, issues).is_none() {
+        if admit_shared_path(&relative, state.issues).is_none() {
             continue;
         }
         let full_path = archive_root.join(&relative);
         if entry.file_type().is_symlink() {
-            issues.push(issue(
+            state.issues.push(issue(
                 "archive_compaction.archive_symlink_rejected",
                 &full_path.to_string_lossy(),
                 "archive packs do not follow symlinks",
@@ -234,31 +237,26 @@ fn collect_archive_files(
             continue;
         }
         if entry.file_type().is_dir() {
-            collect_archive_files(
-                repository,
-                archive_root,
-                &relative,
-                depth.saturating_add(1),
-                files,
-                total_bytes,
-                issues,
-            );
+            collect_archive_files(state, &relative, depth.saturating_add(1));
             continue;
         }
         if !entry.file_type().is_file() {
-            issues.push(issue(
+            state.issues.push(issue(
                 "archive_compaction.special_file_rejected",
                 &full_path.to_string_lossy(),
                 "archive packs accept regular files only",
             ));
             continue;
         }
-        match repository.read_bounded(&full_path, ARCHIVE_FILE_MAX_BYTES) {
+        match state
+            .repository
+            .read_bounded(&full_path, ARCHIVE_FILE_MAX_BYTES)
+        {
             Ok(bytes) => {
                 let byte_length = match u64::try_from(bytes.len()) {
                     Ok(length) => length,
                     Err(_) => {
-                        issues.push(issue(
+                        state.issues.push(issue(
                             "archive_compaction.file_too_large",
                             &full_path.to_string_lossy(),
                             "archive file byte length must fit in u64",
@@ -266,21 +264,21 @@ fn collect_archive_files(
                         continue;
                     }
                 };
-                *total_bytes = total_bytes.saturating_add(byte_length);
-                if *total_bytes > ARCHIVE_TOTAL_MAX_BYTES {
-                    issues.push(issue(
+                *state.total_bytes = state.total_bytes.saturating_add(byte_length);
+                if *state.total_bytes > ARCHIVE_TOTAL_MAX_BYTES {
+                    state.issues.push(issue(
                         "archive_compaction.total_bytes_exceeded",
                         &archive_root.to_string_lossy(),
                         "archive candidate bytes exceed the configured bound",
                     ));
                     return;
                 }
-                files.push(ArchiveFileInput {
+                state.files.push(ArchiveFileInput {
                     path: relative.to_string_lossy().replace('\\', "/"),
                     bytes,
                 });
             }
-            Err(_) => issues.push(issue(
+            Err(_) => state.issues.push(issue(
                 "archive_compaction.file_unreadable",
                 &full_path.to_string_lossy(),
                 "archive file must remain readable during planning",

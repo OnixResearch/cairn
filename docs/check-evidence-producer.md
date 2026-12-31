@@ -187,7 +187,7 @@ Cargo and Nix acquire complete pinned sources through their published Git transp
 No producer implementation is copied. Upstream source distributions retain their license and contributor notices.
 The owner-authorized reuse grant applies only to exclusively OnixResearch-owned material. It does not change public licenses or third-party rights.
 `nix/check-producer-source-pins.nix` checks matching Cargo/Nix revisions and rejects a substituted revision.
-The existing Octet/Slotcar compiler and check pin remains unchanged.
+The existing Octet compiler and check pin remains unchanged.
 
 The Lattice native fixture helper has a separate locked Cargo graph. Its producer requires BLAKE3 1.8.3 or later; Mantle requires exactly 1.8.2.
 The product JSON translator preserves the pinned Lattice framing without joining those dependency graphs.

@@ -14,6 +14,18 @@ pub(super) fn mcp_policy(input: &Value) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(default_policy_path()))
 }
 
+pub(super) fn mcp_selected_policy(
+    root: &std::path::Path,
+    input: &Value,
+) -> Result<crate::project_policy::SelectedPolicy, Box<dyn Error>> {
+    if let Some(policy_path) = input["policy"].as_str() {
+        let args = vec!["--policy".to_string(), policy_path.to_string()];
+        crate::project_policy::load(root, &args)
+    } else {
+        crate::project_policy::load(root, &[])
+    }
+}
+
 pub(super) fn mcp_required_string<'a>(
     input: &'a Value,
     key: &str,

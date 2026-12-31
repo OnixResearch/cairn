@@ -1,11 +1,14 @@
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::Command, time::SystemTime};
 
+use cairn_advisory::{
+    claim_identity, normalize_contract, ClaimContext, CorrespondenceReview, Derivation,
+    EvaluationRequest, FiniteDomain, FiniteExpr, ProducerInput, Proposition, Rule, ScopedClaim,
+    SemanticContract, SemanticProfile, CLAIM_SCHEMA_V1,
+};
 use cairn_core::{
-    authoritative_command_hash, authoritative_selection_hash, claim_identity,
-    evaluate_content_bound_requirement_registry, normalize_contract, AgentRequiredCheck,
-    ClaimContext, ContentBoundRequirementRow, ContentBoundRevision, ContentBoundSpecificationInput,
-    CorrespondenceReview, Derivation, EvaluationRequest, FiniteDomain, FiniteExpr, ProducerInput,
-    Proposition, Rule, ScopedClaim, SemanticContract, SemanticProfile, CLAIM_SCHEMA_V1,
+    authoritative_command_hash, authoritative_selection_hash,
+    evaluate_content_bound_requirement_registry, AgentRequiredCheck, ContentBoundRequirementRow,
+    ContentBoundRevision, ContentBoundSpecificationInput,
 };
 use serde_json::{json, Value};
 
@@ -328,7 +331,7 @@ fn advisory_explanation_covers_one_actual_native_completion_case() {
     );
     assert_eq!(
         output["report"]["independence"],
-        cairn_core::INDEPENDENCE_NOT_ESTABLISHED
+        cairn_advisory::INDEPENDENCE_NOT_ESTABLISHED
     );
     assert_eq!(output["report"]["unresolved"], json!([]));
 

@@ -40,7 +40,7 @@ fn agent_receipt_preserves_hash_cli_is_deterministic() -> Result<(), Box<dyn Err
     assert_eq!(receipt["max_content_bytes"], 64 * 1024);
     assert_eq!(
         receipt["agent_receipt_preserves_hash"],
-        "5db1f82c51ad187b5886c13161835bb2e426daa55c6643c7968e619aa5146dbf"
+        "a256d9393a482d5b9ddd0d42a1afaabc550516d309ede1eb4436093c32d522f4"
     );
     Ok(())
 }

@@ -82,7 +82,7 @@ r[cairn.supersede.hermes_skill.discover]
 
 #### Scenario: Skill captures development contracts
 r[cairn.supersede.hermes_skill.contracts]
-- GIVEN `cairn` uses FCIS boundaries, Slotcar, Nix checks, and OpenSpec-first changes
+- GIVEN `cairn` uses FCIS boundaries, Octet, Nix checks, and OpenSpec-first changes
 - WHEN the skill source describes the workflow
 - THEN it includes core purity rules, CLI shell responsibilities, command contracts, and maintained verification gates
 
@@ -98,7 +98,7 @@ r[cairn.supersede.boundary] The system MUST keep lifecycle templates, read-model
 #### Scenario: Pure lifecycle core
 r[cairn.supersede.boundary.pure_core]
 - GIVEN initialization and change creation support
-- WHEN Slotcar verifies the pure core boundary
+- WHEN Octet verifies the pure core boundary
 - THEN the core remains free of filesystem, environment, process, and presentation effects
 
 #### Scenario: Pure read models
@@ -641,7 +641,7 @@ r[cairn.supersede.agent_receipt_validation_surface.docs]
 r[cairn.supersede.agent_receipt_validation_surface.verification]
 - GIVEN the validation surface implementation is complete
 - WHEN repository verification runs
-- THEN focused CLI/MCP tests, formatting, workspace tests, Clippy, Slotcar, Tracey coverage, Cairn validation, and Nix flake checks MUST pass.
+- THEN focused CLI/MCP tests, formatting, workspace tests, Clippy, Octet, Tracey coverage, Cairn validation, and Nix flake checks MUST pass.
 
 ### Requirement: Strict MCP tool input schemas
 r[cairn.supersede.mcp_server.strict_schemas] The system MUST advertise deterministic per-tool MCP input schemas and validate tool arguments against those schemas before lifecycle reads, plans, or mutations are dispatched.
@@ -745,7 +745,7 @@ r[cairn.supersede.release_readiness_bundle.evidence]
 - THEN it MUST include or cite Cairn validation evidence
 - AND it MUST include or cite Tracey coverage evidence
 - AND it MUST include or cite the MCP agent smoke receipt hash
-- AND it MUST include or cite repository gate evidence such as formatting, tests, Clippy, Slotcar, or flake checks according to the maintained local policy
+- AND it MUST include or cite repository gate evidence such as formatting, tests, Clippy, Octet, or flake checks according to the maintained local policy
 
 #### Scenario: Bundle fails transparently on missing or failing evidence
 r[cairn.supersede.release_readiness_bundle.failure]
@@ -769,7 +769,7 @@ r[cairn.supersede.release_readiness_bundle.verification]
 - WHEN maintainers run final verification
 - THEN focused bundle tests MUST assert stable receipt fields and hash-shaped evidence
 - AND negative tests MUST cover missing or failing required evidence where practical
-- AND Cairn validation, Tracey coverage, repository formatting, tests, Clippy, Slotcar, and flake checks MUST pass before the change is synced and archived
+- AND Cairn validation, Tracey coverage, repository formatting, tests, Clippy, Octet, and flake checks MUST pass before the change is synced and archived
 
 ### Requirement: Canonical Cairn Hermes workflow skill
 r[cairn.supersede.hermes_skill.canonical_cairn] The system MUST maintain the repository workflow skill under the canonical Cairn identity rather than any legacy lifecycle primary name.
@@ -785,7 +785,7 @@ r[cairn.supersede.hermes_skill.canonical_cairn.live]
 - GIVEN a Hermes session is working in `/home/brittonr/git/cairn`
 - WHEN it loads a project workflow skill
 - THEN the skill name is `cairn-workflow`
-- AND the skill describes Cairn-native lifecycle, MCP, receipt, release-readiness, Tracey, Slotcar, and Nix verification contracts
+- AND the skill describes Cairn-native lifecycle, MCP, receipt, release-readiness, Tracey, Octet, and Nix verification contracts
 
 ### Requirement: Legacy workflow skill redirect
 r[cairn.supersede.hermes_skill.redirect] The system MUST preserve a safe compatibility path from older workflow skill names to the canonical Cairn workflow skill.
@@ -2652,5 +2652,5 @@ r[cairn.supersede.traceability_ownership.validation.fixtures]
 #### Scenario: Repository gates prove integration
 r[cairn.supersede.traceability_ownership.validation.gates]
 - GIVEN the implementation and documentation updates are complete
-- WHEN maintainers run policy export, formatting, workspace tests, Clippy, Cairn validation/gates, traceability coverage, Slotcar, release-readiness, and flake check
+- WHEN maintainers run policy export, formatting, workspace tests, Clippy, Cairn validation/gates, traceability coverage, Octet, release-readiness, and flake check
 - THEN those checks MUST pass before the change is synced and archived.

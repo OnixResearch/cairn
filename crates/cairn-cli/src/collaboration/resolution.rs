@@ -195,17 +195,17 @@ fn portable_resolve(options: &PortableResolutionOptions) -> Result<Value, Box<dy
     }
     blockers.sort();
     blockers.dedup();
-    resolution_receipt(
+    resolution_receipt(ResolutionReceiptInput {
         options,
-        &policy.name,
-        &observed_policy_hash,
-        &envelope,
-        &inspection,
-        &plan,
-        &candidate,
-        &blockers,
+        policy_name: &policy.name,
+        observed_policy_hash: &observed_policy_hash,
+        input: &envelope,
+        inspection: &inspection,
+        plan: &plan,
+        candidate: &candidate,
+        blockers: &blockers,
         mutated,
-    )
+    })
 }
 
 fn build_resolution_candidate(
@@ -245,18 +245,30 @@ fn build_resolution_candidate(
     Ok((inspection, plan, candidate))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn resolution_receipt(
-    options: &PortableResolutionOptions,
-    policy_name: &str,
-    observed_policy_hash: &str,
-    input: &PortableChangeCollaboration,
-    inspection: &ChangeCollaborationConflictInspection,
-    plan: &ChangeCollaborationResolutionPlan,
-    candidate: &PortableChangeCollaboration,
-    blockers: &[String],
+struct ResolutionReceiptInput<'a> {
+    options: &'a PortableResolutionOptions,
+    policy_name: &'a str,
+    observed_policy_hash: &'a str,
+    input: &'a PortableChangeCollaboration,
+    inspection: &'a ChangeCollaborationConflictInspection,
+    plan: &'a ChangeCollaborationResolutionPlan,
+    candidate: &'a PortableChangeCollaboration,
+    blockers: &'a [String],
     mutated: bool,
-) -> Result<Value, Box<dyn Error>> {
+}
+
+fn resolution_receipt(receipt: ResolutionReceiptInput<'_>) -> Result<Value, Box<dyn Error>> {
+    let ResolutionReceiptInput {
+        options,
+        policy_name,
+        observed_policy_hash,
+        input,
+        inspection,
+        plan,
+        candidate,
+        blockers,
+        mutated,
+    } = receipt;
     let blocked = !blockers.is_empty();
     Ok(json!({
         "command": "collaboration resolve",

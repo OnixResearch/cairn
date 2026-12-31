@@ -83,6 +83,8 @@ and `setup`.
 
 For traceability coverage, include `--json` in a machine invocation.
 
+For embedded agent orientation, `cairn --machine agents [topic]` nests the `cairn.agents.page.v1` page object in `result` (selecting JSON automatically; `--format markdown` and `--list` are refused as `cairn.cli.incompatible_option`). Unknown topics or invalid arguments return `ok: false`, `exit_class: "invalid_arguments"`, `cairn.cli.invocation_preparation_failed`, empty stderr, and exit status `2`. If an older binary lacks `agents`, handle `cairn.cli.unknown_command` cleanly.
+
 These examples are incompatible:
 
 ```text

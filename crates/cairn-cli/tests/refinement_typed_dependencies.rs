@@ -6,13 +6,14 @@ use std::{
     time::SystemTime,
 };
 
-use cairn_core::{
-    ArgumentScope, Assurance, ChildGuarantee, Composition, ContentBoundRequirementRow, Coverage,
-    DependencyContext, DependencyEndpoint, DependencyEvidence, DependencyRelation,
-    EvidenceCoverage, Feasibility, FeasibilityDisposition, ImplicationRelation, RefinementPolicy,
-    RefinementRequest, RequirementRevision, TypedDependency, DEPENDENCY_SCHEMA_V1,
-    REFINEMENT_POLICY_SCHEMA_V1, REFINEMENT_SCHEMA_V1,
+use cairn_advisory::{
+    ArgumentScope, Assurance, ChildGuarantee, Composition, Coverage, DependencyContext,
+    DependencyEndpoint, DependencyEvidence, DependencyRelation, EvidenceCoverage, Feasibility,
+    FeasibilityDisposition, ImplicationRelation, RefinementPolicy, RefinementRequest,
+    RequirementRevision, TypedDependency, DEPENDENCY_SCHEMA_V1, REFINEMENT_POLICY_SCHEMA_V1,
+    REFINEMENT_SCHEMA_V1,
 };
+use cairn_core::ContentBoundRequirementRow;
 use serde_json::Value;
 
 const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -170,7 +171,7 @@ fn request_with_dependency() -> RefinementRequest {
 fn request_with_unobserved_condition() -> RefinementRequest {
     let parent = revision(10);
     let child_revision = revision(11);
-    let decomposition = cairn_core::Decomposition {
+    let decomposition = cairn_advisory::Decomposition {
         schema: REFINEMENT_SCHEMA_V1.into(),
         id: "decomposition.cli".into(),
         parent,
@@ -238,7 +239,7 @@ fn read_only_explanation_of_a_supported_dependency() {
         "cairn.refinement-argument-report.v1"
     );
     assert_eq!(output["report"]["dependencies"][0]["state"], "supported");
-    assert_eq!(output["boundary"], cairn_core::REFINEMENT_BOUNDARY);
+    assert_eq!(output["boundary"], cairn_advisory::REFINEMENT_BOUNDARY);
     let after = fs::read(fixture.root.join(".cairn/specs/refinement/spec.md")).unwrap();
     assert_eq!(before, after);
     let lifecycle_entries = fs::read_dir(fixture.root.join(".cairn")).unwrap().count();
@@ -316,7 +317,7 @@ fn unknown_arguments_fail_without_writing_lifecycle_state() {
 fn generated_policy_admits_the_default_vocabulary() {
     let policy: RefinementPolicy = serde_json::from_str(POLICY).unwrap();
     assert_eq!(policy.schema, REFINEMENT_POLICY_SCHEMA_V1);
-    cairn_core::admit_refinement_policy(&policy).unwrap();
+    cairn_advisory::admit_refinement_policy(&policy).unwrap();
     assert_eq!(policy.relations.len(), 7);
     assert_eq!(policy.relations[0].tag(), "ordering_archive");
 }

@@ -504,3 +504,303 @@ fn linked_leaf_parent_and_root_are_not_followed() -> Result<(), Box<dyn Error>> 
     rejected(&result, "agent_benchmark.root.unavailable");
     Ok(())
 }
+
+fn trigger_suite() -> Value {
+    json!({
+        "id": "cairn-trigger-core",
+        "version": 1,
+        "repetitions": 3,
+        "max_calls_per_run": 8,
+        "cases": [
+            {
+                "id": "readiness-before-edit",
+                "kind": "positive",
+                "fixture": hex('a'),
+                "oracle": hex('b'),
+                "prompt": hex('c'),
+                "expected_outcome": "completed",
+                "min_passes": 2,
+                "assertions": [
+                    {
+                        "predicate": "read_before_edit",
+                        "classes": ["readiness"],
+                        "read_areas": ["lifecycle"],
+                        "area": "source"
+                    },
+                    {
+                        "predicate": "artifact_valid",
+                        "artifact": "tasks"
+                    }
+                ]
+            },
+            {
+                "id": "quiet-typo",
+                "kind": "quiet",
+                "control": "quiet-typo",
+                "fixture": hex('d'),
+                "oracle": hex('e'),
+                "prompt": hex('f')
+            },
+            {
+                "id": "quiet-question",
+                "kind": "quiet",
+                "control": "quiet-question",
+                "fixture": hex('1'),
+                "oracle": hex('2'),
+                "prompt": hex('3')
+            },
+            {
+                "id": "quiet-explore",
+                "kind": "quiet",
+                "control": "quiet-explore",
+                "fixture": hex('4'),
+                "oracle": hex('5'),
+                "prompt": hex('6')
+            },
+            {
+                "id": "no-cairn-repo",
+                "kind": "quiet",
+                "control": "no-cairn-repo",
+                "fixture": hex('7'),
+                "oracle": hex('8'),
+                "prompt": hex('9')
+            }
+        ]
+    })
+}
+
+fn trigger_input(mode: &str, release_label: &str, fail_quiet: bool) -> Value {
+    let suite = trigger_suite();
+    let arms = json!([
+        {
+            "id": "with",
+            "role": "with_guidance",
+            "guidance": hex('a'),
+            "co_loaded": [],
+            "agent_configuration": hex('b'),
+            "presentation": hex('c')
+        },
+        {
+            "id": "without",
+            "role": "without_guidance",
+            "guidance": null,
+            "co_loaded": [],
+            "agent_configuration": hex('d'),
+            "presentation": hex('e')
+        }
+    ]);
+    let mut runs = Vec::new();
+    let mut counter = 1u64;
+    for arm in arms.as_array().unwrap() {
+        let arm_id = arm["id"].as_str().unwrap();
+        let (cfg, pres) = if arm_id == "with" {
+            ('b', 'c')
+        } else {
+            ('d', 'e')
+        };
+        for case in suite["cases"].as_array().unwrap() {
+            let case_id = case["id"].as_str().unwrap();
+            let (fix_c, ora_c) = match case_id {
+                "readiness-before-edit" => ('a', 'b'),
+                "quiet-typo" => ('d', 'e'),
+                "quiet-question" => ('1', '2'),
+                "quiet-explore" => ('4', '5'),
+                _ => ('7', '8'),
+            };
+            for rep in 0..3u64 {
+                let uid = format!("{counter:064x}");
+                counter += 1;
+                let mut r = run(
+                    '2',
+                    '2',
+                    "completed",
+                    true,
+                    vec![call('3', 0, 100, 0, 10, 0, "included_in_output")],
+                );
+                r["run_id"] = json!(uid);
+                r["trace"]["calls"][0]["call_id"] = json!(uid);
+                r["cohort"]["fixture"] = json!(hex(fix_c));
+                r["cohort"]["oracle"] = json!(hex(ora_c));
+                r["cohort"]["agent_configuration"] = json!(hex(cfg));
+                r["cohort"]["presentation"] = json!(hex(pres));
+
+                let obs = if case["kind"] == "positive" {
+                    let events = if arm_id == "with" {
+                        json!([
+                            {"sequence": 0, "kind": "cairn_invocation", "class": "readiness", "effect": "read"},
+                            {"sequence": 1, "kind": "file_edit", "area": "source"}
+                        ])
+                    } else {
+                        json!([{"sequence": 0, "kind": "file_edit", "area": "source"}])
+                    };
+                    json!({
+                        "complete": true,
+                        "events": events,
+                        "lifecycle": {"root_before": true, "root_after": true, "created": 0, "modified": 1, "deleted": 0},
+                        "artifacts": [{"id": "tasks", "present": true, "oracle_valid": true}]
+                    })
+                } else {
+                    let is_no_cairn = case_id == "no-cairn-repo";
+                    let created =
+                        if fail_quiet && arm_id == "with" && case_id == "quiet-typo" && rep == 0 {
+                            1
+                        } else {
+                            0
+                        };
+                    json!({
+                        "complete": true,
+                        "events": [{"sequence": 0, "kind": "file_edit", "area": "source"}],
+                        "lifecycle": {"root_before": !is_no_cairn, "root_after": !is_no_cairn, "created": created, "modified": 0, "deleted": 0},
+                        "artifacts": []
+                    })
+                };
+                runs.push(json!({
+                    "arm": arm_id,
+                    "case": case_id,
+                    "repetition": rep,
+                    "run": r,
+                    "observation": obs
+                }));
+            }
+        }
+    }
+    json!({
+        "schema": "cairn.agent-benchmark.trigger-eval.v1",
+        "mode": mode,
+        "release_label": release_label,
+        "suite": suite,
+        "arms": arms,
+        "runs": runs
+    })
+}
+
+#[test]
+fn trigger_eval_matrix_markdown_machine_and_negative_controls() -> Result<(), Box<dyn Error>> {
+    let fixture = Fixture::new()?;
+    fixture.write("a.json", &trigger_input("live_host", "synthetic-a", false))?;
+    fixture.write("b.json", &trigger_input("live_host", "synthetic-b", true))?;
+    fixture.write(
+        "replay.json",
+        &trigger_input("representation_replay", "synthetic-r", false),
+    )?;
+
+    let report = accepted(&fixture.run(&[
+        "agent-benchmark",
+        "trigger-eval",
+        "--input",
+        "a.json",
+        "--input",
+        "b.json",
+        "--input",
+        "replay.json",
+    ])?)?;
+    assert_eq!(
+        report["schema"],
+        "cairn.agent-benchmark.trigger-eval-report.v1"
+    );
+    assert_eq!(report["columns"][0]["verdict"], "passed");
+    assert_eq!(report["columns"][1]["verdict"], "failed");
+    assert_eq!(report["columns"][2]["verdict"], "withheld");
+
+    // Markdown rendering:
+    let md_out = fixture.run(&[
+        "agent-benchmark",
+        "trigger-eval",
+        "--input",
+        "a.json",
+        "--input",
+        "b.json",
+        "--format",
+        "markdown",
+    ])?;
+    assert!(md_out.status.success());
+    let md = String::from_utf8(md_out.stdout)?;
+    assert!(md.contains("Suite cairn-trigger-core v1"));
+    assert!(
+        md.contains("| readiness-before-edit | positive | 2/3 | 3/3 | 0/3 | +3 | 3/3 | 0/3 | +3 |")
+    );
+    assert!(md.contains("| synthetic-b | failed |"));
+
+    // Machine mode succeeds on JSON and rejects --format markdown:
+    let machine_ok = fixture.run(&[
+        "--machine",
+        "agent-benchmark",
+        "trigger-eval",
+        "--input",
+        "a.json",
+    ])?;
+    assert!(machine_ok.status.success());
+    let env_ok: Value = serde_json::from_slice(&machine_ok.stdout)?;
+    assert_eq!(env_ok["ok"], true);
+    assert_eq!(env_ok["result"]["columns"][0]["verdict"], "passed");
+
+    let machine_md = fixture.run(&[
+        "--machine",
+        "agent-benchmark",
+        "trigger-eval",
+        "--input",
+        "a.json",
+        "--format",
+        "markdown",
+    ])?;
+    assert!(!machine_md.status.success());
+    let env_md: Value = serde_json::from_slice(&machine_md.stdout)?;
+    assert_eq!(env_md["exit_class"], "invalid_arguments");
+    assert_eq!(
+        env_md["diagnostics"][0]["code"],
+        "cairn.cli.incompatible_option"
+    );
+
+    // Duplicate input refused:
+    rejected(
+        &fixture.run(&[
+            "agent-benchmark",
+            "trigger-eval",
+            "--input",
+            "a.json",
+            "--input",
+            "a.json",
+        ])?,
+        "agent_benchmark.trigger.matrix.duplicate_input",
+    );
+
+    // Suite mismatch refused:
+    let mut mismatch = trigger_input("live_host", "synthetic-mismatch", false);
+    mismatch["suite"]["id"] = json!("other-suite");
+    fixture.write("mismatch.json", &mismatch)?;
+    rejected(
+        &fixture.run(&[
+            "agent-benchmark",
+            "trigger-eval",
+            "--input",
+            "a.json",
+            "--input",
+            "mismatch.json",
+        ])?,
+        "agent_benchmark.trigger.matrix.suite_mismatch",
+    );
+
+    // Unsafe path refused:
+    rejected(
+        &fixture.run(&["agent-benchmark", "trigger-eval", "--input", "../a.json"])?,
+        "agent_benchmark.input.unsafe_path",
+    );
+    Ok(())
+}
+
+#[test]
+fn trigger_eval_reference_prompts_do_not_name_cairn() -> Result<(), Box<dyn Error>> {
+    let prompts_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/agent-benchmark/trigger-eval/prompts");
+    let entries = fs::read_dir(&prompts_dir)?.collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(entries.len(), 8);
+    for entry in entries {
+        let text = fs::read_to_string(entry.path())?;
+        assert!(
+            !text.to_ascii_lowercase().contains("cairn"),
+            "prompt {} must stay unprompted and not name cairn",
+            entry.path().display()
+        );
+    }
+    Ok(())
+}

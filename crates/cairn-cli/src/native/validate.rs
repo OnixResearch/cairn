@@ -85,6 +85,12 @@ pub(crate) fn validation_with_policy(
                 .map(|blocker| format!("{change}: {blocker}")),
         );
     }
+    change_issues.extend(crate::policy::capability_payload_budget_errors(
+        &root,
+        selected.layout,
+        &status.changes,
+        policy,
+    )?);
     change_issues.extend(loaded_evidence.issues.iter().cloned());
     change_issues.sort();
     change_issues.dedup();

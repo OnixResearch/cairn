@@ -1,0 +1,1 @@
+Plan and begin a multi-module feature to add rate-limiting across the API gateway and client SDK, documenting the design and tasks before editing code.

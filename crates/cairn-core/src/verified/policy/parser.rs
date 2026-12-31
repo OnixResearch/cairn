@@ -91,6 +91,8 @@ pub fn validate_policy_json(value: serde_json::Value) -> Result<super::Policy, s
     let runtime_evidence_policy = runtime_evidence::from_value(&value)?;
     let nominal_identity_policy = nominal_identity::from_value(&value)?;
     let lifecycle_store_policy = lifecycle_store_policy(&value)?;
+    let capability_payload_budget = super::budget_gates::capability_payload_budget_policy(&value)?;
+    let evidence_size_budget = super::budget_gates::evidence_size_budget_policy(&value)?;
     let policy_schema_compatibility = super::schema_compatibility::policy_schema_metadata(&value)?
         .ok_or(super::PolicyError::MissingField(
             super::schema_compatibility::POLICY_SCHEMA_METADATA_FIELD,
@@ -130,6 +132,8 @@ pub fn validate_policy_json(value: serde_json::Value) -> Result<super::Policy, s
         runtime_evidence_policy,
         nominal_identity_policy,
         lifecycle_store_policy,
+        capability_payload_budget,
+        evidence_size_budget,
         policy_schema_compatibility: Some(policy_schema_compatibility),
         raw: value,
     })

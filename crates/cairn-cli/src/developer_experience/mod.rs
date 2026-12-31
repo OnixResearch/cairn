@@ -52,6 +52,10 @@ pub(crate) fn run_scaffold(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
 }
 
+pub(crate) fn run_scaffold_change(args: Vec<String>, change: &str) -> Result<(), Box<dyn Error>> {
+    scaffold::run_change(args, change)
+}
+
 pub(crate) fn run_discover_specs(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     discovery::run(args)
 }

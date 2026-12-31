@@ -21,6 +21,11 @@ const INITIAL_CAPTURE_CAPACITY: usize = 8 * 1_024;
 const JSON_FORMAT: &str = "json";
 
 const KNOWN_COMMANDS: &[&str] = &[
+    "agents",
+    "new",
+    "next",
+    "check",
+    "land",
     "init",
     "setup",
     "change",
@@ -56,6 +61,7 @@ const KNOWN_COMMANDS: &[&str] = &[
     "determinism",
     "developer-loop",
     "agent-benchmark",
+    "annotate",
     "agent",
     "adr",
     "agent-receipt",
@@ -214,6 +220,9 @@ fn has_incompatible_presentation(command: &str, args: &[String]) -> bool {
     if command == "policy" && args.first().map(String::as_str) == Some("export") {
         return true;
     }
+    if command == "agents" && args.iter().any(|arg| arg == "--list") {
+        return true;
+    }
     (command == "tracey"
         || (command == "traceability" && args.first().map(String::as_str) == Some("coverage")))
         && !args.iter().any(|arg| arg == "--json")
@@ -224,9 +233,18 @@ fn execute_machine_invocation(
     invocation: &MachineInvocation,
 ) -> Result<MachineProcessOutcome, MachineRunError> {
     let executable = std::env::current_exe().map_err(|_| MachineRunError::HostOutputFailure)?;
-    let mut child_args = Vec::with_capacity(invocation.args.len().saturating_add(1));
+    let mut child_args = Vec::with_capacity(invocation.args.len().saturating_add(3));
     child_args.push(invocation.command.clone());
     child_args.extend(invocation.args.iter().cloned());
+    if invocation.command == "agents"
+        && !invocation
+            .args
+            .iter()
+            .any(|arg| arg == "--format" || arg == "--json")
+    {
+        child_args.push("--format".to_string());
+        child_args.push(JSON_FORMAT.to_string());
+    }
     let observation = match execute_child(executable, &child_args, &policy.bounds) {
         Ok(observation) => observation,
         Err(()) => {

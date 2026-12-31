@@ -480,3 +480,34 @@ pub(super) fn named_commands(policy: &GeneratedAgentWorkflowPolicy, text: &str) 
     });
     named
 }
+
+/// Scans arbitrary named Markdown texts (such as embedded `cairn agents` pages)
+/// and reports every `cairn <command>` mention that resolves to no catalog entry.
+pub(super) fn named_text_route_violations(
+    policy: &GeneratedAgentWorkflowPolicy,
+    named_texts: &[(&str, &str)],
+) -> Vec<RouteViolation> {
+    let trie = command_trie(policy);
+    let mut violations = std::collections::BTreeSet::new();
+    for &(name, text) in named_texts {
+        for (line_idx, line) in text.lines().enumerate() {
+            let line_no = line_idx + 1;
+            if is_code_fence_line(line) {
+                continue;
+            }
+            let mut line_pieces_vec = Vec::new();
+            line_pieces(line, &mut line_pieces_vec);
+            scan_mentions(&line_pieces_vec, &trie, |mention| {
+                if let Mention::Uncatalogued { word } = mention {
+                    violations.insert(RouteViolation {
+                        field_path: format!("agents.pages.{name}:{line_no}"),
+                        message: format!(
+                            "page {name} line {line_no} names cairn {word}, which matches no command catalog invocation"
+                        ),
+                    });
+                }
+            });
+        }
+    }
+    violations.into_iter().collect()
+}

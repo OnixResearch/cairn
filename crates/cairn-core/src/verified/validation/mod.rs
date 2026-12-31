@@ -180,6 +180,8 @@ mod tests {
             },
             nominal_identity_policy: generated_policy.nominal_identity_policy,
             lifecycle_store_policy: generated_policy.lifecycle_store_policy,
+            capability_payload_budget: Default::default(),
+            evidence_size_budget: Default::default(),
             policy_schema_compatibility: None,
             raw: serde_json::json!({}),
         }

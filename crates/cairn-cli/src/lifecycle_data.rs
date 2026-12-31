@@ -50,7 +50,7 @@ const THEN_PREFIX: &str = "- THEN ";
 pub(crate) fn run_lifecycle_data(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let Some(command) = args.first().map(String::as_str) else {
         return Err(
-            "lifecycle requires a command: check, export, render-markdown, or import-markdown"
+            "lifecycle requires a command: check, export, render-markdown, import-markdown, render-adoc, new-hybrid, or check-hybrid"
                 .into(),
         );
     };
@@ -59,6 +59,13 @@ pub(crate) fn run_lifecycle_data(args: Vec<String>) -> Result<(), Box<dyn Error>
         "export" => run_lifecycle_export(args.into_iter().skip(1).collect()),
         "render-markdown" => run_lifecycle_render_markdown(args.into_iter().skip(1).collect()),
         "import-markdown" => run_lifecycle_import_markdown(args.into_iter().skip(1).collect()),
+        "render-adoc" => {
+            crate::hybrid_authoring::run_render_adoc(args.into_iter().skip(1).collect())
+        }
+        "new-hybrid" => crate::hybrid_authoring::run_new_hybrid(args.into_iter().skip(1).collect()),
+        "check-hybrid" => {
+            crate::hybrid_authoring::run_check_hybrid(args.into_iter().skip(1).collect())
+        }
         unknown => Err(format!("unknown lifecycle command: {unknown}").into()),
     }
 }

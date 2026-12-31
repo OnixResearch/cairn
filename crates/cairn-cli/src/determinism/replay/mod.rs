@@ -19,7 +19,7 @@ use options::replay_options;
 use policy::{select_replay_cases, validate_replay_groups};
 use receipt::{
     replay_entropy_assumptions, replay_entropy_inventory_json, replay_environment_attestation,
-    replay_mismatch, replay_nondeterminism_failures, replay_receipt,
+    replay_mismatch, replay_nondeterminism_failures, replay_receipt, ReplayReceiptInput,
 };
 use render::render_replay_receipt;
 use support::*;
@@ -46,22 +46,22 @@ pub(super) fn run_determinism_replay(args: Vec<String>) -> Result<(), Box<dyn Er
             "actual": "mutation flag requested",
             "reproduce": replay_reproduce_command(&root, None, None),
         });
-        let mut receipt = replay_receipt(
-            root.clone(),
-            Vec::new(),
-            vec![issue],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            canonical_json_hash(&json!([])),
-            Value::Null,
-        );
+        let mut receipt = replay_receipt(ReplayReceiptInput {
+            root: root.clone(),
+            cases: Vec::new(),
+            mismatches: vec![issue],
+            mutability_observations: Vec::new(),
+            skipped: Vec::new(),
+            nondeterminism_failures: Vec::new(),
+            available_cases: Vec::new(),
+            available_groups: Vec::new(),
+            selected_cases: Vec::new(),
+            selected_groups: Vec::new(),
+            entropy_inventory: Vec::new(),
+            entropy_assumptions: Vec::new(),
+            entropy_policy_hash: canonical_json_hash(&json!([])),
+            environment_attestation: Value::Null,
+        });
         receipt["verdict"] = json!("fail");
         receipt["valid"] = json!(false);
         let receipt = with_portable_content_hash_receipt(&root, receipt);
@@ -307,9 +307,9 @@ pub(crate) fn determinism_replay_receipt(
         selected_case,
         selected_group,
     );
-    let receipt = replay_receipt(
-        root.clone(),
-        case_receipts,
+    let receipt = replay_receipt(ReplayReceiptInput {
+        root: root.clone(),
+        cases: case_receipts,
         mismatches,
         mutability_observations,
         skipped,
@@ -318,10 +318,10 @@ pub(crate) fn determinism_replay_receipt(
         available_groups,
         selected_cases,
         selected_groups,
-        replay_entropy_inventory_json(&entropy_inventory),
-        replay_entropy_assumptions(&entropy_inventory),
+        entropy_inventory: replay_entropy_inventory_json(&entropy_inventory),
+        entropy_assumptions: replay_entropy_assumptions(&entropy_inventory),
         entropy_policy_hash,
         environment_attestation,
-    );
+    });
     Ok(with_portable_content_hash_receipt(&root, receipt))
 }

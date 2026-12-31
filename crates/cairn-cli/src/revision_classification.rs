@@ -1,7 +1,7 @@
 //! Read-only advisory revision classification. No lifecycle mutation.
 use std::{error::Error, path::Path};
 
-use cairn_core::{
+use cairn_advisory::{
     compare_policy_revisions, compare_requirement_revisions, PolicyComparisonReport,
     PolicyRevisionRequest, RequirementComparisonReport, RequirementRevisionRequest,
     RevisionClassificationError, RevisionClassificationPolicy, REVISION_CLASSIFICATION_BOUNDARY,

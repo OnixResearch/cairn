@@ -8,12 +8,12 @@
   "layout": "cairn",
   "policy": "cairn-default",
   "policy_selection": {
-    "blake3": "530da10ad3dce1a653de20f38aeee28d90d5d0924b3f5a1586b6e518cf9697c4",
+    "blake3": "80c48ae02a5c9ff0c00c9481ec96257ca70c82ecb05c2997b5c92c02b65bef6c",
     "installation_receipt": false,
     "locator": "cairn-policy/generated/cairn-policy.json",
     "source": "legacy_default"
   },
-  "receipt_hash": "dce0c3989f7289face2d76a7576cf55a8ba2f4f45efa012b60edec0e21251343",
+  "receipt_hash": "ee930ece1c6a227710f6ef0e92a8a402a401e01ab88dd5cafc18d170f21b9164",
   "resolution": {
     "diagnostics": [],
     "locator_consulted": false,

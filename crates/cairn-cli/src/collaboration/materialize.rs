@@ -10,7 +10,7 @@ use cairn_core::{
 };
 
 use crate::{
-    radicle_change::status_checkout::{
+    collaboration::local_snapshot::{
         path_exists, read_local_change_snapshot, safe_existing_directory,
     },
     support::{CapabilityRoot, CapabilityRootKind},
