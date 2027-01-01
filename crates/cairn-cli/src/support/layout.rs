@@ -48,12 +48,17 @@ pub(crate) fn load_policy_file(path: PathBuf) -> Result<Policy, Box<dyn Error>> 
 const EMBEDDED_DEFAULT_POLICY_BYTES: &[u8] =
     include_bytes!("../../../../cairn-policy/generated/cairn-policy.json");
 
+pub(crate) fn embedded_default_policy_if_absent(path: &Path) -> Option<&'static [u8]> {
+    (path == Path::new(DEFAULT_POLICY_RELATIVE_PATH) && !path.exists())
+        .then_some(EMBEDDED_DEFAULT_POLICY_BYTES)
+}
+
 pub(crate) fn load_policy_file_with_budget(
     path: PathBuf,
     budget: Option<&super::observation_budget::ObservationBudget>,
 ) -> Result<Policy, Box<dyn Error>> {
-    let bytes = if path == Path::new(DEFAULT_POLICY_RELATIVE_PATH) && !path.exists() {
-        EMBEDDED_DEFAULT_POLICY_BYTES.to_vec()
+    let bytes = if let Some(embedded) = embedded_default_policy_if_absent(&path) {
+        embedded.to_vec()
     } else {
         let parent = path
             .parent()

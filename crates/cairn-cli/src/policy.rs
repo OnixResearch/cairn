@@ -69,15 +69,19 @@ pub(crate) fn run_policy(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 fn read_raw_policy_json(path: &Path) -> Result<Value, Box<dyn Error>> {
-    let parent = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let leaf = path.file_name().ok_or("policy path has no file name")?;
-    let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?;
-    let bytes = capability
-        .read_bounded(Path::new(leaf), MAX_POLICY_OUTPUT_BYTES)
-        .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?;
+    let bytes = if let Some(embedded) = crate::support::embedded_default_policy_if_absent(path) {
+        embedded.to_vec()
+    } else {
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf = path.file_name().ok_or("policy path has no file name")?;
+        let capability = CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?;
+        capability
+            .read_bounded(Path::new(leaf), MAX_POLICY_OUTPUT_BYTES)
+            .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?
+    };
     let value: Value = serde_json::from_slice(&bytes)
         .map_err(|source| format!("failed to parse policy {}: {source}", path.display()))?;
     Ok(value)

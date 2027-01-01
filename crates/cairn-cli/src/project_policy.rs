@@ -83,8 +83,14 @@ pub(crate) fn load(root: &Path, args: &[String]) -> Result<SelectedPolicy, Box<d
     let bytes = match read_optional(&capability, DECLARATION, MAX_DECLARATION_BYTES)? {
         None => {
             let path = default_policy_path();
-            let bytes = read_external(Path::new(path), MAX_ARTIFACT_BYTES)
-                .map_err(|error| format!("failed to read policy {path}: {error}"))?;
+            let bytes = if let Some(embedded) =
+                crate::support::embedded_default_policy_if_absent(Path::new(path))
+            {
+                embedded.to_vec()
+            } else {
+                read_external(Path::new(path), MAX_ARTIFACT_BYTES)
+                    .map_err(|error| format!("failed to read policy {path}: {error}"))?
+            };
             return parse(&bytes, path, "legacy_default");
         }
         Some(bytes) => bytes,
