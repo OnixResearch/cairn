@@ -45,20 +45,27 @@ pub(crate) fn load_policy_file(path: PathBuf) -> Result<Policy, Box<dyn Error>> 
     load_policy_file_with_budget(path, None)
 }
 
+const EMBEDDED_DEFAULT_POLICY_BYTES: &[u8] =
+    include_bytes!("../../../../cairn-policy/generated/cairn-policy.json");
+
 pub(crate) fn load_policy_file_with_budget(
     path: PathBuf,
     budget: Option<&super::observation_budget::ObservationBudget>,
 ) -> Result<Policy, Box<dyn Error>> {
-    let parent = path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let leaf = path.file_name().ok_or("policy path has no file name")?;
-    let capability =
-        CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?.with_budget(budget);
-    let bytes = capability
-        .read_bounded(Path::new(leaf), MAX_POLICY_BYTES)
-        .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?;
+    let bytes = if path == Path::new(DEFAULT_POLICY_RELATIVE_PATH) && !path.exists() {
+        EMBEDDED_DEFAULT_POLICY_BYTES.to_vec()
+    } else {
+        let parent = path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf = path.file_name().ok_or("policy path has no file name")?;
+        let capability =
+            CapabilityRoot::open_nofollow(CapabilityRootKind::Scan, parent)?.with_budget(budget);
+        capability
+            .read_bounded(Path::new(leaf), MAX_POLICY_BYTES)
+            .map_err(|source| format!("failed to read policy {}: {source}", path.display()))?
+    };
     let value: Value = serde_json::from_slice(&bytes)
         .map_err(|source| format!("failed to parse policy {}: {source}", path.display()))?;
     validate_policy_json(value.clone()).map_err(|source| {
@@ -125,6 +132,16 @@ mod tests {
             assert!(load_policy_file(root.join(path)).is_err(), "{path}");
         }
         fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn default_policy_falls_back_to_embedded_while_explicit_missing_fails_closed(
+    ) -> Result<(), Box<dyn Error>> {
+        assert!(load_policy_file(PathBuf::from(DEFAULT_POLICY_RELATIVE_PATH)).is_ok());
+        assert!(
+            load_policy_file(PathBuf::from("/nonexistent/explicit-cairn-policy.json")).is_err()
+        );
         Ok(())
     }
 }
