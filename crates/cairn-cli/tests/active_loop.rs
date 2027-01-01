@@ -398,8 +398,8 @@ fn footprints_kiln_claims_synthesizes_scopes_and_detects_overlaps() -> Result<()
         json!(["onixresearch/demo crates/demo-core"])
     );
     assert_eq!(
-        c_val["kiln_fleet_claim_args"],
-        json!(["claim", "--scope", "onixresearch/demo crates/demo-core"])
+        c_val["kiln2_claim_args"],
+        json!(["claim", "onixresearch/demo crates/demo-core"])
     );
     assert_eq!(
         c_val["shared_append_paths"],

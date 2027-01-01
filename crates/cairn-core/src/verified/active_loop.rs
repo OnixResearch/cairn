@@ -1409,7 +1409,7 @@ pub struct KilnClaimSynthesisReport {
     pub target_change: String,
     pub exclusive_units: Vec<String>,
     pub kiln_scopes: Vec<String>,
-    pub kiln_fleet_claim_args: Vec<String>,
+    pub kiln2_claim_args: Vec<String>,
     pub shared_append_paths: Vec<String>,
     pub excluded_generated_paths: Vec<String>,
     pub unmapped_paths: Vec<String>,
@@ -1500,12 +1500,11 @@ pub fn synthesize_kiln_claim_scopes(
         .map(|unit| format!("{repo} {unit}"))
         .collect();
 
-    let mut kiln_fleet_claim_args = Vec::new();
+    let mut kiln2_claim_args = Vec::new();
     if !kiln_scopes.is_empty() {
-        kiln_fleet_claim_args.push("claim".to_string());
+        kiln2_claim_args.push("claim".to_string());
         for scope in &kiln_scopes {
-            kiln_fleet_claim_args.push("--scope".to_string());
-            kiln_fleet_claim_args.push(scope.clone());
+            kiln2_claim_args.push(scope.clone());
         }
     }
 
@@ -1516,7 +1515,7 @@ pub fn synthesize_kiln_claim_scopes(
         target_change: input.target_change.clone(),
         exclusive_units: target_classified.exclusive_units,
         kiln_scopes,
-        kiln_fleet_claim_args,
+        kiln2_claim_args,
         shared_append_paths: target_classified.shared_append_paths,
         excluded_generated_paths: target_classified.excluded_generated_paths,
         unmapped_paths: target_classified.unmapped_paths,
@@ -1899,8 +1898,8 @@ mod tests {
             vec!["onixresearch/cairn crates/cairn-core"]
         );
         assert_eq!(
-            report.kiln_fleet_claim_args,
-            vec!["claim", "--scope", "onixresearch/cairn crates/cairn-core"]
+            report.kiln2_claim_args,
+            vec!["claim", "onixresearch/cairn crates/cairn-core"]
         );
         assert_eq!(
             report.shared_append_paths,

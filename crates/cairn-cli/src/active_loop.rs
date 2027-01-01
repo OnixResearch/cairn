@@ -926,7 +926,7 @@ pub(crate) fn run_footprints_kiln_claims(args: Vec<String>) -> Result<(), Box<dy
         "change": report.target_change,
         "exclusive_units": report.exclusive_units,
         "kiln_scopes": report.kiln_scopes,
-        "kiln_fleet_claim_args": report.kiln_fleet_claim_args,
+        "kiln2_claim_args": report.kiln2_claim_args,
         "shared_append_paths": report.shared_append_paths,
         "excluded_generated_paths": report.excluded_generated_paths,
         "unmapped_paths": report.unmapped_paths,
